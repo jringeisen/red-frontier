@@ -40,13 +40,15 @@ xattr -cr "$APP"
 if grep -rqF -e "$HOME" -e "$PWD" "$APP"; then print "The app names a folder of this computer"; exit 1; fi
 if otool -L "$APP/Contents/MacOS/Red Frontier" | tail -n +2 | grep -vE '^\s+(/usr/lib/|/System/Library/)'; then print "The app needs a library that others do not have"; exit 1; fi
 
-if [[ -n ${RF_SIGN_ID:-} ]]; then codesign --force --options runtime --timestamp --sign "$RF_SIGN_ID" "$APP"
+# Apple's check needs a time stamp from Apple's server. Without RF_NOTARY nothing is asked of Apple at all.
+STAMP=--timestamp=none; if [[ -n ${RF_NOTARY:-} ]]; then STAMP=--timestamp; fi
+if [[ -n ${RF_SIGN_ID:-} ]]; then codesign --force --options runtime $STAMP --sign "$RF_SIGN_ID" "$APP"
 else codesign --force --sign - "$APP"; fi
 codesign --verify --strict --deep "$APP"
 
 if [[ -f tools/make_dmg.py ]]; then
   /usr/bin/python3 tools/make_dmg.py "$APP" "$DMG" ${${RF_SIGN_ID:+signed}:-unsigned}
-  if [[ -n ${RF_SIGN_ID:-} ]]; then codesign --force --timestamp --sign "$RF_SIGN_ID" "$DMG"; fi
+  if [[ -n ${RF_SIGN_ID:-} ]]; then codesign --force $STAMP --sign "$RF_SIGN_ID" "$DMG"; fi
   if [[ -n ${RF_NOTARY:-} ]]; then xcrun notarytool submit "$DMG" --keychain-profile "$RF_NOTARY" --wait; xcrun stapler staple "$DMG"; fi
   print "$DMG"
 fi

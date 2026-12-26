@@ -5,7 +5,7 @@ A real-time strategy game about settling Mars, written in C++20 without a game e
 **Current state: step 6 of 6, version 0.2.0.** Mars terrain, camera, rovers, crews in space suits, gathering,
 building, power (solar and nuclear), the needs of people, ages that change how a colony looks, research, day and night, dust storms, meteors, computer rivals,
 fog of war, key sites, winning and losing, a small map, information cards, sound effects, menus, saved games
-and matches for 2 to 4 people over a network. There is no music. The signed Mac app is still version 0.1.0, from before the polish.
+and matches for 2 to 4 people over a network. There is no music. The Mac app of version 0.2.0 is built and signed, but not yet checked by Apple; 0.1.0, from before the polish, is.
 
 ![The main menu](screenshots/menu.png)
 
@@ -110,6 +110,9 @@ certificate is then visible to players. `PROFILE` is a login stored once with `x
 ```bash
 RF_SIGN_ID="Developer ID Application: NAME (TEAM)" RF_NOTARY=PROFILE tools/make_app.sh
 ```
+
+With `RF_SIGN_ID` alone the app is signed without a time stamp and nothing is asked of Apple. Apple refuses such a file, so
+run the script again with `RF_NOTARY` to send one.
 
 The version number is at the top of `CMakeLists.txt`. The icon comes from `tools/make_icon.py` (Blender), the picture
 behind the install window from `tools/make_dmg_background.swift`; both results are in `packaging/`.
@@ -310,7 +313,7 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 - Automatic resolution on a machine slow enough to need it. The switching itself is tested.
 - The playtest with clicks builds its colony under a calm afternoon sky; it sees night and a storm on a
   ready-made base with a shortened day. The real day and storms were played by commands only.
-- The Mac app has not been built from version 0.2.0 yet.
+- Version 0.2.0 of the Mac app passed the playtest from its disk image on the Mac that made it. Apple has not checked it, so macOS blocks a downloaded copy.
 - A meteor during a live shared match (repeatability and saving across a strike are tested), and that one on unseen ground stays hidden.
 - How often meteors should fall, and whether the first steps are clear to somebody who has never played: only a person can tell.
 - How the balance feels to a person, above all whether Easy is easy enough.
