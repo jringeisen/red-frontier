@@ -292,8 +292,8 @@ void Game::drawVoyageUi(UiCanvas& ui) {
             const bool up = l.part != Launch::Part::Ready && l.part != Launch::Part::Countdown, flying = l.end == Launch::End::Flying;
             glm::vec2 q;
             const glm::vec3 body = rocketAt() + glm::vec3(std::sin(l.lean), std::cos(l.lean), 0) * v.along;
-            if (up && flying && !v.paused && cam_.project(body, q)) { // the path ahead, from now to a few seconds on
-                const float half = 74 * s, len = 30 * s;
+            if (up && flying && !v.paused && cam_.project(body, q)) { // the path ahead, from now to a few seconds on; never drawn thinner than the rocket
+                const float half = std::clamp(31 * l.rules().wide, 54.f, 74.f) * s, len = 30 * s;
                 glm::vec2 p = q, was[2]{};
                 const auto dir = [&](float a) { return glm::vec2(std::sin(a), -std::cos(a)); };
                 float a = l.path(l.time);

@@ -351,8 +351,9 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 
 ## Not tested
 
-- Whether story, launch and trip are fun, and how hard the launch is for a person. Imitation players, careful and clumsy, lost none
-  of 400 flights; letting go of the keys loses the rocket after 27 seconds.
+- Whether story, launch and trip are fun, and how hard the launch is for a person. The first version was too easy
+  for a person, so the path is now less than half as wide and the wind three times as strong. Imitation players lost 2 of 400
+  flights; letting go of the keys loses the rocket after 8 seconds.
 - Earth and space on Windows: the new shader has only run on a Mac.
 - Whether the landing is fun, and how hard it is for a person. Imitation players with slow reactions landed 200 times out of 200
   when careful (a third cleanly) and crashed 85 times out of 200 when hasty.

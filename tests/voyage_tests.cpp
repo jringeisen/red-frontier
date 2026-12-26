@@ -35,7 +35,7 @@ int main(int argc, char** argv) {
         {"launch: letting go loses the rocket, but not at once; leaning over loses it sooner", [] {
             const Launch idle = fly(lifted(), [](const Launch&) { return Stick{}; }), left = fly(lifted(), [](const Launch&) { return Stick{-1, false}; });
             std::printf("  hands off: lost after %.0f s; hard left: %.0f s\n", double(idle.time), double(left.time));
-            CHECK(idle.end == End::Lost && idle.time > 12 && left.end == End::Lost && left.time < idle.time);
+            CHECK(idle.end == End::Lost && idle.time > 6 && left.end == End::Lost && left.time < idle.time);
         }},
         {"launch: the empty stage waits for Space, and is dropped by itself in the end", [] {
             const auto toDrop = [] { Launch l = lifted(); while (l.part == Part::First && l.end == End::Flying) l.update(1.f / 60, launchPilot(l)); return l; };
