@@ -231,6 +231,7 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 - That two different kinds of processor compute exactly the same game (multiplayer needs this).
 - How the sounds are to the ear. They were checked by number only (loudness, clean ends, no cutting off, at the right
   moment); nobody has listened to them yet.
+- The thread that feeds the loudspeaker has had no thread check of its own.
 - Memory and thread checks (AddressSanitizer, ThreadSanitizer) found nothing in the rules or in one playtest,
   but have not run over a whole long match.
 - Input by hand with a real mouse or trackpad; the playtest feeds in simulated input.

@@ -445,6 +445,16 @@ void matchPart(Player& first, const std::string& data, u64 seed, uint32_t w, uin
         p.check(p.wait(200, [&] { return sim.sites()[near].owner == 0; }), "rovers parked at a key site claim it");
         g.camera().lookAt(toMetres(site), 62, 0.55f); p.frames(20);
         p.shot("23_key_site");
+        p.click(g.buttonPoint(389)); p.frames(2);
+        p.check(g.infoOpen() == 389, "the i on a key site opens its card");
+        p.tap(SDL_SCANCODE_M); p.tap(SDL_SCANCODE_M); p.frames(130);
+        p.shot("23b_card_key_site");
+        p.click(g.buttonPoint(300 + typeId(g, "greenhouse"))); p.frames(2);
+        p.shot("23c_card_in_match");
+        std::string bad;
+        for (int t = 300; t < 390; t++) (void)g.cardFits(t, bad);
+        p.check(bad.empty(), "every card fits beside the small map: " + bad);
+        p.tap(SDL_SCANCODE_ESCAPE);
         finish(p);
     }
     { // a grown match, with the computer playing for us too

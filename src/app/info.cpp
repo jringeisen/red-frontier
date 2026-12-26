@@ -40,7 +40,7 @@ std::vector<std::string> Game::factsOf(const BuildingType& t) const {
     for (size_t r = 0; r < kResources; r++) if (t.use[r]) f.push_back("uses " + num(t.use[r]) + " " + kLower[r] + "/min");
     for (size_t r = 0; r < kResources; r++) if (t.make[r]) f.push_back("makes " + num(t.make[r]) + " " + kLower[r] + "/min");
     if (t.oxygenMake) f.push_back("makes " + num(t.oxygenMake) + " oxygen/min");
-    if (t.foodMake) f.push_back(num(t.foodMake) + " food/min");
+    if (t.foodMake) f.push_back("makes " + num(t.foodMake) + " food/min");
     if (t.solar) f.push_back(num(t.solar) + " kW in sunlight");
     if (t.battery) f.push_back("holds " + num(t.battery) + " kW for a minute");
     if (t.arrivePct) f.push_back("arrivals " + num(t.arrivePct) + "% faster");
