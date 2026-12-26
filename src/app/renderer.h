@@ -58,6 +58,8 @@ public:
     void init(SDL_Window* window, bool debug, const std::string& assetDir, const Ground& ground);
     void shutdown();
     void setVsync(bool on);
+    void setGround(const Ground& g);  // another map; draws must be given the ground set last
+    u64 groundMade() const { return groundMade_; }
     float renderScale = 1; // size of the 3D picture relative to the window; the interface stays full size
 
     // Per frame
@@ -74,6 +76,7 @@ public:
     void setMap(const std::vector<uint8_t>& rgba) { mapNew_ = rgba; } // kMapSide squared: the small map
     int model(const std::string& name) const;   // -1 when there is none
     float modelHeight(int m) const { return models_[size_t(m)].top; }
+    void clearTracks() { trackNext_ = trackUsed_ = 0; trackNew_.clear(); }
     void addTrack(const DecalVertex quad[4]); // kept until overwritten; fades by itself
 
     // Draws into an internal image, then shows it in the window unless `present` is false.
@@ -116,6 +119,7 @@ private:
     std::vector<Model> models_;
     std::vector<Batch> solid_, clear_, cast_, crew_, crewCast_; // this frame's models: solid parts, see-through parts, shadows
     static constexpr uint32_t kTracks = 24000;
+    u64 groundMade_ = 0;
     uint32_t trackNext_ = 0, trackUsed_ = 0;
     std::vector<DecalVertex> trackNew_;
     std::vector<uint8_t> fogNew_, mapNew_;

@@ -23,7 +23,7 @@ void Game::setVolume(int v) {
 }
 
 void Game::hearEvent(const Event& e) {
-    const bool me = e.player == kPlayer;
+    const bool me = e.player == me_;
     switch (e.type) {
     case EventType::SiteTaken: hear(me ? Sound::Claimed : Sound::Warning, 0.6f); return;
     case EventType::ColonyOut: if (me && sim_.result().how == Win::None) hear(Sound::Lose, 0.8f); return;
@@ -51,7 +51,7 @@ float Game::digPhase(size_t unit, int person) const { return std::fmod(time_ * 6
 
 void Game::updateSound(float dt) {
     if (!audio) return;
-    const bool waiting = screen_ != Screen::None; // the game stands still behind a question
+    const bool waiting = frozen(); // the game stands still behind a question
     constexpr float strike = 4.5f;                // the pick is almost down
     float engines = 0, speed = 0, weight = 0;
     for (size_t i = 0; i < views_.size(); i++) {
@@ -82,7 +82,7 @@ void Game::updateSound(float dt) {
     }
     float machines = 0;
     if (sim_.hasColony()) for (const Building& b : shown_)
-        if (b.done && b.running == Running::Working && sim_.typeOf(b).powerUse && sim_.colony(b.owner).speed > 0 && sim_.visible(kPlayer, b.pos)) { const float n = nearness(sitePoint(b.pos)); machines += n * n; }
+        if (b.done && b.running == Running::Working && sim_.typeOf(b).powerUse && sim_.colony(b.owner).speed > 0 && sim_.visible(me_, b.pos)) { const float n = nearness(sitePoint(b.pos)); machines += n * n; }
     const float calm = waiting ? 0.4f : 1.f;
     audio->loop(Sound::Engine, 0.55f * std::min(1.f, std::sqrt(engines)) * (waiting ? 0.f : 1.f), 0.7f + 0.5f * (weight > 0 ? speed / weight : 0.f));
     audio->loop(Sound::Hum, 0.30f * std::min(1.f, std::sqrt(machines)) * calm);

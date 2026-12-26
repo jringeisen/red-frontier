@@ -2,7 +2,9 @@
 #pragma once
 #include "app/audio.h"
 #include "app/renderer.h"
+#include "client/savefile.h"
 #include "client/selection.h"
+#include "net/session.h"
 #include <glm/gtc/quaternion.hpp>
 #include <functional>
 #include <map>
@@ -13,14 +15,14 @@ namespace rf {
 // Colours of the colonies: paint, and on the interface
 inline const glm::vec3 kTeam[4] = {{0.030f, 0.125f, 0.42f}, {0.62f, 0.05f, 0.035f}, {0.75f, 0.52f, 0.04f}, {0.30f, 0.08f, 0.50f}};
 constexpr uint32_t kTeamUi[4] = {0x62a8ff, 0xff6a55, 0xffcc44, 0xc08cff};
-inline const char* const kColony[4] = {"Your colony", "Red colony", "Yellow colony", "Purple colony"};
+inline const char* const kColony[4] = {"Blue colony", "Red colony", "Yellow colony", "Purple colony"};
 
 class Game {
 public:
     struct Rect { float x, y, w, h; };
     enum class Mode { Colony, DrivingOnly, Sandbox, Match };
-    struct Setup { i32 rivals = 1, level = 1; bool ask = false, watch = false; }; // ask: choose on screen first. watch: the computer plays for you too
-    enum class Screen { None, Start, End };
+    struct Setup { i32 rivals = 1, level = 1; bool ask = false, watch = false, menu = false; u64 seed = 1; }; // ask: choose on screen first. watch: the computer plays for you too
+    enum class Screen { None, Start, End, Main, Pause, Load, Settings, Shared, Lobby };
     Game(const std::string& dataDir, u64 seed, i32 rovers, Mode mode, const std::function<void(GameData&)>& tune, Setup setup);
     Game(const std::string& dataDir, u64 seed, i32 rovers, Mode mode = Mode::Colony, const std::function<void(GameData&)>& tune = {}) : Game(dataDir, seed, rovers, mode, tune, Setup{}) {}
     void start(Renderer& r); // after the renderer has the ground
@@ -58,6 +60,26 @@ public:
     glm::vec2 mapPoint(Vec2i p) const { const Rect m = mapRect(); return (glm::vec2(m.x, m.y) + toMetres(p) / 1024.f * m.w) / density_; } // on the small map, in window points
     const std::vector<Building>& shownBuildings() const { return shown_; }
     int roversShown() const { int n = 0; for (const View& v : views_) n += v.seen; return n; }
+    // Menus, saved games and shared matches (menus.cpp, shared.cpp)
+    std::string folder;                         // folder for saved games and settings; empty: nothing is kept
+    Settings settings;
+    void useHome(const std::string& dir);     // and apply the settings found there
+    void keepSettings() const { if (!folder.empty()) (void)settings.save(folder + "/settings.ini"); }
+    void refreshSaves() { saves_ = folder.empty() ? std::vector<SaveInfo>{} : listSaves(folder + "/saves"); }
+    bool saveGame(SaveKind kind);
+    bool loadGame(const std::string& file);
+    void leaveMatch();                        // keeps an automatic copy
+    void host(u16 port = kPort, bool thisComputerOnly = false);
+    void join(const std::string& address);
+    void startShared() { press(StartShared); }
+    const Session* net() const { return net_.get(); }
+    u16 port() const { return port_; }
+    int typing() const { return typing_; }    // a text field wants the keyboard
+    const std::string& note() const { return note_; }
+    u8 me() const { return me_; }
+    bool playing() const { return playing_; }
+    bool escMenu = false;                     // Escape opens the menu when there is nothing left to cancel
+    bool netHere = false;                     // tests: only this computer
     bool quit = false, showStats = false, showHelp = true, edgePan = true, toggleFullscreen = false;
     Audio* audio = nullptr;                   // silent without one
     void setVolume(int v);                    // 0 off, 1 low, 2 full
@@ -93,6 +115,28 @@ private:
     void updateSky(float dt);
     void drawLamps(Renderer& r);
     void crewSpot(const View& v, const View::Person& c, glm::vec3& pos, glm::vec2& face) const;
+    std::string colonyName(u8 p) const { return p == me_ ? "Your colony" : p < 4 && !names_[p].empty() ? names_[p] : kColony[p % 4]; }
+    bool frozen() const { return !playing_ || (screen_ != Screen::None && !net_); } // the match stands still
+    // menus.cpp
+    void restart(Sim s, const Bytes* view = nullptr);
+    void toMain();
+    void open(Screen s);
+    void back();
+    void pressMenu(int action);
+    void drawMenu(UiCanvas& ui);
+    void drawMenuButton(UiCanvas& ui, float x, float y, float s);
+    void menuButton(UiCanvas& ui, Rect r, const std::string& text, int action, bool on, float size, bool usable = true);
+    void textField(UiCanvas& ui, Rect r, const std::string& text, int action, bool active, float size);
+    void typed(const std::string& t);
+    Bytes writeView() const;
+    void readView(const Bytes& b);
+    // shared.cpp
+    void updateNet(float dt);
+    float netPace() const;
+    bool turnHere();                          // orders of the next step are known
+    void turnPlayed();
+    void playAlone(const std::string& why);
+    void drawWaiting(UiCanvas& ui);
     // match.cpp
     void begin();                             // start over with the chosen setup
     void refreshShown();
@@ -109,7 +153,7 @@ private:
     bool handleScreen(const SDL_Event& e);
     void lookOnMap(glm::vec2 px);
     const Building* shown(u32 id) const { for (const Building& b : shown_) if (b.id == id) return &b; return nullptr; }
-    const Building* mine(u32 id) const { const Building* b = sim_.findBuilding(id); return b && b->owner == kPlayer ? b : nullptr; }
+    const Building* mine(u32 id) const { const Building* b = sim_.findBuilding(id); return b && b->owner == me_ ? b : nullptr; }
     // sounds.cpp
     float nearness(glm::vec3 p) const;
     void hear(Sound s, float volume);
@@ -138,7 +182,7 @@ private:
     void buildBaseUi(UiCanvas& ui);
     float drawSiteCard(UiCanvas& ui);         // panel for a selected building or deposit; 0 if none is selected
     void startPlacing(u8 type);
-    void chooseBuilding(size_t n) { if (n < sim_.data().buildings.size() && sim_.data().buildings[n].age <= sim_.colony(kPlayer).age) startPlacing(static_cast<u8>(n)); }
+    void chooseBuilding(size_t n) { if (n < sim_.data().buildings.size() && sim_.data().buildings[n].age <= sim_.colony(me_).age) startPlacing(static_cast<u8>(n)); }
     void placeHere(bool again);
     void press(int action);
     void readEvents();
@@ -152,7 +196,7 @@ private:
     void leftRelease(glm::vec2 px);
     bool mod(SDL_Keymod m) const { return (mods_ & m) != 0; }
     void toast(std::string s) { toast_ = std::move(s); toastAge_ = 0; }
-    float uiScale() const { return std::max(density_, size_.y / 1080.f); }
+    float uiScale() const { const float k = std::max(density_, size_.y / 1080.f); return settings.large ? std::min(k * 1.25f, std::max(k, std::min(size_.x / 760, size_.y / 475))) : k; }
 
     Sim sim_;
     Ground ground_;
@@ -176,8 +220,10 @@ private:
     std::vector<Rect> panels_;                // interface areas that swallow clicks
     bool overPanel(glm::vec2 p) const { for (const Rect& r : panels_) if (p.x >= r.x && p.y >= r.y && p.x < r.x + r.w && p.y < r.y + r.h) return true; return false; }
     // Colony view
-    enum Action { TakeDown = 100, IdleRovers = 101, Progress = 102, Advance = 103, Train = 104, Rivals = 110, Level = 120, Begin = 130, KeepPlaying = 131, Again = 132, Leave = 133, Volume = 134, Study = 200,
-        InfoBuilding = 300, InfoTech = 340, InfoIce = 380, InfoRegolith, InfoMetals, InfoPower, InfoOxygen, InfoFood, InfoPeople, InfoSky, InfoRover, InfoSite, CloseInfo = 399 }; // 1..n: choose that building type
+    enum Action { TakeDown = 100, IdleRovers = 101, Progress = 102, Advance = 103, Train = 104, Rivals = 110, Level = 120, Begin = 130, KeepPlaying = 131, Again = 132, Leave = 133, Volume = 134, Back = 135, MapLess = 136, MapMore = 137, MapRandom = 138, Study = 200,
+        InfoBuilding = 300, InfoTech = 340, InfoIce = 380, InfoRegolith, InfoMetals, InfoPower, InfoOxygen, InfoFood, InfoPeople, InfoSky, InfoRover, InfoSite, CloseInfo = 399,
+        OpenMenu = 500, NewGame, Continue, SharedGame, LoadList, OpenSettings, Resume, SaveNow, QuickSave, ToMain, HostGame, JoinGame, TypeName, TypeAddress, StartShared, PageBack, PageOn, ScrollEdge, FullScreen, DeleteNo,
+        SetVolume = 530, SetLarge = 535, Computers = 540, Slot = 550, SlotDelete = 560, SlotDeleteYes = 570, FoundGame = 580 }; // 1..n: choose that building type
     struct Button { Rect r; int action; };
     struct Message { std::string text; float age; bool warn; };
     std::vector<Button> buttons_;
@@ -201,6 +247,23 @@ private:
     // Matches
     SimConfig cfg_;
     Setup setup_;
+    u8 me_ = 0;                               // which colony is played here
+    std::array<std::string, 4> names_;        // of the other people
+    bool playing_ = true;                     // false behind the main menu
+    std::vector<Screen> behind_;              // where Back leads
+    int typing_ = 0, page_ = 0, asked_ = -1;  // asked_: the save about to be deleted
+    std::string note_;                        // a sentence on the menu
+    std::vector<SaveInfo> saves_;
+    float sinceSave_ = 0; u32 savedAt_ = 0;
+    std::unique_ptr<Session> net_;
+    std::unique_ptr<Beacon> beacon_;
+    std::unique_ptr<Finder> finder_;
+    std::string ownAddress_;
+    u16 port_ = kPort;
+    u32 ticksLeft_ = 0;                       // steps left of the turn being played
+    float sealIn_ = 0, stalled_ = 0;
+    float stormDebt_ = 0;
+    bool clearTracks_ = false, mapStale_ = true;
     Screen screen_ = Screen::None;
     std::vector<Building> shown_;             // yours, and rivals' as last seen
     std::vector<std::pair<i32, u32>> depositSeen_; // amount and extractor as last seen; -1: never
@@ -213,7 +276,6 @@ private:
     Atmosphere air_;
     float skyTime_ = -1, stormShown_ = 0; bool skyStorm_ = false;
     std::string toast_; float toastAge_ = 99;
-    static constexpr u8 kPlayer = 0;
 };
 int runPlaytest(Renderer& r, u64 seed, const std::string& outDir, const std::string& assetDir, const std::string& dataDir, uint32_t w, uint32_t h);
 } // namespace rf

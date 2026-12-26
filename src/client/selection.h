@@ -18,6 +18,8 @@ public:
     void toggle(UnitId id);
     void saveGroup(size_t n) { groups_[n] = ids_; }
     bool recallGroup(size_t n);                           // false when the group is empty
+    const std::array<std::vector<UnitId>, 10>& groups() const { return groups_; }
+    void setGroup(size_t n, std::vector<UnitId> v) { groups_[n] = std::move(v); }
     // Forget units that no longer exist
     void prune(const Sim& sim);
 private:

@@ -46,11 +46,22 @@ void Renderer::init(SDL_Window* window, bool debug, const std::string& dir, cons
     if (!lampMap_ || !sLinear_ || !sShadow_ || !sAniso_ || !shadow_) fatal("Shadow map");
     makePipelines();
 
-    terrainVb_ = gpu.buffer(SDL_GPU_BUFFERUSAGE_VERTEX, g.verts.data(), g.verts.size() * sizeof(GroundVertex));
     for (int l = 0; l < 4; l++) {
         const auto idx = Ground::chunkIndices(1 << l);
         terrainLod_[l] = {nullptr, gpu.buffer(SDL_GPU_BUFFERUSAGE_INDEX, idx.data(), idx.size() * 4), uint32_t(idx.size())};
     }
+    setGround(g);
+    trackVb_ = gpu.buffer(SDL_GPU_BUFFERUSAGE_VERTEX, nullptr, size_t(kTracks) * 4 * sizeof(DecalVertex));
+    std::vector<uint32_t> ti2;
+    for (uint32_t i = 0; i < kTracks; i++) for (uint32_t k : {0u, 1u, 2u, 1u, 3u, 2u}) ti2.push_back(i * 4 + k);
+    trackIb_ = gpu.buffer(SDL_GPU_BUFFERUSAGE_INDEX, ti2.data(), ti2.size() * 4);
+}
+
+void Renderer::setGround(const Ground& g) {
+    for (SDL_GPUBuffer* old : {terrainVb_, outer_.vb, outer_.ib, pebbleVb_, boulderVb_}) if (old) SDL_ReleaseGPUBuffer(gpu.dev, old); // kept until frames under way are done
+    groundMade_ = g.made;
+    trackNext_ = trackUsed_ = 0; trackNew_.clear();
+    terrainVb_ = gpu.buffer(SDL_GPU_BUFFERUSAGE_VERTEX, g.verts.data(), g.verts.size() * sizeof(GroundVertex));
     outer_ = {gpu.buffer(SDL_GPU_BUFFERUSAGE_VERTEX, g.outerVerts.data(), g.outerVerts.size() * sizeof(GroundVertex)),
               gpu.buffer(SDL_GPU_BUFFERUSAGE_INDEX, g.outerIndices.data(), g.outerIndices.size() * 4), uint32_t(g.outerIndices.size())};
     const auto pack = [](const RockInstance& r) { return MeshInstance{glm::vec4(r.pos, r.scale), r.rot, r.tint}; };
@@ -68,10 +79,6 @@ void Renderer::init(SDL_Window* window, bool debug, const std::string& dir, cons
         boulder_[v].count = uint32_t(inst.size()) - boulder_[v].first;
     }
     boulderVb_ = gpu.buffer(SDL_GPU_BUFFERUSAGE_VERTEX, inst.data(), inst.size() * sizeof(MeshInstance));
-    trackVb_ = gpu.buffer(SDL_GPU_BUFFERUSAGE_VERTEX, nullptr, size_t(kTracks) * 4 * sizeof(DecalVertex));
-    std::vector<uint32_t> ti2;
-    for (uint32_t i = 0; i < kTracks; i++) for (uint32_t k : {0u, 1u, 2u, 1u, 3u, 2u}) ti2.push_back(i * 4 + k);
-    trackIb_ = gpu.buffer(SDL_GPU_BUFFERUSAGE_INDEX, ti2.data(), ti2.size() * 4);
 }
 
 void Renderer::setVsync(bool on) {

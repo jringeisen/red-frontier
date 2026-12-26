@@ -1,0 +1,96 @@
+// A match shared with other computers: keeping the clock, and going on alone when it ends.
+#include "app/game.h"
+#include <algorithm>
+
+namespace rf {
+constexpr float kTurnTime = float(kTurnTicks) / kTicksPerSecond;
+
+void Game::host(u16 port, bool here) {
+    try {
+        net_ = std::make_unique<Session>(hostLink(port, here, &port_), true, settings.name, sim_.data().digest(true));
+        net_->change({setup_.seed, 0, u8(setup_.level)});
+        if (!here) { beacon_ = std::make_unique<Beacon>(); ownAddress_ = ownAddress(); }
+        finder_.reset();
+        note_.clear();
+        if (screen_ != Screen::Lobby) open(Screen::Lobby);
+    } catch (const std::runtime_error& e) { net_.reset(); note_ = e.what(); }
+}
+void Game::join(const std::string& address) {
+    if (net_) return;
+    note_.clear();
+    try { net_ = std::make_unique<Session>(joinLink(address), false, settings.name, sim_.data().digest(true)); }
+    catch (const std::runtime_error& e) { note_ = e.what(); }
+}
+void Game::updateNet(float dt) {
+    if (finder_) finder_->look(dt);
+    if (!net_) return;
+    net_->poll();
+    if (beacon_) beacon_->answer(settings.name, port_, u8(net_->people().size()), net_->phase() == Session::Phase::Lobby && net_->people().size() < 4);
+    switch (net_->phase()) {
+    case Session::Phase::Joining: break;
+    case Session::Phase::Lobby: if (screen_ != Screen::Lobby) { finder_.reset(); open(Screen::Lobby); } break;
+    case Session::Phase::Loading:
+        if (!playing_) {
+            const MatchSetup m = net_->setup();
+            cfg_.seed = setup_.seed = m.seed; cfg_.humans = i32(net_->people().size()); cfg_.level = setup_.level = m.level;
+            cfg_.rivals = setup_.rivals = cfg_.humans + m.computers - 1;
+            me_ = net_->me();
+            names_ = {};
+            for (size_t i = 0; i < net_->people().size() && i < 4; i++) names_[i] = net_->people()[i];
+            restart(Sim(GameData(sim_.data()), cfg_));
+            playing_ = true; ticksLeft_ = 0; sealIn_ = stalled_ = 0;
+            net_->loaded();
+        }
+        break;
+    case Session::Phase::Playing: break;
+    case Session::Phase::Over: {
+        const std::string why = net_->why();
+        if (playing_) { playAlone(why); return; }
+        net_.reset(); beacon_.reset();
+        if (screen_ == Screen::Lobby) back();
+        note_ = why;
+        return;
+    }
+    }
+    if (net_->hosting() && playing_) { // the host's clock is everybody's clock
+        sealIn_ += dt;
+        while (sealIn_ >= kTurnTime) { if (!net_->seal()) { sealIn_ = kTurnTime * 0.9f; break; } sealIn_ -= kTurnTime; }
+    }
+    stalled_ += dt;
+}
+// A little faster while turns pile up, so a hiccup is made good unnoticed
+float Game::netPace() const {
+    const size_t steps = net_->waiting() * kTurnTicks + ticksLeft_;
+    return net_->hosting() || steps <= 5 ? 1.f : steps <= 20 ? 1.15f : 5.f;
+}
+bool Game::turnHere() {
+    if (ticksLeft_) return true;
+    std::vector<Command> orders;
+    if (!net_->take(orders)) return false;
+    for (Command& c : orders) {
+        if (c.type == CommandType::Handover && c.player != me_ && c.player < sim_.players()) say(colonyName(c.player) + " has left. The computer runs that colony now", true);
+        c.tick = sim_.tick();
+        sim_.queue(std::move(c));
+    }
+    ticksLeft_ = kTurnTicks;
+    stalled_ = 0;
+    return true;
+}
+void Game::turnPlayed() {
+    if (--ticksLeft_) return;
+    net_->done(sim_.tick(), sim_.tick() % kCompareTicks ? 0 : sim_.hash());
+}
+void Game::playAlone(const std::string& why) {
+    for (u8 p = 0; p < sim_.players(); p++) if (p != me_ && !sim_.computer(p)) { Command c; c.type = CommandType::Handover; c.tick = sim_.tick(); c.player = p; c.building = u8(setup_.level); sim_.queue(c); }
+    net_.reset(); beacon_.reset(); ticksLeft_ = 0;
+    say(why + ". You play on alone; computers run the other colonies", true);
+}
+void Game::drawWaiting(UiCanvas& ui) {
+    if (!net_ || !playing_ || stalled_ < 0.8f) return;
+    const float s = uiScale();
+    const std::string who = net_->slowest(), t = who.empty() || who == settings.name ? "Waiting for the others" : "Waiting for " + who;
+    const float w = ui.textWidth(18 * s, t) + 40 * s;
+    ui.rect((size_.x - w) / 2, size_.y * 0.3f, w, 42 * s, rgba(0x120d0b, 0.9f));
+    ui.text((size_.x - w) / 2 + 20 * s, size_.y * 0.3f + 10 * s, 18 * s, rgba(0xffc861), t);
+}
+} // namespace rf

@@ -21,6 +21,7 @@ static float cubic(float a, float b, float c, float d, float t) { // B-spline: r
 }
 
 void Ground::build(const Terrain& t, u64 seed) {
+    made = seed * 2 + 1;
     const auto s = static_cast<uint32_t>(seed * 2654435761u);
     const size_t n = size_t(kSide) * kSide;
     h_.resize(n);

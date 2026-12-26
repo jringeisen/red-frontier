@@ -1,5 +1,10 @@
 // Saving and loading, several people in one match, and orders that make no sense.
 #include "check.h"
+#include "client/savefile.h"
+#include <filesystem>
+#include <fstream>
+#include <random>
+#include <set>
 #include "golden.h"
 #include "sim/sim.h"
 #include <algorithm>
@@ -109,6 +114,35 @@ int main(int argc, char** argv) {
             for (u64 seed = 17; seed <= 56; seed++) { Sim s(full(), cfg(seed, 3)); less += s.players() < 4; }
             std::printf("  %d of 40 maps have room for fewer\n", less);
             CHECK(less <= 4);
+        }},
+        {"files on disk: damaged ones are refused and not listed, automatic ones take turns", [] {
+            namespace fs = std::filesystem;
+            const fs::path dir = fs::temp_directory_path() / ("red_frontier_test_" + std::to_string(std::random_device{}()));
+            const std::string d = dir.string();
+            CHECK(listSaves(d).empty());
+            SaveFile f; f.info = {SaveKind::Own, 1000, 7, 1234, 2, 5, "Colony", {}}; f.rules = 99; f.sim = Bytes(500, 3); f.view = Bytes(20, 4);
+            const std::string own = savePath(d, SaveKind::Own, 1000);
+            writeSave(own, f);
+            CHECK(savePath(d, SaveKind::Own, 1000) != own); // two in one second
+            const SaveFile b = readSave(own);
+            CHECK(b.sim == f.sim && b.view == f.view && b.rules == 99 && b.info.age == "Colony" && b.info.tick == 1234 && b.info.seed == 7);
+            std::set<std::string> used;
+            for (i64 t = 1; t <= 5; t++) { f.info.kind = SaveKind::Automatic; f.info.when = 1000 + t; const std::string p = savePath(d, SaveKind::Automatic, 0); used.insert(p); writeSave(p, f); }
+            CHECK(used.size() == 3);
+            const auto list = listSaves(d);
+            CHECK(list.size() == 4 && list[0].when == 1005 && list[1].when == 1004 && list[2].when == 1003 && list[3].when == 1000);
+            std::ifstream in(own, std::ios::binary); const std::string all{std::istreambuf_iterator<char>(in), {}}; in.close();
+            int refusedFiles = 0, tried = 0;
+            const auto attempt = [&](const std::string& data) { { std::ofstream o(own, std::ios::binary | std::ios::trunc); o << data; } tried++; try { (void)readSave(own); } catch (const std::runtime_error&) { refusedFiles++; } };
+            for (size_t n = 0; n < all.size(); n += 7) { attempt(all.substr(0, n)); std::string x = all; x[n] = char(x[n] ^ 0x40); attempt(x); }
+            CHECK(refusedFiles == tried && tried > 100);
+            CHECK(listSaves(d).size() == 3);
+            Settings s; s.volume = 1; s.large = true; s.name = "Ann"; s.address = "10.0.0.2";
+            CHECK(s.save(d + "/settings.ini"));
+            Settings k; k.load(d + "/settings.ini"); CHECK(k.volume == 1 && k.large && k.edgeScroll && k.name == "Ann" && k.address == "10.0.0.2");
+            { std::ofstream o(dir / "settings.ini", std::ios::trunc); o << "volume=9\nname=\n=\nnonsense\nlarge=1\r\n"; }
+            Settings o; o.load(d + "/settings.ini"); CHECK(o.volume == 2 && o.name == "Player" && o.large);
+            fs::remove_all(dir);
         }},
     }, argc, argv);
 }

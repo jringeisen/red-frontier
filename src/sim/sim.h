@@ -24,6 +24,7 @@ struct Command {
     u8 turn = 0;               // Place: quarter turns, looks only
 };
 template <class A> void archive(A& a, Command& c); // for Writer and Reader
+template <class A> void archive(A& a, Building& b);
 constexpr u32 kSaveVersion = 1;
 
 enum class UnitState : u8 { Idle, Moving };

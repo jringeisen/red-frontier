@@ -152,7 +152,7 @@ void Game::drawLamps(Renderer& r) {
     }
     if (!sim_.hasColony()) return;
     for (const Building& b : shown_) {
-        if (!sim_.visible(kPlayer, b.pos)) continue;
+        if (!sim_.visible(me_, b.pos)) continue;
         const Colony& col = sim_.colony(b.owner);
         const BuildingType& t = sim_.typeOf(b);
         const glm::vec2 c = toMetres(b.pos);

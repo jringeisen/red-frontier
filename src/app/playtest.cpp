@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <filesystem>
 #include <functional>
 
 namespace rf {
@@ -275,7 +276,10 @@ void colonyPart(Player& first, const std::string& data, u64 seed, uint32_t w, ui
     if (busy) {
         look(sim.find(busy)->pos, 40);
         p.click(p.at(busy));
-        p.click({view.x * 0.62f, view.y * 0.30f}, SDL_BUTTON_RIGHT); p.frames(5);
+        glm::vec2 away{view.x * 0.62f, view.y * 0.30f}; // free ground: a click on rocks would mean digging there
+        glm::vec3 hit;
+        if (g.camera().pickGround(away * float(w) / view.x, g.ground(), hit)) for (const Deposit& d : sim.deposits()) if (d.amount > 0 && glm::length(toMetres(d.pos) - glm::vec2(hit.x, hit.z)) < 9) away.x = view.x * 0.25f;
+        p.click(away, SDL_BUTTON_RIGHT); p.frames(5);
         const bool waits = sim.find(busy)->work.boarding > 0 || sim.find(busy)->work.phase != Phase::Load;
         p.check(waits && p.wait(3, [&] { return sim.find(busy)->speed > 0; }), "a rover called away lets its crew in, then drives");
     }
@@ -520,6 +524,164 @@ void matchPart(Player& first, const std::string& data, u64 seed, uint32_t w, uin
         finish(p);
     }
 }
+
+// The menus, saving and loading, with clicks and keys.
+void menuPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
+    std::printf("Menus and saved games\n");
+    using S = Game::Screen;
+    const std::string folder = first.dir + "/saved";
+    std::filesystem::remove_all(folder); // from the last playtest
+    Game g(data, seed, 0, Game::Mode::Match, {}, {1, 1, false, false, true});
+    g.resize(w, h, density); g.edgePan = false; g.start(first.r); g.useHome(folder); g.edgePan = false; g.escMenu = true; g.showHelp = false;
+    Player p{&g, first.r, first.dir};
+    const Sim& sim = g.sim();
+    p.frames(30);
+    p.check(g.screen() == S::Main && !g.playing() && sim.tick() == 0, "the main menu comes first, and nothing runs behind it");
+    p.check(g.buttonPoint(502).x < 0, "there is nothing to continue yet");
+    p.shot("30_main_menu");
+    p.click(g.buttonPoint(505)); p.frames(3);
+    p.click(g.buttonPoint(531)); p.click(g.buttonPoint(517)); p.frames(2);
+    p.check(g.screen() == S::Settings && g.volume() == 1 && g.edgePan, "settings: sound and scrolling at the edge");
+    p.click(g.buttonPoint(536)); p.frames(3);
+    p.shot("31_settings_large");
+    p.check(g.settings.large, "the interface can be made larger");
+    Settings kept; kept.load(folder + "/settings.ini");
+    p.check(kept.volume == 1 && kept.large && kept.edgeScroll, "settings are kept on disk");
+    p.click(g.buttonPoint(535)); p.click(g.buttonPoint(517)); p.click(g.buttonPoint(135)); p.frames(2);
+    p.check(g.screen() == S::Main, "Back returns to the main menu");
+    p.click(g.buttonPoint(501)); p.frames(2);
+    p.click(g.buttonPoint(137)); p.click(g.buttonPoint(137)); p.click(g.buttonPoint(136)); p.frames(2);
+    p.shot("32_new_game");
+    const u64 heights = sim.terrain().hash();
+    const auto t0 = std::chrono::steady_clock::now();
+    p.tap(SDL_SCANCODE_RETURN);
+    std::printf("  another map is ready after %.0f ms\n", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+    p.frames(20);
+    p.check(g.playing() && g.screen() == S::None && sim.seed() == seed + 1 && sim.terrain().hash() != heights && sim.tick() > 0, "another map can be chosen and played");
+    p.shot("33_another_map");
+    // Something to remember: rovers at work, a group, a rival seen and left again
+    p.tap(SDL_SCANCODE_A, SDL_KMOD_LCTRL); p.tap(SDL_SCANCODE_3, SDL_KMOD_LCTRL);
+    const Building* rival = nullptr;
+    for (const Building& b : sim.buildings()) if (b.owner == 1 && b.type == 0) rival = &b;
+    const Vec2i there = rival->pos, start = sim.buildings()[0].pos; const u32 lander = rival->id;
+    const auto known = [&] { for (const Building& b : g.shownBuildings()) if (b.id == lander) return true; return false; };
+    p.click(g.mapPoint(there), SDL_BUTTON_RIGHT);
+    p.check(p.wait(200, known), "rovers find the rival");
+    p.click(g.mapPoint(start), SDL_BUTTON_RIGHT);
+    p.check(p.wait(200, [&] { return !sim.visible(0, there); }), "and drive away again");
+    p.tap(SDL_SCANCODE_ESCAPE); p.check(g.screen() == S::None && g.selection().ids().empty(), "Escape first lets go of the rovers");
+    p.tap(SDL_SCANCODE_ESCAPE); p.frames(3);
+    const u32 tick = sim.tick();
+    p.frames(30);
+    p.check(g.screen() == S::Pause && sim.tick() == tick, "Escape again opens the menu, and the game waits");
+    p.click(g.buttonPoint(507)); p.frames(2);
+    p.shot("34_pause_menu");
+    const u64 hash = sim.hash();
+    const glm::vec2 look = g.camera().focus;
+    p.click(g.buttonPoint(506)); p.wait(30, [] { return false; });
+    p.check(sim.tick() > tick + 500 && sim.hash() != hash, "the match goes on");
+    p.tap(SDL_SCANCODE_F5); p.frames(3);
+    p.click(g.buttonPoint(500)); p.frames(2); p.click(g.buttonPoint(509)); p.frames(3);
+    p.check(g.screen() == S::Main && !g.playing() && listSaves(folder + "/saves").size() == 2, "a match saved by hand and with F5, then back to the main menu");
+    p.click(g.buttonPoint(504)); p.frames(3);
+    p.shot("35_load_game");
+    p.click(g.buttonPoint(551)); p.frames(1);
+    p.check(g.playing() && sim.tick() <= tick + 1 && sim.tick() >= tick && glm::length(g.camera().focus - look) < 1, "the older one is loaded, with the same view");
+    p.check(known() && !sim.visible(0, there), "the rival's base is still remembered");
+    p.tap(SDL_SCANCODE_3); p.check(g.selection().ids().size() == 6, "and so is the group of rovers");
+    p.shot("36_loaded");
+    p.wait(25, [] { return false; });
+    p.tap(SDL_SCANCODE_ESCAPE); p.tap(SDL_SCANCODE_ESCAPE); p.frames(2); p.click(g.buttonPoint(509)); p.frames(2);
+    p.check(listSaves(folder + "/saves").size() == 3 && listSaves(folder + "/saves")[0].kind == SaveKind::Automatic, "leaving keeps an automatic copy");
+    p.click(g.buttonPoint(504)); p.frames(2); p.click(g.buttonPoint(560)); p.frames(2);
+    p.shot("37_delete");
+    p.click(g.buttonPoint(519)); p.frames(2); p.check(listSaves(folder + "/saves").size() == 3, "Keep keeps it");
+    p.click(g.buttonPoint(560)); p.frames(2); p.click(g.buttonPoint(570)); p.frames(2);
+    p.check(listSaves(folder + "/saves").size() == 2, "Delete deletes it after asking");
+    p.check(!g.loadGame(folder + "/none.rfsave") && !g.note().empty() && g.screen() == S::Load, "a missing file is only a message");
+    p.tap(SDL_SCANCODE_ESCAPE); p.frames(2); p.click(g.buttonPoint(502)); p.frames(2);
+    p.check(g.playing() && sim.tick() > tick, "Continue takes up the newest");
+    first.checks += p.checks; first.failures += p.failures;
+}
+
+// Two games on this computer play one match, through the same network code as two computers.
+void sharedPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
+    std::printf("Shared match\n");
+    using S = Game::Screen;
+    const glm::vec2 view(float(w) / density, float(h) / density);
+    const auto make = [&] { auto g = std::make_unique<Game>(data, seed, 0, Game::Mode::Match, std::function<void(GameData&)>{}, Game::Setup{1, 1, false, false, true, seed}); g->resize(w, h, density); g->edgePan = false; g->showHelp = false; g->start(first.r); g->netHere = true; g->settings.name = "Ann"; return g; };
+    auto ga = make(), gb = make();
+    Game &a = *ga, &b = *gb;
+    Player pa{&a, first.r, first.dir}, pb{&b, first.r, first.dir};
+    const auto both = [&](float seconds, const std::function<bool()>& done) { for (int i = 0; i < int(seconds * 60); i++) { a.update(1.f / 60); b.update(1.f / 60); if (done()) return true; SDL_Delay(1); } return done(); };
+    const auto never = [] { return false; };
+    a.host(0, true); a.render(first.r, false);
+    pa.check(a.screen() == S::Lobby && a.net(), "a game is opened to others");
+    pb.frames(2); pb.click(b.buttonPoint(503)); pb.frames(2);
+    pb.click(b.buttonPoint(512));
+    pb.check(b.typing() == 1, "a click on the name field starts typing");
+    for (int i = 0; i < 3; i++) pb.tap(SDL_SCANCODE_BACKSPACE);
+    const auto type = [&](const char* t) { SDL_Event e{}; e.type = SDL_EVENT_TEXT_INPUT; e.text.text = t; b.handle(e); };
+    type("Bo\xc3\xa9"); type("b"); pb.tap(SDL_SCANCODE_TAB); type("127.0.0.1:"); type(std::to_string(a.port()).c_str()); pb.frames(2);
+    pb.check(b.settings.name == "Bob" && b.typing() == 2 && b.screen() == S::Shared, "name and address are typed; keys do nothing else meanwhile");
+    pb.shot("40_play_with_others");
+    pb.tap(SDL_SCANCODE_RETURN);
+    pb.check(both(10, [&] { return b.screen() == S::Lobby && a.net()->people().size() == 2; }) && a.net()->people()[1] == "Bob", "Bob joins");
+    a.render(first.r, false); pa.click(a.buttonPoint(541)); a.render(first.r, false); pa.click(a.buttonPoint(122)); a.render(first.r, false); pa.click(a.buttonPoint(137));
+    pb.check(both(5, [&] { return b.net()->setup().seed == seed + 1 && b.net()->setup().computers == 1 && b.net()->setup().level == 2; }), "Bob sees what the host chooses");
+    pa.shot("41_lobby_host"); pb.shot("42_lobby_guest");
+    pb.check(b.buttonPoint(541).x < 0 && b.buttonPoint(514).x < 0, "but cannot change it");
+    pa.click(a.buttonPoint(514));
+    pb.check(both(30, [&] { return a.playing() && b.playing() && b.sim().tick() > 40; }) && b.me() == 1 && a.sim().players() == 3 && b.sim().computer(2) && !b.sim().computer(1), "the match starts on both, with a computer as the third");
+    if (!b.playing() || !b.net()) return;
+    // Bob plays with the mouse
+    const Vec2i home = [&] { for (const Building& o : b.sim().buildings()) if (o.owner == 1 && o.type == 0) return o.pos; return Vec2i{}; }();
+    pb.check(glm::length(b.camera().focus - toMetres(home)) < 3 && b.roversShown() == 6, "Bob looks at his own colony");
+    pb.frames(2); pb.tap(SDL_SCANCODE_A, SDL_KMOD_LCTRL);
+    pb.check(b.selection().ids().size() == 6 && b.sim().find(b.selection().ids()[0])->owner == 1, "and commands his own rovers");
+    const Deposit* near = nullptr;
+    for (const Deposit& d : b.sim().deposits()) if (d.kind == Metals && (!near || dist2(d.pos, home) < dist2(near->pos, home))) near = &d;
+    b.camera().lookAt(toMetres(near->pos), 60, 0.55f); pb.frames(12);
+    pb.click(b.screenPoint(b.sitePoint(near->pos)), SDL_BUTTON_RIGHT);
+    const auto digging = [&](const Game& g) { int n = 0; for (const Unit& u : g.sim().units()) n += u.owner == 1 && u.work.job == Job::Gather; return n; };
+    pb.check(both(5, [&] { return digging(a) == 6 && digging(b) == 6; }), "his order reaches both computers");
+    pb.tap(SDL_SCANCODE_ESCAPE);
+    both(40, never);
+    b.render(first.r, false); pb.shot("43_shared_match");
+    std::map<u32, u64> ha; bool same = true; int compared = 0; // both at the same step
+    for (int i = 0; i < 600; i++) { a.update(1.f / 60); ha[a.sim().tick()] = a.sim().hash(); b.update(1.f / 60); SDL_Delay(1); if (const auto it = ha.find(b.sim().tick()); it != ha.end()) { compared++; same = same && it->second == b.sim().hash(); } }
+    pb.check(same && compared > 100, "both games are equal, step by step");
+    a.render(first.r, false); pa.tap(SDL_SCANCODE_F10); a.render(first.r, false);
+    const u32 t = a.sim().tick();
+    both(3, never);
+    pa.check(a.screen() == S::Pause && a.sim().tick() > t + 40 && b.sim().tick() > t + 40, "a menu on one computer does not stop the others");
+    pa.shot("44_menu_shared");
+    pa.click(a.buttonPoint(506));
+    for (int i = 0; i < 400; i++) { a.update(1.f / 60); SDL_Delay(1); } // Bob's computer is busy
+    a.render(first.r, false);
+    pa.shot("45_waiting");
+    const u32 stop = a.sim().tick();
+    for (int i = 0; i < 100; i++) { a.update(1.f / 60); SDL_Delay(1); }
+    pa.check(a.sim().tick() == stop && a.net(), "when one computer hangs the others wait for it");
+    pa.check(both(20, [&] { return a.sim().tick() > stop + 60 && a.sim().tick() < b.sim().tick() + 12; }), "and go on together afterwards");
+    if (seed % 2) { // Bob leaves, or the host does
+        gb.reset();
+        bool over = false;
+        for (int i = 0; i < 900 && !over; i++) { a.update(1.f / 60); SDL_Delay(1); over = a.sim().computer(1); }
+        pa.check(over && a.net(), "when Bob leaves the computer runs his colony");
+        a.render(first.r, false); pa.shot("46_guest_left");
+        const u32 now = a.sim().tick(); pa.wait(5, never); pa.check(a.sim().tick() > now + 60, "and the match goes on");
+    } else {
+        ga.reset();
+        bool over = false;
+        for (int i = 0; i < 900 && !over; i++) { b.update(1.f / 60); SDL_Delay(1); over = !b.net(); }
+        pb.wait(2, never);
+        pb.check(over && b.playing() && b.sim().computer(0) && !b.sim().computer(1), "when the host leaves, Bob plays on alone");
+        b.render(first.r, false); pb.shot("46_host_left");
+        const u32 now = b.sim().tick(); pb.wait(5, never); pb.check(b.sim().tick() > now + 60, "and the match goes on");
+    }
+    first.checks += pa.checks + pb.checks; first.failures += pa.failures + pb.failures;
+}
 } // namespace
 
 int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string& assets, const std::string& data, uint32_t w, uint32_t h) {
@@ -630,6 +792,8 @@ int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string
     colonyPart(p, data, seed, w, h, density);
     skyPart(p, data, seed, w, h, density);
     matchPart(p, data, seed, w, h, density);
+    menuPart(p, data, seed, w, h, density);
+    sharedPart(p, data, seed, w, h, density);
     { const Mixer& m = Player::ears().mixer(); std::printf("Heard:"); for (size_t i = 0; i < size_t(Sound::Engine); i++) std::printf(" %s %zu", Mixer::name(Sound(i)), m.played[i]); std::printf("; loudest sample %.2f\n", double(Player::ears().peak)); }
     p.check(Player::ears().peak > 0.2f && Player::ears().peak < 1, "the sound is neither faint nor cut off");
     std::printf("Playtest: %d checks, %d failed, %zu commands sent, final state %016llx\n", p.checks, p.failures, g.commandsSent, static_cast<unsigned long long>(g.sim().hash()));

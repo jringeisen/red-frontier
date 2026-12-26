@@ -30,6 +30,7 @@ public:
     std::vector<RockInstance> boulders;                    // these do block movement
     struct Bounds { float lo, hi; } bounds[kChunks * kChunks];
     float lowest = 0, highest = 0;
+    u64 made = 0;                                          // different for every map
 
     // Index lists shared by all chunks, relative to a chunk's first vertex. Edges always use
     // full detail, so neighbouring chunks at different levels meet without cracks.

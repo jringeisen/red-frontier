@@ -31,6 +31,11 @@ template <class A> void archive(A& a, Command& c) {
     a(c.tick); a(c.player); a(c.type); a(c.target); a(c.object); a(c.building); a(c.turn);
     each(a, c.units, 4000, [](A& b, UnitId& id) { b(id); });
 }
+template <class A> void archive(A& b, Building& o) {
+    b(o.id); b(o.owner); b(o.type); b(o.turn); b(o.pos); b(o.progress); b(o.done); b(o.linked); b(o.pipeTo); b(o.deposit); b(o.queue); b(o.timer); b(o.running);
+}
+template void archive(Writer&, Building&);
+template void archive(Reader&, Building&);
 template void archive(Writer&, Command&);
 template void archive(Reader&, Command&);
 
@@ -51,9 +56,7 @@ template <class A> void Sim::archiveAll(A& a) {
         b(w.job); b(w.phase); b(w.deposit); b(w.building); b(w.site); b(w.timer); b(w.cargoKind); b(w.cargo); b(w.boarding);
     });
     each(a, pending_, 20000, [](A& b, Command& c) { archive(b, c); });
-    each(a, buildings_, 20000, [](A& b, Building& o) {
-        b(o.id); b(o.owner); b(o.type); b(o.turn); b(o.pos); b(o.progress); b(o.done); b(o.linked); b(o.pipeTo); b(o.deposit); b(o.queue); b(o.timer); b(o.running);
-    });
+    each(a, buildings_, 20000, [](A& b, Building& o) { archive(b, o); });
     each(a, deposits_, 20000, [](A& b, Deposit& d) { b(d.id); b(d.kind); b(d.pos); b(d.amount); b(d.full); b(d.extractor); });
     each(a, colonies_, 4, [](A& b, Colony& c) {
         b(c.stock); b(c.oxygen); b(c.people); b(c.food); b(c.energy); b(c.lack); b(c.arriving); b(c.age); b(c.advancing); b(c.techs); b(c.tech); b(c.techDone);

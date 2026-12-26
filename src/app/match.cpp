@@ -11,16 +11,28 @@ static std::string minutes(i32 ticks) { const int s = ticks / kTicksPerSecond; r
 static uint32_t uiColour(u8 player) { return player < 4 ? kTeamUi[player] : 0xf6ece4; }
 
 void Game::begin() {
-    cfg_.rivals = setup_.rivals; cfg_.level = setup_.level;
-    sim_ = Sim(GameData(sim_.data()), cfg_);
+    cfg_.seed = setup_.seed; cfg_.rivals = setup_.rivals; cfg_.level = setup_.level; cfg_.humans = 1;
+    me_ = 0; names_ = {};
+    restart(Sim(GameData(sim_.data()), cfg_));
+    playing_ = true;
+}
+// Everything on screen starts afresh with this state. The only way to another match, also from a file or the network.
+void Game::restart(Sim s, const Bytes* view) {
+    const bool other = s.seed() != sim_.seed();
+    sim_ = std::move(s);
+    if (other) { ground_ = Ground{}; ground_.build(sim_.terrain(), sim_.seed()); mapBase_.clear(); }
     views_.clear(); puffs_.clear(); markers_.clear(); newTracks_.clear(); sel_ = Selection{}; messages_.clear();
     shown_.clear(); depositSeen_.clear(); baseHeight_.clear(); pipes_.clear(); pipesFor_ = 0;
     building_ = deposit_ = hoverBuilding_ = hoverDeposit_ = warned_ = 0;
     placing_ = turn_ = 0; info_ = 0; keys2_ = progress_ = mapDrag_ = leftDown_ = dragging_ = false;
-    acc_ = stormShown_ = 0; fogSnap_ = true; screen_ = Screen::None;
+    acc_ = stormShown_ = 0; fogSnap_ = clearTracks_ = true; toastAge_ = 99; sinceSave_ = 0; savedAt_ = sim_.tick(); behind_.clear();
+    typing_ = 0; screen_ = Screen::None;
+    Vec2i home = sim_.terrain().start();
+    if (me_) for (const Building& b : sim_.buildings()) if (b.owner == me_ && b.type == 0) home = b.pos;
+    cam_.lookAt(toMetres(home), 62, 0.55f);
+    if (view) readView(*view);
     tickViews(); tickViews();
     updateViews(10);
-    cam_.lookAt(toMetres(sim_.terrain().start()), 62, 0.55f);
 }
 void Game::skip(int seconds) {
     quiet_ = true;
@@ -37,22 +49,22 @@ void Game::skip(int seconds) {
 void Game::refreshShown() {
     std::vector<Building> old = std::move(shown_);
     shown_.clear();
-    for (const Building& b : sim_.buildings()) if (b.owner == kPlayer || sim_.visible(kPlayer, b.pos)) shown_.push_back(b);
+    for (const Building& b : sim_.buildings()) if (b.owner == me_ || sim_.visible(me_, b.pos)) shown_.push_back(b);
     if (sim_.isMatch()) {
-        for (const Building& b : old) if (b.owner != kPlayer && !sim_.visible(kPlayer, b.pos)) shown_.push_back(b);
+        for (const Building& b : old) if (b.owner != me_ && !sim_.visible(me_, b.pos)) shown_.push_back(b);
         std::sort(shown_.begin(), shown_.end(), [](const Building& a, const Building& b) { return a.id < b.id; });
     }
     depositSeen_.resize(sim_.deposits().size(), {-1, 0});
     for (size_t i = 0; i < depositSeen_.size(); i++) {
         const Deposit& d = sim_.deposits()[i];
-        if (sim_.visible(kPlayer, d.pos) || (depositSeen_[i].first < 0 && sim_.explored(kPlayer, d.pos))) depositSeen_[i] = {d.amount, d.extractor};
+        if (sim_.visible(me_, d.pos) || (depositSeen_[i].first < 0 && sim_.explored(me_, d.pos))) depositSeen_[i] = {d.amount, d.extractor};
     }
 }
 void Game::updateFog(float dt) {
     constexpr int n = Sim::kFog;
     static_assert(uint32_t(n) == Renderer::kFogSide);
     if (!sim_.isMatch()) { if (fogPixels_.empty()) { fogPixels_.assign(size_t(n) * n * 2, 255); fogDirty_ = true; } return; }
-    const std::vector<u8>& now = sim_.sightMap(kPlayer);
+    const std::vector<u8>& now = sim_.sightMap(me_);
     fogNow_.resize(now.size(), glm::vec2(0));
     bool moved = fogSnap_;
     const float step = fogSnap_ ? 1.f : dt * 2.5f;
@@ -79,9 +91,8 @@ void Game::updateFog(float dt) {
     }
     // The small map: lit from the north-west, redrawn a few times a second while something changes
     constexpr int m = int(Renderer::kMapSide), per = Ground::kQuads / m;
-    static bool stale = true;
-    stale = stale || moved;
-    if (!stale || (mapAge_ < 0.15f && !fogSnap_)) { fogSnap_ = false; return; }
+    mapStale_ = mapStale_ || moved;
+    if (!mapStale_ || (mapAge_ < 0.15f && !fogSnap_)) { fogSnap_ = false; return; }
     if (mapBase_.empty()) for (int y = 0; y < m; y++) for (int x = 0; x < m; x++) {
         const float X = (float(x) + .5f) * per, Z = (float(y) + .5f) * per;
         const glm::vec3 g(ground_.height(X - 3, Z) - ground_.height(X + 3, Z), 6, ground_.height(X, Z - 3) - ground_.height(X, Z + 3)), nn = glm::normalize(g);
@@ -95,7 +106,7 @@ void Game::updateFog(float dt) {
         const glm::vec3 c = glm::clamp(mapBase_[i] * k, 0.f, 1.f) * 255.f;
         mapPixels_[i * 4] = uint8_t(c.x); mapPixels_[i * 4 + 1] = uint8_t(c.y); mapPixels_[i * 4 + 2] = uint8_t(c.z); mapPixels_[i * 4 + 3] = 255;
     }
-    mapDirty_ = true; mapAge_ = 0; stale = moved && !fogSnap_; fogSnap_ = false;
+    mapDirty_ = true; mapAge_ = 0; mapStale_ = moved && !fogSnap_; fogSnap_ = false;
 }
 
 // ---- key sites -------------------------------------------------------------------
@@ -103,12 +114,12 @@ void Game::drawSites(Renderer& r) {
     static const int mast = r.model("key_site");
     if (mast < 0) fatal("Key site model missing");
     for (const KeySite& k : sim_.sites()) {
-        if (!sim_.explored(kPlayer, k.pos)) continue;
+        if (!sim_.explored(me_, k.pos)) continue;
         const glm::vec3 p = sitePoint(k.pos), c = k.owner < 4 ? kTeam[k.owner] : glm::vec3(0.55f, 0.52f, 0.48f);
         r.models.push_back({mast, p, {0, 0, 0, 1}, c, 1, 800, true});
         const glm::vec3 glow = k.owner < 4 ? c * 1.6f + 0.06f : glm::vec3(0.8f, 0.75f, 0.7f);
-        ring(r.decals, p, float(sim_.data().match.siteRadius) / kMetre, std::max(0.35f, 2.f * density_ / cam_.pixelsPerMetre(p)), glm::vec4(glow, sim_.visible(kPlayer, k.pos) ? 0.75f : 0.3f));
-        if (air_.lamps > 0 && sim_.visible(kPlayer, k.pos)) r.lamps.push_back({{p.x, p.z, 14, 0}, {glow * 1.6f, 0}});
+        ring(r.decals, p, float(sim_.data().match.siteRadius) / kMetre, std::max(0.35f, 2.f * density_ / cam_.pixelsPerMetre(p)), glm::vec4(glow, sim_.visible(me_, k.pos) ? 0.75f : 0.3f));
+        if (air_.lamps > 0 && sim_.visible(me_, k.pos)) r.lamps.push_back({{p.x, p.z, 14, 0}, {glow * 1.6f, 0}});
     }
 }
 void Game::drawSiteLabels(UiCanvas& ui) {
@@ -120,9 +131,9 @@ void Game::drawSiteLabels(UiCanvas& ui) {
         if (!cam_.visible(at, 2) || !cam_.project(at, q)) continue;
         std::string t = "Key site";
         float share = 0; u8 by = k.owner;
-        if (k.owner < 4) { t = "Key site: " + std::string(k.owner == kPlayer ? "yours" : kColony[k.owner]); if (k.claim < m.claimTicks) share = float(k.claim) / float(std::max(1, m.claimTicks)); }
-        else if (k.claimant < 4 && k.claim) { by = k.claimant; share = float(k.claim) / float(std::max(1, m.claimTicks)); t = by == kPlayer ? "You are claiming it" : std::string(kColony[by]) + " is claiming it"; }
-        if (k.owner != kPlayer && sim_.colony(kPlayer).age < m.siteAge && std::any_of(sim_.units().begin(), sim_.units().end(), [&](const Unit& u) { return u.owner == kPlayer && dist(u.pos, k.pos) <= m.siteRadius; }))
+        if (k.owner < 4) { t = "Key site: " + (k.owner == me_ ? std::string("yours") : colonyName(k.owner)); if (k.claim < m.claimTicks) share = float(k.claim) / float(std::max(1, m.claimTicks)); }
+        else if (k.claimant < 4 && k.claim) { by = k.claimant; share = float(k.claim) / float(std::max(1, m.claimTicks)); t = by == me_ ? "You are claiming it" : colonyName(by) + " is claiming it"; }
+        if (k.owner != me_ && sim_.colony(me_).age < m.siteAge && std::any_of(sim_.units().begin(), sim_.units().end(), [&](const Unit& u) { return u.owner == me_ && dist(u.pos, k.pos) <= m.siteRadius; }))
             t += ". You can claim it from the " + sim_.data().ages[size_t(m.siteAge)].name + " age on";
         const float w = ui.textWidth(13.5f * s, t) + 62 * s;
         ui.rect(q.x - w / 2, q.y - 28 * s, w, 26 * s, kPanel);
@@ -162,8 +173,8 @@ void Game::drawMap(UiCanvas& ui) {
     const auto dot = [&](glm::vec2 metres, float size, uint32_t c) { const glm::vec2 q = glm::clamp(at(metres), glm::vec2(m.x, m.y) + size / 2, glm::vec2(m.x, m.y) + m.w - size / 2) - size / 2; ui.rect(q.x, q.y, size, size, c); };
     static const uint32_t kinds[kResources] = {0x9fe4ff, 0xc98a5a, 0xd8d8e0};
     for (size_t i = 0; i < depositSeen_.size(); i++) if (depositSeen_[i].first > 0 && !depositSeen_[i].second) dot(toMetres(sim_.deposits()[i].pos), 2.6f * s, rgba(kinds[sim_.deposits()[i].kind], 0.9f));
-    for (const Building& b : shown_) { dot(toMetres(b.pos), 6 * s, rgba(0x120d0b)); dot(toMetres(b.pos), 4.6f * s, rgba(uiColour(b.owner), sim_.visible(kPlayer, b.pos) ? 1.f : 0.6f)); }
-    for (size_t i = 0; i < views_.size(); i++) if (views_[i].seen) { const u8 o = sim_.units()[i].owner; dot(views_[i].cur, 3 * s, o == kPlayer ? rgba(0xcfe4ff) : rgba(uiColour(o))); }
+    for (const Building& b : shown_) { dot(toMetres(b.pos), 6 * s, rgba(0x120d0b)); dot(toMetres(b.pos), 4.6f * s, rgba(uiColour(b.owner), sim_.visible(me_, b.pos) ? 1.f : 0.6f)); }
+    for (size_t i = 0; i < views_.size(); i++) if (views_[i].seen) { const u8 o = sim_.units()[i].owner; dot(views_[i].cur, 3 * s, o == me_ ? rgba(0xcfe4ff) : rgba(uiColour(o))); }
     for (const KeySite& k : sim_.sites()) { const glm::vec2 q = at(toMetres(k.pos)); ui.icon(IFlag, q.x - 5 * s, q.y - 14 * s, 17 * s, 1, 0x120d0b); ui.icon(IFlag, q.x - 4 * s, q.y - 13 * s, 15 * s, 1, uiColour(k.owner)); }
     // What the camera sees
     glm::vec2 c[4];
@@ -204,14 +215,16 @@ void Game::drawScores(UiCanvas& ui) {
         const Colony& c = sim_.colony(u8(p));
         const float ry = y + 30 * s + row * float(p);
         ui.rect(x + 9 * s, ry + 4 * s, 9 * s, 9 * s, rgba(kTeamUi[p], c.out ? 0.35f : 1));
-        static const char* const names[4] = {"You", "Red", "Yellow", "Purple"};
-        ui.text(x + 23 * s, ry + 1 * s, 13.5f * s, c.out ? kDim : p == kPlayer ? kText : rgba(kTeamUi[p]), names[p]);
+        static const char* const names[4] = {"Blue", "Red", "Yellow", "Purple"};
+        std::string who = p == me_ ? "You" : names_[p].empty() ? names[p] : names_[p];
+        while (who.size() > 3 && ui.textWidth(13.5f * s, who) > 46 * s) who.pop_back();
+        ui.text(x + 23 * s, ry + 1 * s, 13.5f * s, c.out ? kDim : p == me_ ? kText : rgba(kTeamUi[p]), who);
         if (c.out) { ui.text(col[0] - 17 * s, ry + 1 * s, 13.5f * s, kDim, "lost"); continue; }
         i32 held = 0;
         for (const KeySite& k : sim_.sites()) held += k.owner == p;
         const float share[3] = {float(c.people) / float(std::max(1, m.people)), float(c.terraform / 1000) / float(std::max<i64>(1, i64(m.terraform) * kSupply / 1000)), float(held) / float(std::max<size_t>(1, sim_.sites().size()))};
         const std::string v[3] = {num(c.people), num(std::min(100, int(share[1] * 100))) + "%", num(held)};
-        for (int i = 0; i < 3; i++) ui.text(col[i] - 17 * s, ry + 1 * s, 13.5f * s, share[i] >= 0.8f ? (p == kPlayer ? kAccent : kWarn) : kText, v[i]);
+        for (int i = 0; i < 3; i++) ui.text(col[i] - 17 * s, ry + 1 * s, 13.5f * s, share[i] >= 0.8f ? (p == me_ ? kAccent : kWarn) : kText, v[i]);
     }
     if (over >= 0) {
         const std::string t = over == 0 ? "First to " + num(m.people) + " people wins" : over == 1 ? "First to make Mars breathable wins: run atmosphere plants" : "Hold all key sites for " + minutes(m.holdTicks) + " to win";
@@ -223,8 +236,8 @@ void Game::drawScores(UiCanvas& ui) {
 
 // ---- news of the match -----------------------------------------------------------------
 void Game::matchEvent(const Event& e) {
-    const bool me = e.player == kPlayer;
-    const std::string who = kColony[e.player % 4];
+    const bool me = e.player == me_;
+    const std::string who = colonyName(e.player);
     switch (e.type) {
     case EventType::SiteTaken: say(me ? "You have claimed a key site" : who + " has claimed a key site", !me); break;
     case EventType::SiteLost: say(me ? "Your hold on a key site is broken" : who + " has lost a key site", me); break;
@@ -237,41 +250,20 @@ void Game::matchEvent(const Event& e) {
     default: break;
     }
     // Somebody is close to winning
-    for (size_t p = 1; p < sim_.players(); p++) {
+    for (size_t p = 0; p < sim_.players(); p++) {
+        if (p == me_) continue;
         const Colony& c = sim_.colony(u8(p));
         const MatchParams& m = sim_.data().match;
         const auto warn = [&](u32 bit, bool now, const std::string& t) { if (now && !(warned_ >> bit & 1) && sim_.result().how == Win::None) { warned_ |= 1u << bit; say(t, true); } };
-        warn(u32(p), c.people * 5 >= m.people * 4, std::string(kColony[p]) + " has " + num(c.people) + " of the " + num(m.people) + " people it needs to win");
-        warn(u32(p) + 8, c.terraform * 5 >= m.terraform * kSupply * 4, std::string(kColony[p]) + " has almost made Mars breathable");
+        warn(u32(p), c.people * 5 >= m.people * 4, colonyName(u8(p)) + " has " + num(c.people) + " of the " + num(m.people) + " people it needs to win");
+        warn(u32(p) + 8, c.terraform * 5 >= m.terraform * kSupply * 4, colonyName(u8(p)) + " has almost made Mars breathable");
     }
 }
 
 // ---- the first choice and the end ------------------------------------------------------------
-bool Game::handleScreen(const SDL_Event& e) { // true: dealt with here
-    switch (e.type) {
-    case SDL_EVENT_MOUSE_BUTTON_DOWN:
-        mouse_ = glm::vec2(e.button.x, e.button.y) * density_;
-        if (e.button.button == SDL_BUTTON_LEFT) {
-            if (const int hit = buttonAt(mouse_)) press(hit);
-        }
-        return true;
-    case SDL_EVENT_MOUSE_WHEEL: return true;
-    case SDL_EVENT_KEY_DOWN: {
-        mods_ = e.key.mod;
-        const SDL_Scancode k = e.key.scancode;
-        if ((mod(SDL_KMOD_CTRL) || mod(SDL_KMOD_GUI)) && k == SDL_SCANCODE_Q) quit = true;
-        if (e.key.repeat) return true;
-        if (k == SDL_SCANCODE_F || k == SDL_SCANCODE_F11) toggleFullscreen = true;
-        if (k == SDL_SCANCODE_M) press(Volume);
-        if (k == SDL_SCANCODE_RETURN && screen_ == Screen::Start) press(Begin);
-        if (k == SDL_SCANCODE_ESCAPE && screen_ == Screen::End) press(KeepPlaying);
-        return true;
-    }
-    default: return false;
-    }
-}
 void Game::drawScreen(UiCanvas& ui) {
-    const float s = std::min(uiScale(), std::min(size_.x / 660, size_.y / 470)), w = 620 * s, in = 26 * s;
+    if (screen_ != Screen::Start && screen_ != Screen::End) { drawMenu(ui); return; }
+    const float s = std::min(uiScale(), std::min(size_.x / 660, size_.y / (screen_ == Screen::Start ? 520 : 470))), w = 620 * s, in = 26 * s;
     const MatchParams& m = sim_.data().match;
     buttons_.clear(); infoRect_ = {}; // only this panel answers
     panels_.push_back({0, 0, size_.x, size_.y});
@@ -289,25 +281,32 @@ void Game::drawScreen(UiCanvas& ui) {
         for (int i = 0; i < 3; i++) { ui.icon(icons[i], x, y + float(i) * 25 * s, 20 * s); ui.text(x + 29 * s, y + float(i) * 25 * s + 1.5f * s, 14.5f * s, kText, t[i]); }
     };
     if (screen_ == Screen::Start) {
-        const float h = 438 * s, x = (size_.x - w) / 2, y = (size_.y - h) / 2;
+        const float h = 494 * s, x = (size_.x - w) / 2, y = (size_.y - h) / 2;
         ui.rect(x, y, w, h, kSolid); ui.rect(x, y, w, 3 * s, rgba(0xe08a50));
         ui.text(x + in, y + 20 * s, 32 * s, kText, "Red Frontier");
         drawSpeaker(ui, x + w - in - 10 * s, y + 38 * s, s);
         ui.text(x + in, y + 64 * s, 15 * s, kDim, "Build a colony on Mars. The first to reach one of these goals wins:");
         goals(x + in, y + 92 * s);
-        ui.text(x + in, y + 184 * s, 15 * s, kDim, "Computer rivals");
+        ui.text(x + in, y + 190 * s, 15 * s, kDim, "Map");
+        button(x + in + 60 * s, y + 182 * s, 36 * s, 34 * s, "-", MapLess, false, 18 * s);
+        const std::string map = num(i64(setup_.seed));
+        ui.text(x + in + 150 * s - ui.textWidth(18 * s, map) / 2, y + 188 * s, 18 * s, kText, map);
+        button(x + in + 204 * s, y + 182 * s, 36 * s, 34 * s, "+", MapMore, false, 18 * s);
+        button(x + in + 252 * s, y + 182 * s, 130 * s, 34 * s, "Random map", MapRandom, false, 14.5f * s);
+        ui.text(x + in, y + 240 * s, 15 * s, kDim, "Computer rivals");
         const float gap = 8 * s, r4 = (w - 2 * in - 3 * gap) / 4, r3 = (w - 2 * in - 2 * gap) / 3;
-        for (int i = 0; i < 4; i++) button(x + in + float(i) * (r4 + gap), y + 207 * s, r4, 36 * s, i ? num(i) : "None", Rivals + i, setup_.rivals == i, 16 * s);
-        ui.text(x + in, y + 260 * s, 15 * s, setup_.rivals ? kDim : rgba(0xcdb9ab, 0.4f), "Difficulty");
-        for (int i = 0; i < int(m.levels.size()) && i < 3; i++) button(x + in + float(i) * (r3 + gap), y + 283 * s, r3, 36 * s, m.levels[size_t(i)].name, Level + i, setup_.level == i && setup_.rivals, 16 * s);
-        ui.text(x + in, y + 327 * s, 13.5f * s, kDim, setup_.rivals ? m.levels[size_t(setup_.level)].about + ". Rivals follow the same rules as you." : "No rivals: reach a goal in your own time.");
-        button(x + in, y + 366 * s, w - 2 * in, 46 * s, "Start", Begin, true, 20 * s);
+        for (int i = 0; i < 4; i++) button(x + in + float(i) * (r4 + gap), y + 263 * s, r4, 36 * s, i ? num(i) : "None", Rivals + i, setup_.rivals == i, 16 * s);
+        ui.text(x + in, y + 316 * s, 15 * s, setup_.rivals ? kDim : rgba(0xcdb9ab, 0.4f), "Difficulty");
+        for (int i = 0; i < int(m.levels.size()) && i < 3; i++) button(x + in + float(i) * (r3 + gap), y + 339 * s, r3, 36 * s, m.levels[size_t(i)].name, Level + i, setup_.level == i && setup_.rivals, 16 * s);
+        ui.text(x + in, y + 383 * s, 13.5f * s, kDim, setup_.rivals ? m.levels[size_t(setup_.level)].about + ". Rivals follow the same rules as you." : "No rivals: reach a goal in your own time.");
+        button(x + in, y + 422 * s, 130 * s, 46 * s, "Back", Back, false, 17 * s);
+        button(x + in + 138 * s, y + 422 * s, w - 2 * in - 138 * s, 46 * s, "Start", Begin, true, 20 * s);
         return;
     }
     const Result& res = sim_.result();
-    const bool won = res.winner == kPlayer, over = res.how != Win::None;
+    const bool won = res.winner == me_, over = res.how != Win::None;
     const float h = (206 + 27 * float(sim_.players())) * s, x = (size_.x - w) / 2, y = (size_.y - h) / 2;
-    const std::string who = over && res.winner < 4 ? kColony[res.winner] : "";
+    const std::string who = over && res.winner < 4 ? colonyName(res.winner) : "";
     std::string why = "Everyone in your colony has died, and no more help can come.";
     if (over) switch (res.how) {
         case Win::People: why = (won ? "You have " : who + " has ") + num(m.people) + " people."; break;
@@ -332,13 +331,13 @@ void Game::drawScreen(UiCanvas& ui) {
         for (const KeySite& k : sim_.sites()) held += k.owner == p;
         for (const Building& b : sim_.buildings()) stand += b.owner == p && b.done;
         ui.rect(x + in, ry + 4 * s, 11 * s, 11 * s, rgba(kTeamUi[p]));
-        ui.text(x + in + 19 * s, ry, 15.5f * s, over && res.winner == p ? kAccent : kText, std::string(kColony[p]) + (c.out ? " (lost)" : ""));
+        ui.text(x + in + 19 * s, ry, 15.5f * s, over && res.winner == p ? kAccent : kText, colonyName(u8(p)) + (c.out ? " (lost)" : ""));
         const std::string v[4] = {num(c.people), num(std::min<i64>(100, c.terraform * 100 / std::max<i64>(1, m.terraform * kSupply))) + "%", num(held), num(stand)};
         for (int i = 0; i < 4; i++) ui.text(col[i], ry, 15.5f * s, kText, v[i]);
     }
     const float bw = (w - 2 * in - 16 * s) / 3, by = y + h - 62 * s;
-    button(x + in, by, bw, 38 * s, "Play again", Again, true, 16 * s);
-    button(x + in + bw + 8 * s, by, bw, 38 * s, sim_.colony(kPlayer).out ? sim_.players() > 1 ? "Watch the others" : "Look around" : "Keep playing", KeepPlaying, false, 16 * s);
+    button(x + in, by, bw, 38 * s, net_ ? "Main menu" : "Play again", Again, true, 16 * s);
+    button(x + in + bw + 8 * s, by, bw, 38 * s, sim_.colony(me_).out ? sim_.players() > 1 ? "Watch the others" : "Look around" : "Keep playing", KeepPlaying, false, 16 * s);
     button(x + in + 2 * (bw + 8 * s), by, bw, 38 * s, "Quit", Leave, false, 16 * s);
 }
 } // namespace rf

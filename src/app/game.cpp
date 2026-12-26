@@ -12,7 +12,8 @@ static GameData tuned(const std::string& dir, const std::function<void(GameData&
 Game::Game(const std::string& dataDir, u64 seed, i32 rovers, Mode mode, const std::function<void(GameData&)>& tune, Setup setup)
     : sim_(tuned(dataDir, tune), {seed, rovers, mode != Mode::DrivingOnly, mode == Mode::Sandbox, mode == Mode::Match, setup.rivals, setup.level, setup.watch}),
       cfg_{seed, rovers, mode != Mode::DrivingOnly, mode == Mode::Sandbox, mode == Mode::Match, setup.rivals, setup.level, setup.watch}, setup_(setup) {
-    if (mode == Mode::Match && setup.ask) screen_ = Screen::Start;
+    setup_.seed = seed;
+    if (mode == Mode::Match && (setup.ask || setup.menu)) { screen_ = setup.menu ? Screen::Main : Screen::Start; playing_ = false; if (!setup.menu) behind_ = {Screen::Main}; }
     ground_.build(sim_.terrain(), seed);
     views_.resize(sim_.units().size());
     tickViews();
@@ -25,7 +26,10 @@ void Game::issue(Command c) {
     if (c.type == CommandType::Place) hear(Sound::Place, 0.7f);
     else if (c.type == CommandType::Demolish) hear(Sound::Unload, 0.7f);
     else if (!c.units.empty()) hear(Sound::Order, 0.5f);
-    c.player = kPlayer; c.tick = sim_.tick(); sim_.queue(std::move(c)); commandsSent++; }
+    commandsSent++;
+    if (net_) { net_->order(std::move(c)); return; } // comes back in a turn, for everybody at once
+    c.player = me_; c.tick = sim_.tick(); sim_.queue(std::move(c));
+}
 
 std::vector<Pickable> Game::pickables() const {
     std::vector<Pickable> v;
@@ -117,15 +121,18 @@ void Game::handle(const SDL_Event& e) {
             }
             break;
         }
-        if (cmd && k == SDL_SCANCODE_A) { std::vector<UnitId> all; for (const Unit& u : sim_.units()) if (u.owner == kPlayer) all.push_back(u.id); sel_.set(std::move(all)); }
+        if (cmd && k == SDL_SCANCODE_A) { std::vector<UnitId> all; for (const Unit& u : sim_.units()) if (u.owner == me_) all.push_back(u.id); sel_.set(std::move(all)); }
         if (cmd && k == SDL_SCANCODE_Q) quit = true;
         if (cmd) break;
         if (k == SDL_SCANCODE_ESCAPE) {
             if (placing_ || keys2_) placing_ = 0, keys2_ = false;
             else if (info_) info_ = 0;
             else if (progress_) progress_ = false;
+            else if (escMenu && sel_.ids().empty() && !building_ && !deposit_) press(OpenMenu);
             else { sel_.clear(); building_ = deposit_ = 0; }
         }
+        if (k == SDL_SCANCODE_F10) press(OpenMenu);
+        if (k == SDL_SCANCODE_F5) press(QuickSave);
         if (sim_.hasColony()) {
             if (k == SDL_SCANCODE_B) { keys2_ = !keys2_; if (!keys2_) placing_ = 0; }
             if (k == SDL_SCANCODE_R && placing_) turn_ = (turn_ + 1) & 3;
@@ -155,7 +162,7 @@ void Game::leftRelease(glm::vec2 px) {
     const auto units = pickables();
     const bool add = mod(SDL_KMOD_SHIFT);
     if (dragging_) {
-        auto v = pickBox(cam_, units, press_, px, kPlayer);
+        auto v = pickBox(cam_, units, press_, px, me_);
         if (add) sel_.add(v); else sel_.set(std::move(v));
         building_ = deposit_ = 0;
         return;
@@ -163,14 +170,14 @@ void Game::leftRelease(glm::vec2 px) {
     const UnitId id = pickUnit(cam_, units, px, 15 * density_);
     const Unit* u = sim_.find(id);
     building_ = deposit_ = 0;
-    if (!u || u->owner != kPlayer) {
+    if (!u || u->owner != me_) {
         if (!add) { sel_.clear(); building_ = buildingUnder(px); if (!building_) deposit_ = depositUnder(px); }
         lastClickUnit_ = 0;
         return;
     }
     if (id == lastClickUnit_ && time_ - lastClickTime_ < 0.35f) { // double-click: all of this kind on screen
         std::vector<UnitId> same;
-        for (UnitId o : pickBox(cam_, units, {0, 0}, size_, kPlayer)) if (sim_.find(o)->type == u->type) same.push_back(o);
+        for (UnitId o : pickBox(cam_, units, {0, 0}, size_, me_)) if (sim_.find(o)->type == u->type) same.push_back(o);
         sel_.set(std::move(same));
     } else if (add) sel_.toggle(id);
     else sel_.set({id});
@@ -185,7 +192,7 @@ void Game::rightClick(glm::vec2 px) {
     c.units = sel_.ids();
     bool loaded = false;
     for (UnitId id : sel_.ids()) loaded = loaded || sim_.find(id)->work.cargo > 0;
-    if (const Building* b = sim_.findBuilding(buildingUnder(px)); b && b->owner == kPlayer && (!b->done || (loaded && sim_.typeOf(*b).dropOff))) {
+    if (const Building* b = sim_.findBuilding(buildingUnder(px)); b && b->owner == me_ && (!b->done || (loaded && sim_.typeOf(*b).dropOff))) {
         c.type = CommandType::Build; c.object = b->id;
         issue(c);
         markers_.push_back({sitePoint(b->pos), 0});
@@ -218,13 +225,15 @@ void Game::tickViews() {
         views_[i].prev = views_[i].cur; views_[i].prevH = views_[i].curH;
         views_[i].cur = toMetres(u.pos);
         views_[i].curH = glm::vec2(u.heading.x, u.heading.y) / float(kDirOne);
-        views_[i].seen = u.owner == kPlayer || sim_.visible(kPlayer, u.pos);
+        views_[i].seen = u.owner == me_ || sim_.visible(me_, u.pos);
         if (sim_.hasColony()) tickCrew(i);
     }
     if (sim_.hasColony()) refreshShown();
 }
 
 void Game::update(float dt) {
+    updateNet(std::min(dt, 0.5f));
+    const float real = std::min(dt, 0.5f);
     dt = std::min(dt, 0.1f);
     time_ += dt; toastAge_ += dt;
     glm::vec2 pan(0);
@@ -245,12 +254,17 @@ void Game::update(float dt) {
     if (z != 0) cam_.zoom(z * dt * 9, size_ * 0.5f, ground_);
     cam_.update(dt, ground_, size_);
 
-    if (screen_ == Screen::None) acc_ += dt; // the game waits while a question is on screen
+    if (screen_ == Screen::Main) cam_.rotate(dt * 0.025f);
+    if (net_) acc_ += real * netPace(); // others go on, whatever is on this screen
+    else if (!frozen()) acc_ += dt;     // the game waits while a question is on screen
+    if (playing_ && !frozen() && (sinceSave_ += dt) > 300) saveGame(SaveKind::Automatic);
     constexpr float step = 1.f / kTicksPerSecond;
-    while (acc_ >= step && screen_ == Screen::None) {
+    while (acc_ >= step && !frozen()) {
+        if (net_ && !turnHere()) { acc_ = step * 0.999f; break; }
         const auto a = std::chrono::steady_clock::now();
         sim_.step();
         simMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - a).count();
+        if (net_) turnPlayed();
         tickViews();
         readEvents();
         acc_ -= step;
@@ -329,9 +343,8 @@ void Game::updateDust(float dt) {
     }
     // A storm carries whole clouds through the view
     if (stormShown_ > 0.05f && puffs_.size() < kMax) {
-        static float debt = 0;
-        debt += dt * 26 * stormShown_;
-        for (; debt > 1; debt -= 1) {
+        stormDebt_ += dt * 26 * stormShown_;
+        for (; stormDebt_ > 1; stormDebt_ -= 1) {
             const float reach = std::min(cam_.dist, 260.f) * 0.95f + 15;
             const glm::vec2 q = glm::vec2(cam_.focus) + glm::vec2(rnd() * 2 - 1.5f, rnd() * 2 - 1.2f) * reach;
             Puff p;
@@ -383,6 +396,8 @@ void Game::start(Renderer& r) { initBase(r); fogDirty_ = mapDirty_ = fogSnap_ = 
 void Game::render(Renderer& r, bool present) {
     r.units.clear(); r.decals.clear(); r.dust.clear(); r.models.clear(); r.people.clear(); r.lamps.clear();
     r.air = air_;
+    if (r.groundMade() != ground_.made) r.setGround(ground_);
+    if (clearTracks_) { r.clearTracks(); clearTracks_ = false; }
     if (fogDirty_) { r.setFog(fogPixels_); fogDirty_ = false; }
     if (mapDirty_ && !mapPixels_.empty()) { r.setMap(mapPixels_); mapDirty_ = false; }
     if (sim_.hasColony()) { drawBase(r); drawCrews(r); drawSites(r); }
@@ -394,7 +409,7 @@ void Game::render(Renderer& r, bool present) {
         if (sel_.has(sim_.units()[i].id) && cam_.visible(v.pos, 4))
             ring(r.decals, v.pos, 3.05f, std::max(0.26f, 2.6f * density_ / cam_.pixelsPerMetre(v.pos)), kPick);
     }
-    if (leftDown_ && dragging_) for (UnitId id : pickBox(cam_, pickables(), press_, mouse_, kPlayer))
+    if (leftDown_ && dragging_) for (UnitId id : pickBox(cam_, pickables(), press_, mouse_, me_))
         if (!sel_.has(id)) { const glm::vec3 p = unitPoint(id) - glm::vec3(0, 1.3f, 0); ring(r.decals, p, 3.05f, std::max(0.18f, 1.8f * density_ / cam_.pixelsPerMetre(p)), {0.9f, 1.1f, 1.0f, 0.55f}); }
     for (const Marker& m : markers_) {
         const float t = m.age / 0.9f, w = std::max(0.3f, 3 * density_ / cam_.pixelsPerMetre(m.pos)), px = std::max(1.f, 0.02f * glm::length(m.pos - cam_.eye));
@@ -417,7 +432,7 @@ void Game::buildUi(UiCanvas& ui, const RenderStats& st) {
     const float s = uiScale(), pad = 16 * s;
     const uint32_t panel = rgba(0x120d0b, 0.78f), edge = rgba(0xe08a50, 0.55f), text = rgba(0xf6ece4), dim = rgba(0xcdb9ab), accent = rgba(0x7dffd0);
     panels_.clear(); buttons_.clear();
-    if (screen_ == Screen::Start) { drawScreen(ui); return; } // nothing else yet
+    if (!playing_) { drawScreen(ui); return; } // nothing else yet
     const float top = sim_.hasColony() ? 50 * s : 0; // height of the supplies bar
     if (sim_.hasColony()) buildBaseUi(ui);
     if (sim_.isMatch() && !(progress_ && !mapWide())) { drawMap(ui); if (mapWide() || (!showHelp && !info_)) drawScores(ui); }
@@ -465,7 +480,7 @@ void Game::buildUi(UiCanvas& ui, const RenderStats& st) {
             {"Click / drag box", "Select rovers"}, {"Right-click", "Drive, gather or build there"}, {"B, then a number", "Choose a building"}, {"T", "Ages and research"}, {"R / Shift+click", "Turn it / place several"}, {"Delete / I", "Take down / idle rovers"}, {"W A S D, arrows, edges", "Move the camera"},
             {"Scroll or + / -", "Zoom"}, {"Q / E", "Turn the camera"}, {"Ctrl or Option + 1-9", "Save a group"},
             {"1-9 (twice to jump)", "Pick a group"}, {"Double-click / Ctrl+A", "All on screen / all"}, {"Space / X", "Center on / stop"},
-            {"F / P / H", "Full screen / speed / help"}, {"Small i, or a supply", "What it is and does"}, {"M, or the speaker", "Sound: full, low, off"}};
+            {"F / P / H", "Full screen / speed / help"}, {"Small i, or a supply", "What it is and does"}, {"M, or the speaker", "Sound: full, low, off"}, {"F10 / F5", "Menu / save the game"}};
         if (sim_.isMatch()) rows.insert(rows.begin() + 2, {"Click the small map", "Look there. Right-click: drive there"});
         const float line = std::clamp((size_.y - pad - top - 50 * s - 160 * s) / float(rows.size()), 15 * s, 20 * s); // closer together in a low window
         const float pw = 366 * s, ph = float(rows.size()) * line + 50 * s, y = pad + top, x = rightEdge(y + ph) - pw;
@@ -490,6 +505,7 @@ void Game::buildUi(UiCanvas& ui, const RenderStats& st) {
         ui.text((size_.x - tw) / 2 + pad, size_.y - 191 * s, 17 * s, rgba(0xf6ece4, a), toast_);
     }
     drawInfo(ui);
+    drawWaiting(ui);
     if (screen_ != Screen::None) drawScreen(ui);
 }
 } // namespace rf

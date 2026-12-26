@@ -17,7 +17,7 @@ static double msSince(Clock::time_point a) { return std::chrono::duration<double
 
 struct Options {
     u64 seed = 1; int units = 0; uint32_t w = 0, h = 0; std::string playtest, shot; bool bench = false, debug = false, hud = true;
-    float cx = -1, cz = -1, dist = 0, yaw = 0.55f; float run = 0, seconds = 0; bool mute = false, noVsync = false, windowTest = false, storm = false, crews = false; float time = -1; int base = 0; float scale = 0; /* 0: automatic */ int rivals = -1, level = -1, grow = 0;
+    float cx = -1, cz = -1, dist = 0, yaw = 0.55f; float run = 0, seconds = 0; bool mute = false, host = false; std::string load, join, home; bool noVsync = false, windowTest = false, storm = false, crews = false; float time = -1; int base = 0; float scale = 0; /* 0: automatic */ int rivals = -1, level = -1, grow = 0;
 };
 static void usage() {
     std::puts("red_frontier [--seed N] [--units N]\n"
@@ -30,6 +30,9 @@ static void usage() {
               "  --crews             with --bench --base: everyone is out gathering\n"
               "  --time T --storm    light for --shot and --bench: 0 sunrise, 1 sunset, 2 the next sunrise\n"
               "  --mute              start with the sound off (M turns it on)\n"
+              "  --load FILE         go on with a saved game\n"
+              "  --host  --join ADDRESS   open or join a shared game at once\n"
+              "  --home DIR          keep saved games and settings there\n"
               "  --size WxH  --gpu-debug\n"
               "  --scale 0.5..1      fix the 3D resolution (normally chosen automatically to hold 60 frames/s)\n"
               "  --seconds N         close the window after N seconds and print its frame rate (--no-vsync for no cap)\n"
@@ -195,6 +198,10 @@ int main(int argc, char** argv) {
         else if (a == "--rivals") o.rivals = std::clamp(std::atoi(next()), 0, 3);
         else if (a == "--grow") o.grow = std::clamp(std::atoi(next()), 0, 300);
         else if (a == "--difficulty") { const std::string l = next(); o.level = l == "easy" ? 0 : l == "normal" ? 1 : l == "hard" ? 2 : -1; if (o.level < 0) { usage(); return 2; } }
+        else if (a == "--load") o.load = next();
+        else if (a == "--host") o.host = true;
+        else if (a == "--join") o.join = next();
+        else if (a == "--home") o.home = next();
         else if (a == "--mute") o.mute = true;
         else if (a == "--no-vsync") o.noVsync = true;
         else if (a == "--gpu-debug") o.debug = true;
@@ -235,19 +242,31 @@ int main(int argc, char** argv) {
         } else {
             SDL_Window* win = SDL_CreateWindow("Red Frontier", 1440, 900, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
             if (!win) fatal("Could not open a window");
-            // Asks for rivals and difficulty first, unless they were given
-            Game g(findDir("data"), o.seed, o.units, Game::Mode::Match, {}, {o.rivals < 0 ? 1 : o.rivals, o.level < 0 ? 1 : o.level, o.rivals < 0 && o.level < 0 && o.seconds <= 0});
+            // The main menu comes first, unless rivals or difficulty were given
+            const bool shared = o.host || !o.join.empty(), menu = shared || (o.rivals < 0 && o.level < 0 && o.seconds <= 0);
+            Game g(findDir("data"), o.seed, o.units, Game::Mode::Match, {}, {o.rivals < 0 ? 1 : o.rivals, o.level < 0 ? 1 : o.level, false, false, menu});
             r.init(win, o.debug, findDir("assets"), g.ground());
             r.setVsync(!o.noVsync);
             Audio audio;
             audio.load(findDir("assets") + "/sounds");
             if (!audio.open()) std::fprintf(stderr, "No sound: %s\n", SDL_GetError());
             else g.audio = &audio;
-            g.setVolume(o.mute ? 0 : 2);
+            if (o.home.empty() && o.seconds <= 0) { // speed measurements leave no traces
+                if (char* p = SDL_GetPrefPath("Red Frontier", "Red Frontier")) { o.home = p; SDL_free(p); }
+                if (!o.home.empty() && (o.home.back() == '/' || o.home.back() == '\\')) o.home.pop_back();
+            }
+            if (!o.home.empty()) g.useHome(o.home); else g.setVolume(2);
+            if (o.mute) g.setVolume(0);
+            g.escMenu = true;
+            if (g.settings.fullscreen) SDL_SetWindowFullscreen(win, true);
             const auto fit = [&] { int w = 0, h = 0; SDL_GetWindowSizeInPixels(win, &w, &h); g.resize(uint32_t(std::max(w, 16)), uint32_t(std::max(h, 16)), std::max(0.5f, SDL_GetWindowPixelDensity(win))); };
             fit();
             g.start(r);
-            if (o.seconds > 0) crowdDrive(g, openSpot(g, 260));
+            g.refreshSaves();
+            if (!o.load.empty() && !g.loadGame(o.load)) std::fprintf(stderr, "%s\n", g.note().c_str());
+            if (o.host) g.host();
+            if (!o.join.empty()) g.join(o.join);
+            if (o.seconds > 0 && !shared) crowdDrive(g, openSpot(g, 260));
             auto last = Clock::now();
             const auto began = last;
             std::vector<float> times;
@@ -256,8 +275,9 @@ int main(int argc, char** argv) {
             while (!g.quit) {
                 SDL_Event e;
                 while (SDL_PollEvent(&e)) g.handle(e);
-                if (g.toggleFullscreen) { g.toggleFullscreen = false; SDL_SetWindowFullscreen(win, !(SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN)); }
-                if (SDL_GetWindowFlags(win) & SDL_WINDOW_MINIMIZED) { if (!hidden) { hidden = true; audio.master(0); } SDL_Delay(30); last = Clock::now(); continue; }
+                if (g.toggleFullscreen) { g.toggleFullscreen = false; SDL_SetWindowFullscreen(win, !(SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN)); SDL_SyncWindow(win); g.settings.fullscreen = SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN; g.keepSettings(); }
+                if (bool(g.typing()) != SDL_TextInputActive(win)) { if (g.typing()) SDL_StartTextInput(win); else SDL_StopTextInput(win); }
+                if (SDL_GetWindowFlags(win) & SDL_WINDOW_MINIMIZED) { if (!hidden) { hidden = true; audio.master(0); } SDL_Delay(30); const auto t = Clock::now(); if (g.net()) g.update(std::chrono::duration<float>(t - last).count()); last = t; continue; } // a shared match cannot wait
                 if (hidden) { hidden = false; g.setVolume(g.volume()); }
                 if (o.windowTest) { // one change each second and a half
                     static int stage = 0;
@@ -276,6 +296,7 @@ int main(int argc, char** argv) {
                 const auto now = Clock::now();
                 const float dt = std::chrono::duration<float>(now - last).count();
                 last = now;
+                if (o.host && o.seconds > 0 && g.net() && g.net()->phase() == Session::Phase::Lobby && g.net()->people().size() > 1) g.startShared(); // the automatic check with two copies
                 if (o.seconds > 0) { if (msSince(began) > 1000) times.push_back(dt * 1000); if (msSince(began) > o.seconds * 1000) g.quit = true; }
                 if (o.scale <= 0) { quality.update(dt); r.renderScale = quality.scale; }
                 g.update(dt);
@@ -283,6 +304,8 @@ int main(int argc, char** argv) {
                 g.render(r, true);
                 g.frameMs += (dt * 1000 - g.frameMs) * 0.05f;
             }
+            if (shared && o.seconds > 0) std::printf("Shared match: step %u, %s\n", g.sim().tick(), g.net() ? "still together" : "ended early");
+            g.leaveMatch();
             if (!times.empty()) {
                 float sum = 0;
                 for (float t : times) sum += t;
