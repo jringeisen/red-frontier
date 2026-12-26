@@ -1,5 +1,6 @@
 #define FRAG
 #include "common.hlsli"
+Texture2D fog : register(t0, space2); SamplerState fogSmp : register(s0, space2);
 // Glass, and the see-through plan of a building about to be placed.
 float4 main(float4 sp : SV_Position, float3 wp : TEXCOORD0, float3 n : TEXCOORD1, float4 color : TEXCOORD2, float4 mat : TEXCOORD3, float3 tint : TEXCOORD4, float3 lp : TEXCOORD5, float3 ln : TEXCOORD6, float4 ex : TEXCOORD7) : SV_Target0 {
     if (lp.y > ex.x) discard;
@@ -14,5 +15,5 @@ float4 main(float4 sp : SV_Position, float3 wp : TEXCOORD0, float3 n : TEXCOORD1
     float3 r = reflect(-v, n);
     float3 sun = sunColor.rgb * pow(saturate(dot(r, sunDir.xyz)), 700.0) * 5.0;
     float3 c = skyGlow(float3(r.x, abs(r.y), r.z), 0.4) * 0.9 + sun;
-    return float4(applyHaze(c, wp), saturate(0.17 + 0.66 * f + sun.r * 0.4));
+    return float4(fogOfWar(fog, fogSmp, applyHaze(c, wp), wp), saturate(0.17 + 0.66 * f + sun.r * 0.4));
 }

@@ -280,8 +280,22 @@ def atmosphere(l):
     p += [cyl(0.7, 8.2, (0, 0, 5.2), M["metal"], "Z", 20, 0.05), cyl(0.12, 0.2, (0, 0, 9.4), M["red"], "Z", 8)]
     return p + edge_lamps(16, 0.3), []
 
+def key_site(l): # a radio mast with banners in the colour of whoever holds the place
+    p = [cyl(1.75, 2.3, (0, 0, -0.85), M["concrete"], "Z", 8, 0.08), cyl(1.35, 0.35, (0, 0, 0.42), M["dark"], "Z", 8, 0.06), cyl(1.38, 0.10, (0, 0, 0.50), M["team"], "Z", 8)]
+    for i in range(3):
+        a = i * 2 * math.pi / 3; b = a + 2 * math.pi / 3; c, s, c2, s2 = math.cos(a), math.sin(a), math.cos(b), math.sin(b)
+        p.append(rod((c * 0.8, s * 0.8, 0.5), (c * 0.16, s * 0.16, 10.2), 0.065, M["metal"], 8))
+        for k in range(7):
+            r0 = 0.8 - 0.64 * k / 7; r1 = 0.8 - 0.64 * (k + 1) / 7; z0 = 0.5 + 9.7 * k / 7; z1 = 0.5 + 9.7 * (k + 1) / 7
+            p += [rod((c * r0, s * r0, z0), (c2 * r1, s2 * r1, z1), 0.03, M["metal"], 6), rod((c * r1, s * r1, z1), (c2 * r1, s2 * r1, z1), 0.03, M["metal"], 6)]
+        d = a + math.pi / 3; e, f = math.cos(d), math.sin(d)
+        p += [rod((e * 0.1, f * 0.1, 9.2), (e * 2.0, f * 2.0, 9.2), 0.045, M["metal"], 6), box((1.55, 0.05, 3.4), (e * 1.15, f * 1.15, 7.4), M["team"], 0.02, 1, (0, 0, d)), box((1.55, 0.07, 0.14), (e * 1.15, f * 1.15, 5.72), M["hull"], 0.02, 1, (0, 0, d))]
+        p += [box((0.55, 0.55, 0.7), (e * 1.25, f * 1.25, 0.65), M["hull"], 0.06, 2, (0, 0, d)), box((0.05, 0.3, 0.2), (e * 1.54, f * 1.54, 0.75), M["screen"], 0.01, 1, (0, 0, d))]
+    p += [cyl(0.42, 0.10, (0, 0, 10.25), M["dark"], "Z", 16), cyl(0.05, 1.5, (0, 0, 11.0), M["metal"], "Z", 8), cyl(0.26, 0.34, (0, 0, 10.5), M["warm"], "Z", 16, 0.05)]
+    return p, []
+
 M.update(charge=material("charge", (0.15, 1.0, 0.45), 0.4, 0, 2.4), screen=material("screen", (0.25, 0.70, 1.0), 0.35, 0, 2.2), cloth2=material("cloth2", (0.75, 0.73, 0.70), 0.7))
-names = [lander, solar, extractor, greenhouse, refinery, storage, dome, dep_ice, dep_regolith, dep_metals, pipe, battery, garage, lab, pad_, atmosphere, load_ice, load_regolith, load_metals]
+names = [lander, solar, extractor, greenhouse, refinery, storage, dome, dep_ice, dep_regolith, dep_metals, pipe, battery, garage, lab, pad_, atmosphere, load_ice, load_regolith, load_metals, key_site]
 made = []
 for f in names:
     a, g = f(0)
@@ -364,5 +378,8 @@ sym(23, poly([(0.24, 0.46), (0.76, 0.46), (0.76, 0.90), (0.24, 0.90)]) | (disc(0
 sym(24, (poly([(0.41, 0.10), (0.59, 0.10), (0.59, 0.42), (0.88, 0.88), (0.12, 0.88), (0.41, 0.42)])), (0.45, 0.86, 1.0)) # flask: research
 sym(25, poly([(0.5, 0.05), (0.62, 0.36), (0.95, 0.38), (0.69, 0.58), (0.78, 0.90), (0.5, 0.72), (0.22, 0.90), (0.31, 0.58), (0.05, 0.38), (0.38, 0.36)]), (1.0, 0.84, 0.42)) # star: age
 sym(26, disc(0.5, 0.40, 0.29) & ~(ell(0.5, 0.41, 0.21, 0.15)) | poly([(0.22, 0.72), (0.78, 0.72), (0.88, 0.95), (0.12, 0.95)]), (0.96, 0.92, 0.88)) # helmet: crew
+sym(27, poly([(0.20, 0.05), (0.29, 0.05), (0.29, 0.95), (0.20, 0.95)]) | poly([(0.29, 0.10), (0.88, 0.10), (0.72, 0.31), (0.88, 0.52), (0.29, 0.52)]), (0.96, 0.92, 0.88)) # flag: key site
+sym(28, (disc(0.5, 0.5, 0.36) & ~ell(0.38, 0.42, 0.13, 0.17) & ~ell(0.62, 0.62, 0.15, 0.10)) | (disc(0.5, 0.5, 0.46) & ~disc(0.5, 0.5, 0.415)), (0.52, 0.86, 0.62)) # planet with air: terraforming
+sym(29, poly([(0.26, 0.08), (0.74, 0.08), (0.70, 0.46), (0.56, 0.60), (0.56, 0.76), (0.72, 0.80), (0.72, 0.92), (0.28, 0.92), (0.28, 0.80), (0.44, 0.76), (0.44, 0.60), (0.30, 0.46)]) | ((ell(0.25, 0.27, 0.17, 0.16) & ~ell(0.25, 0.27, 0.10, 0.09) & (xx < 0.30)) | (ell(0.75, 0.27, 0.17, 0.16) & ~ell(0.75, 0.27, 0.10, 0.09) & (xx > 0.70))), (1.0, 0.84, 0.42)) # cup: winner
 out = bpy.data.images.new("icons", 1024, C * 6, alpha=True); out.pixels = sheet[::-1].ravel().tolist()
 out.filepath_raw = os.path.join(args[0], "assets/ui/icons.png"); out.file_format = "PNG"; out.save()

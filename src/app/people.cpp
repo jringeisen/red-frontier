@@ -75,6 +75,7 @@ int Game::peopleOut() const { int n = 0; for (const View& v : views_) for (const
 void Game::drawCrews(Renderer& r) {
     for (size_t i = 0; i < views_.size(); i++) {
         View& v = views_[i];
+        if (!v.seen) continue;
         for (View::Person& c : v.crew) {
             if (c.what == CrewPose::Inside || (c.cur <= 0 && c.prev <= 0)) continue;
             glm::vec3 p; glm::vec2 face;
@@ -86,7 +87,7 @@ void Game::drawCrews(Renderer& r) {
             const glm::vec4 rot(0, std::sin(yaw / 2), 0, std::cos(yaw / 2));
             const int pose = dig ? 2 : c.carrying ? 3 : 1;
             if (!dig) p.y += 0.07f * std::abs(std::cos(t)); // light steps in low gravity
-            r.people.push_back({p, rot, glm::vec3(0.030f, 0.125f, 0.42f), float(pose) * 10 + t});
+            r.people.push_back({p, rot, kTeam[sim_.units()[i].owner % 4], float(pose) * 10 + t});
             const Deposit* d = c.carrying ? sim_.findDeposit(sim_.units()[i].work.deposit) : nullptr;
             if (d && cam_.pixelsPerMetre(p) > 9) r.models.push_back({loadModel_[d->kind], p + glm::vec3(face.x * 0.66f, 1.13f, face.y * 0.66f), rot, glm::vec3(1), 1.15f, 800, true, true});
         }
@@ -144,14 +145,15 @@ void Game::updateSky(float dt) {
 void Game::drawLamps(Renderer& r) {
     const glm::vec3 warm(2.9f, 1.75f, 0.85f), white(3.0f, 2.6f, 2.0f);
     for (const View& v : views_) {
-        if (!cam_.visible(v.pos, 24)) continue;
+        if (!v.seen || !cam_.visible(v.pos, 24)) continue;
         const glm::vec3 f = v.rot * glm::vec3(1, 0, 0);
         r.lamps.push_back({{v.pos.x + f.x * 1.8f, v.pos.z + f.z * 1.8f, 21, 1}, {white, std::atan2(f.z, f.x)}});
         for (const auto& c : v.crew) if (c.what != CrewPose::Inside) { glm::vec3 p; glm::vec2 face; crewSpot(v, c, p, face); r.lamps.push_back({{p.x + face.x, p.z + face.y, 4.2f, 0}, {white * 0.42f, 0}}); }
     }
     if (!sim_.hasColony()) return;
-    const Colony& col = sim_.colony(kPlayer);
-    for (const Building& b : sim_.buildings()) {
+    for (const Building& b : shown_) {
+        if (!sim_.visible(kPlayer, b.pos)) continue;
+        const Colony& col = sim_.colony(b.owner);
         const BuildingType& t = sim_.typeOf(b);
         const glm::vec2 c = toMetres(b.pos);
         const float half = float(t.size) * kCellSize / kMetre / 2;

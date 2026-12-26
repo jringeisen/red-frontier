@@ -2,6 +2,7 @@
 #pragma once
 #include "sim/colony.h"
 #include "sim/flowfield.h"
+#include <algorithm>
 #include <map>
 #include <utility>
 
@@ -47,6 +48,10 @@ struct SimConfig {
     i32 rovers = 0;            // 0 = use world.ini
     bool colony = false;       // lander, deposits and buildings; off = driving only
     bool sandbox = false;      // buildings are free and finished at once (tests, pictures)
+    bool match = false;        // goals, key sites and fog of war
+    i32 rivals = 0;            // computer-run colonies, 0..3
+    i32 level = 1;             // their difficulty: index in match.ini
+    bool watch = false;        // the computer plays colony 0 as well (tests)
 };
 
 class Sim {
@@ -82,6 +87,20 @@ public:
     Blocked canResearch(u8 player, size_t tech) const;
     Vec2i snap(u8 type, Vec2i p) const;                 // where a building placed at p would stand
     Placing canPlace(u8 player, u8 type, Vec2i p) const; // the same check the Place command makes
+    Placing canPlace(u8 player, u8 type, Vec2i p, bool quick) const; // quick leaves out the slow check that the way stays open
+    // Matches
+    bool isMatch() const { return match_; }
+    size_t players() const { return colonies_.size(); }
+    const std::vector<KeySite>& sites() const { return sites_; }
+    const Result& result() const { return result_; }
+    bool computer(u8 player) const { for (const Brain& b : brains_) if (b.player == player) return true; return false; }
+    // Fog of war. Without a match everything is seen.
+    static constexpr i32 kFog = 128, kFogCell = kWorldSize / kFog; // squares of 8 m
+    enum : u8 { Explored = 1, Visible = 2 };
+    u8 sight(u8 player, Vec2i p) const { return match_ ? sight_[player][static_cast<size_t>(std::clamp(p.y / kFogCell, 0, kFog - 1) * kFog + std::clamp(p.x / kFogCell, 0, kFog - 1))] : u8(Explored | Visible); }
+    bool explored(u8 player, Vec2i p) const { return sight(player, p) & Explored; }
+    bool visible(u8 player, Vec2i p) const { return sight(player, p) & Visible; }
+    const std::vector<u8>& sightMap(u8 player) const { return sight_[player]; }
     std::vector<Event> takeEvents() { return std::exchange(events_, {}); } // for messages on screen
 
     const UnitType& typeOf(const Unit& u) const { return data_.units[u.type]; }
@@ -129,6 +148,14 @@ private:
     Block footprint(u8 type, Vec2i p) const { const i32 n = data_.buildings[type].size; return {p.x / kCellSize - n / 2, p.y / kCellSize - n / 2, n}; }
     void tell(EventType t, u8 player, u32 object = 0, u8 detail = 0) { events_.push_back({t, player, object, detail}); }
     void hashColony(Hasher& h) const;
+    // match.cpp
+    void foundMatch(const SimConfig& cfg);
+    void stepSight();
+    void stepMatch();
+    void hashMatch(Hasher& h) const;
+    // rival.cpp
+    void think(Brain& b);
+    Vec2i findSpot(u8 player, u8 type, Vec2i by) const; // {-1, -1} if there is none
 
     GameData data_;
     Terrain terrain_;
@@ -139,7 +166,11 @@ private:
     u32 nextOrder_ = 1;
     std::vector<u32> gridStart_, gridItems_;
 
-    bool sandbox_ = false;
+    bool sandbox_ = false, match_ = false;
+    std::vector<KeySite> sites_;
+    std::vector<std::vector<u8>> sight_; // one per player
+    std::vector<Brain> brains_;
+    Result result_;
     std::vector<Colony> colonies_;       // one per player
     std::vector<Building> buildings_;    // ascending id
     std::vector<Deposit> deposits_;      // ascending id

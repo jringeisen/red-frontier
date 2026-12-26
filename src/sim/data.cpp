@@ -63,7 +63,8 @@ static void parseColony(GameData& d, const std::string& buildingsIni, const std:
         b.crew = opt("crew", 100); b.housing = opt("housing", 1000);
         b.store = opt("store", 100000); b.oxygenStore = opt("oxygen_store", 100000); b.oxygenMake = opt("oxygen_make", 10000);
         b.age = opt("age", 3); b.solar = opt("solar_kw", 100000); b.heat = opt("heat_kw", 100000); b.battery = opt("battery_kw_min", 100000);
-        b.foodMake = opt("food_make", 10000); b.foodStore = opt("food_store", 100000); b.arrivePct = opt("arrive_pct", 1000);
+        b.foodMake = opt("food_make", 10000); b.foodStore = opt("food_store", 100000); b.arrivePct = opt("arrive_pct", 1000); b.terraform = opt("terraform", 1000);
+        b.sight = (s.second.count("sight_m") ? opt("sight_m", 500) : 50) * kMetre;
         b.garage = opt("garage", 1) != 0; b.lab = opt("lab", 1) != 0;
         b.dropOff = opt("drop_off", 1) != 0; b.onIce = opt("on_ice", 1) != 0;
         for (size_t r = 0; r < kResources; r++) {
@@ -144,7 +145,35 @@ static void parseProgress(GameData& d, const std::string& agesIni, const std::st
     if (d.techs.size() > 32) throw std::runtime_error(tf + " can hold 32 entries");
 }
 
-GameData GameData::parse(const std::string& unitsIni, const std::string& worldIni, const std::string& buildingsIni, const std::string& colonyIni, const std::string& agesIni, const std::string& techIni) {
+static void parseMatch(GameData& d, const std::string& ini) {
+    const std::string mf = "match.ini";
+    MatchParams& m = d.match;
+    int seen = 0;
+    for (const auto& s : parseIni(ini, mf)) {
+        const auto get = [&](const char* k, i32 lo, i32 hi) { return getInt(mf, s, k, lo, hi); };
+        const auto text = [&](const char* k) { const auto it = s.second.find(k); if (it == s.second.end()) throw std::runtime_error(mf + " [" + s.first + "] " + k + " is missing"); return it->second; };
+        if (s.first == "goals") { seen |= 1; m.people = get("people", 1, 100000); m.terraform = get("terraform", 1, 100000); m.relief = get("relief", 0, 100); }
+        else if (s.first == "start") { seen |= 8; m.depositsPct = get("deposits_pct", 10, 10000); }
+        else if (s.first == "sites") {
+            seen |= 2;
+            m.sites = get("count", 0, 8); m.siteAge = get("age", 0, 3); m.siteRadius = get("radius_m", 5, 60) * kMetre;
+            m.claimTicks = get("claim_s", 1, 3600) * kTicksPerSecond; m.holdTicks = get("hold_s", 1, 36000) * kTicksPerSecond;
+        } else if (s.first == "rivals") {
+            seen |= 4;
+            m.apart = get("apart_m", 100, 600) * kMetre;
+            std::istringstream words(text("plan"));
+            for (std::string w; words >> w;) {
+                size_t k = 1;
+                while (k < d.buildings.size() && d.buildings[k].id != w) k++;
+                if (k >= d.buildings.size()) throw std::runtime_error(mf + " [rivals] plan: unknown building " + w);
+                m.plan.push_back(static_cast<u8>(k));
+            }
+        } else m.levels.push_back({s.first, text("name"), text("about"), get("think_s", 1, 60) * kTicksPerSecond, get("gap_s", 0, 3600) * kTicksPerSecond, get("rovers", 1, 1000), get("plants", 0, 100), get("site_rovers", 0, 20)});
+    }
+    if (seen != 15 || m.levels.empty()) throw std::runtime_error(mf + " needs [goals], [start], [sites], [rivals] and at least one level");
+}
+
+GameData GameData::parse(const std::string& unitsIni, const std::string& worldIni, const std::string& buildingsIni, const std::string& colonyIni, const std::string& agesIni, const std::string& techIni, const std::string& matchIni) {
     GameData d;
     for (const auto& s : parseIni(unitsIni, "units.ini")) {
         UnitType u;
@@ -155,6 +184,7 @@ GameData GameData::parse(const std::string& unitsIni, const std::string& worldIn
         u.speed = cm(getInt("units.ini", s, "speed_cm_s", 1, 3000)) / kTicksPerSecond;
         u.accel = cm(getInt("units.ini", s, "accel_cm_s2", 1, 10000)) / (kTicksPerSecond * kTicksPerSecond);
         if (u.accel < 1) u.accel = 1;
+        u.sight = (s.second.count("sight_m") ? getInt("units.ini", s, "sight_m", 1, 500) : 60) * kMetre;
         // sin/cos of the per-tick turn, by series, in fixed point with 14 bits
         const i64 deg = getInt("units.ini", s, "turn_deg_s", 10, 600);
         const i64 t = deg * 285960 / (1000 * kTicksPerSecond); // 285.96 = 16384 * pi / 180
@@ -185,6 +215,7 @@ GameData GameData::parse(const std::string& unitsIni, const std::string& worldIn
     if (!world || !start) throw std::runtime_error("world.ini needs [world] and [start]");
     if (!buildingsIni.empty() || !colonyIni.empty()) parseColony(d, buildingsIni, colonyIni);
     if (!agesIni.empty() || !techIni.empty()) parseProgress(d, agesIni, techIni);
+    if (!matchIni.empty()) parseMatch(d, matchIni);
     return d;
 }
 
@@ -195,5 +226,5 @@ static std::string slurp(const std::string& path) {
     ss << f.rdbuf();
     return ss.str();
 }
-GameData GameData::load(const std::string& dir) { return parse(slurp(dir + "/units.ini"), slurp(dir + "/world.ini"), slurp(dir + "/buildings.ini"), slurp(dir + "/colony.ini"), slurp(dir + "/ages.ini"), slurp(dir + "/tech.ini")); }
+GameData GameData::load(const std::string& dir) { return parse(slurp(dir + "/units.ini"), slurp(dir + "/world.ini"), slurp(dir + "/buildings.ini"), slurp(dir + "/colony.ini"), slurp(dir + "/ages.ini"), slurp(dir + "/tech.ini"), slurp(dir + "/match.ini")); }
 } // namespace rf

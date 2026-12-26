@@ -2,9 +2,12 @@
 
 A real-time strategy game about settling Mars, written in C++20 without a game engine.
 
-**Current state: step 3 of 6.** Mars terrain, camera, rovers, crews in space suits, gathering,
-building, power, the needs of people, ages, research, day and night, and dust storms. There are no
-enemies, meteors, winning or losing, sound, menus, saving or minimap yet.
+**Current state: step 4 of 6.** Mars terrain, camera, rovers, crews in space suits, gathering,
+building, power, the needs of people, ages, research, day and night, dust storms, computer rivals,
+fog of war, key sites, winning and losing, and a small map. There are no meteors, sound, full menus,
+saving or multiplayer yet.
+
+![A match by night](screenshots/match.png)
 
 ![A small colony](screenshots/colony.png)
 
@@ -25,7 +28,7 @@ cmake -S . -B build -G Ninja && cmake --build build
 build/red_frontier
 ```
 
-Useful options: `--seed 7` (another map), `--units 500` (a crowd), `--help` (all options).
+Useful options: `--seed 7` (another map), `--rivals 2 --difficulty hard` (start at once instead of choosing on screen), `--units 500` (a crowd), `--help` (all options).
 
 ## How to play
 
@@ -46,7 +49,7 @@ Useful options: `--seed 7` (another map), `--units 500` (a crowd), `--help` (all
 | Landing | Solar field, battery, ice extractor, greenhouse, storage |
 | Outpost | Refinery, habitat dome, rover garage, research lab |
 | Colony | Landing pad (new people come twice as fast), four more things to study |
-| Terraforming | Atmosphere plant (for now it only stands there and works; winning with it comes in step 4) |
+| Terraforming | Atmosphere plant: run it to win |
 
 6. A **habitat dome** brings new people, one every 45 seconds, while there is oxygen to spare.
    A **refinery** turns regolith into metals; a **storage** is a nearer place to unload and holds more.
@@ -56,6 +59,26 @@ cut off and does nothing. With too little power everything that needs it slows d
 People need oxygen, water (they melt ice), food and warmth. After 30 seconds without oxygen, 60 in the
 cold, 90 without water or 150 without food, they start to die. If all are lost, a relief crew of 2 lands.
 Greenhouses and refineries leave a small reserve of ice and regolith for you to build with.
+
+### Rivals and winning
+
+The first screen asks for 0 to 3 computer rivals and a difficulty. The first colony to do one of these wins:
+
+- have **50 people**;
+- make Mars breathable: **atmosphere plants** at full power for 25 minutes in all (two plants need half the time);
+- hold **all 3 key sites** for 10 minutes. The flags on the small map show where they are. Whoever has the
+  most rovers within 20 m of a mast claims it in 20 seconds. Claiming needs the Colony age, but anyone can
+  break somebody else's hold by bringing more rovers.
+
+The last colony left also wins. In a match, if all your people die, a relief crew comes only once; after
+that your colony is lost. The panel by the small map shows how far everyone is.
+
+You see only what is near your rovers and buildings. Places you have left stay dim, with rival buildings as
+you last saw them. You cannot gather or build where nobody has been.
+
+There is no fighting. Rivals compete for deposits, for ground and for key sites. They give the same commands
+as you, pay the same prices and see no more than you do. Difficulty changes how fast they decide, how many
+rovers they aim for and how hard they go for key sites. All of this is in `data/match.ini`.
 
 
 **Windows:** the code and build files are written for Windows too (Direct3D 12, shaders compiled
@@ -71,6 +94,7 @@ with `dxc` from the Windows SDK), but this has never been built or run there.
 | T, the star in the bar, or a research lab | Ages and research |
 | Build menu, or B then 1-9, 0, - | Choose a building, then click to place it (Shift+click: several) |
 | R / right-click or Esc | While placing: turn it / cancel |
+| Click or drag on the small map / right-click on it | Look there / send the selected rovers there |
 | Click a building or deposit | Show how it is doing, or how much is left |
 | Delete | Take down the selected building (half the cost back; all of it if work has not begun) |
 | I, or click the idle counter | Select idle rovers |
@@ -90,7 +114,7 @@ macOS may reserve Ctrl+number for switching desktops; Option+number does the sam
   Everything that happens is a command, so the same seed and commands give the same game.
 - `src/client` - camera, picking, selection, drawn ground. Testable without a window.
 - `src/app` - window, input, drawing (SDL3 GPU), the playtest and the speed test.
-- `data/*.ini` - rover, map, building, gathering, needs, weather, age and research numbers; edit and restart, no rebuild needed.
+- `data/*.ini` - rover, map, building, gathering, needs, weather, age, research and match numbers; edit and restart, no rebuild needed.
 - `shaders` - one HLSL set for Metal and Direct3D 12.
 - `tools` - Blender scripts that made the models and the font image.
 
@@ -100,11 +124,12 @@ macOS may reserve Ctrl+number for switching desktops; Option+number does the sam
 ctest --test-dir build -j 4
 ```
 
-48 tests, about a minute: rules and repeatability, 500 rovers through a gap, 500 rovers across
+62 tests, one to three minutes: rules and repeatability, 500 rovers through a gap, 500 rovers across
 30 random maps, crews, gathering, placing, building, power, batteries, needs, weather, ages, research,
-camera and selection, a graphics check, a whole opening of 29 minutes on three maps played by commands
+camera and selection, a graphics check, fog, key sites, every way to win and to lose, fair landings on
+16 maps, whole matches between computer colonies at each difficulty, a whole opening of 29 minutes on three maps played by commands
 (nobody may be lost), and a playtest that plays by itself with simulated clicks and keys (from landing
-to a small colony with research, then a night and a storm) and saves pictures in `build/playtest`.
+to a small colony with research, then a night and a storm, then matches with a win, a defeat and a lost colony) and saves pictures in `build/playtest`.
 
 A crowd passes if every rover stops and at least 98% are within 25 m of their own place.
 Late arrivals often stop at the edge of the group instead of driving right in: about one in eight
@@ -112,7 +137,26 @@ stops more than 10 m from its own place, and the worst seen across 30 maps was 6
 
 `build/red_frontier --bench` measures speed. Run it with nothing else busy.
 
+### Matches played by the computer alone
+
+Every colony run by the computer, for at most 80 minutes. Minutes until somebody won:
+
+| Rivals, maps | Easy | Normal | Hard |
+|---|---|---|---|
+| 2 rivals, maps 1, 4, 7 | 75, 68, 75 | 70, 61, 59 | 59, 50, 49 |
+| 3 rivals, maps 2, 9, 12 | 75, 69, nobody | 77, 50, 75 | 66, 63, 59 |
+
+All of these were won by people. Terraforming and key sites are won only in tests with nearer goals or by
+earlier rules. On map 2 one colony lands where ice is scarce and loses about 20 people at every difficulty.
+
 ### Speed
+
+Step 4: a match of 4 colonies after 40 minutes (63 rovers, 109 buildings) at 3456x2234 took 17 to 20 ms a
+frame at full 3D resolution and 12 to 14 ms at 75%. Another copy of the game was running at the same time, so
+the real figures should be better. For the same reason the cost of the fog could not be told from the noise.
+A step of the rules takes 0.1 to 0.2 ms on average; the slowest, when a building goes up, was mostly 25 to 60 ms
+and once 102 ms, with six matches running side by side. The tables below are from step 3 on a quieter computer.
+
 
 500 driving rovers, 3456x2234, on an M2 Max (38 graphics cores). A macOS service was using almost two
 processor cores during these runs, so the slowest frames are worse than they need be. Step 2 was
@@ -136,6 +180,12 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 
 ## Known limits
 
+- The computer players never win by terraforming or key sites at the present numbers; you can.
+- A computer colony that lands far from ice can stay small.
+- Difficulty is not a promise on every map: a crowded map can hold a Hard rival back.
+- "Play again" uses the same map. Another map needs `--seed` until the menus come.
+- In a narrow window the scores hide while the controls list is open, and the small map moves to the left.
+
 - Gaps narrower than about 8 m count as closed, because crowds wedge there. Nothing on screen
   shows this yet; rovers sent into one stop at the nearest place they can reach.
 - Crowds park loosely (see Tests).
@@ -152,8 +202,7 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 - Automatic resolution on a machine slow enough to need it. The switching itself is tested.
 - The playtest with clicks builds its colony under a calm afternoon sky; it sees night and a storm on a
   ready-made base with a shortened day. The real day and storms were played by commands only.
-- How the balance feels to a person. The longest automatic game is 29 minutes and reaches the third age;
-  the fourth has been tested only with supplies handed out.
+- How the balance feels to a person, above all whether Easy is easy enough: no person has played against the rivals.
 - Windows (the new shaders have not been compiled for Direct3D 12 either), any M1 or Intel Mac, and any other graphics chip.
 - That two different kinds of processor compute exactly the same game (multiplayer needs this).
 - Input by hand with a real mouse or trackpad; the playtest feeds in simulated input.
@@ -169,4 +218,4 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 | Ground and rock textures: `gravelly_sand`, `sandy_gravel_02`, `red_laterite_soil_stones`, `cliff_side` | https://polyhaven.com/textures | CC0 |
 | Interface font image, made from Inter | https://rsms.me/inter, copy shipped with Blender | SIL Open Font License 1.1, text in `assets/ui/OFL-1.1.txt`. Copyright The Inter Project Authors |
 | Rover, rock and space suit models | Made for this game, `tools/make_models.py` | - |
-| Lander, buildings, deposits, carried rocks, pipes and menu pictures | Made for this game, `tools/make_buildings.py` | - |
+| Lander, buildings, deposits, carried rocks, pipes, key-site mast and menu pictures | Made for this game, `tools/make_buildings.py` | - |

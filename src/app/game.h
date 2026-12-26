@@ -9,10 +9,19 @@
 #include <set>
 
 namespace rf {
+// Colours of the colonies: paint, and on the interface
+inline const glm::vec3 kTeam[4] = {{0.030f, 0.125f, 0.42f}, {0.62f, 0.05f, 0.035f}, {0.75f, 0.52f, 0.04f}, {0.30f, 0.08f, 0.50f}};
+constexpr uint32_t kTeamUi[4] = {0x62a8ff, 0xff6a55, 0xffcc44, 0xc08cff};
+inline const char* const kColony[4] = {"Your colony", "Red colony", "Yellow colony", "Purple colony"};
+
 class Game {
 public:
-    enum class Mode { Colony, DrivingOnly, Sandbox };
-    Game(const std::string& dataDir, u64 seed, i32 rovers, Mode mode = Mode::Colony, const std::function<void(GameData&)>& tune = {});
+    struct Rect { float x, y, w, h; };
+    enum class Mode { Colony, DrivingOnly, Sandbox, Match };
+    struct Setup { i32 rivals = 1, level = 1; bool ask = false, watch = false; }; // ask: choose on screen first. watch: the computer plays for you too
+    enum class Screen { None, Start, End };
+    Game(const std::string& dataDir, u64 seed, i32 rovers, Mode mode, const std::function<void(GameData&)>& tune, Setup setup);
+    Game(const std::string& dataDir, u64 seed, i32 rovers, Mode mode = Mode::Colony, const std::function<void(GameData&)>& tune = {}) : Game(dataDir, seed, rovers, mode, tune, Setup{}) {}
     void start(Renderer& r); // after the renderer has the ground
 
     void handle(const SDL_Event& e);          // window or playtest events; mouse in window points
@@ -38,6 +47,14 @@ public:
     u8 placing() const { return placing_; }
     u32 selectedBuilding() const { return building_; }
     const std::string& lastMessage() const { static const std::string none; return messages_.empty() ? none : messages_.back().text; }
+    // Matches (match.cpp)
+    Screen screen() const { return screen_; }
+    const Setup& setup() const { return setup_; }
+    void skip(int seconds);                   // game time without drawing: speed tests and pictures
+    Rect mapRect() const;                     // the small map, in pixels; w = 0 without a match
+    glm::vec2 mapPoint(Vec2i p) const { const Rect m = mapRect(); return (glm::vec2(m.x, m.y) + toMetres(p) / 1024.f * m.w) / density_; } // on the small map, in window points
+    const std::vector<Building>& shownBuildings() const { return shown_; }
+    int roversShown() const { int n = 0; for (const View& v : views_) n += v.seen; return n; }
     bool quit = false, showStats = false, showHelp = true, edgePan = true, toggleFullscreen = false;
     float simMs = 0, frameMs = 0, gpuFps = 0;
     size_t commandsSent = 0;
@@ -52,6 +69,7 @@ private:
         float trackV = 0;
         struct Person { float prev = 0, cur = 0, step = 0; glm::vec2 goal{}; u8 what = 0; bool carrying = false; } crew[kCrew];
         float side = 1;                       // which side they get out on
+        bool seen = true;                     // yours, or in sight
     };
     struct Puff { glm::vec3 pos, vel; float age, life, size, rot, spin, ground, seed, alpha; };
     struct Marker { glm::vec3 pos; float age; };
@@ -68,6 +86,23 @@ private:
     void updateSky(float dt);
     void drawLamps(Renderer& r);
     void crewSpot(const View& v, const View::Person& c, glm::vec3& pos, glm::vec2& face) const;
+    // match.cpp
+    void begin();                             // start over with the chosen setup
+    void refreshShown();
+    void updateFog(float dt);
+    bool mapWide() const;                     // the small map has the bottom right corner to itself
+    float scoresTop() const;
+    float rightEdge(float bottom) const;      // where panels on the right must end to stay clear of the map
+    void drawMap(UiCanvas& ui);
+    void drawScores(UiCanvas& ui);
+    void drawSites(Renderer& r);
+    void drawSiteLabels(UiCanvas& ui);
+    void drawScreen(UiCanvas& ui);
+    void matchEvent(const Event& e);
+    bool handleScreen(const SDL_Event& e);
+    void lookOnMap(glm::vec2 px);
+    const Building* shown(u32 id) const { for (const Building& b : shown_) if (b.id == id) return &b; return nullptr; }
+    const Building* mine(u32 id) const { const Building* b = sim_.findBuilding(id); return b && b->owner == kPlayer ? b : nullptr; }
     // base.cpp
     void drawProgress(UiCanvas& ui);          // ages and research
     void initBase(const Renderer& r);
@@ -111,11 +146,10 @@ private:
     SDL_Keymod mods_ = SDL_KMOD_NONE;
     float lastClickTime_ = -9; UnitId lastClickUnit_ = 0;
     float lastGroupTime_ = -9; size_t lastGroup_ = 99;
-    struct Rect { float x, y, w, h; };
     std::vector<Rect> panels_;                // interface areas that swallow clicks
     bool overPanel(glm::vec2 p) const { for (const Rect& r : panels_) if (p.x >= r.x && p.y >= r.y && p.x < r.x + r.w && p.y < r.y + r.h) return true; return false; }
     // Colony view
-    enum Action { TakeDown = 100, IdleRovers = 101, Progress = 102, Advance = 103, Train = 104, Study = 200 }; // 1..n: choose that building type
+    enum Action { TakeDown = 100, IdleRovers = 101, Progress = 102, Advance = 103, Train = 104, Rivals = 110, Level = 120, Begin = 130, KeepPlaying = 131, Again = 132, Leave = 133, Study = 200 }; // 1..n: choose that building type
     struct Button { Rect r; int action; };
     struct Message { std::string text; float age; bool warn; };
     std::vector<Button> buttons_;
@@ -133,6 +167,18 @@ private:
     struct { Vec2i at{-1, -1}; u8 type = 0; Placing ok = Placing::Ok; float age = 9; } check_;
     bool ghostOn_ = false;
     bool progress_ = false;                   // the panel of ages and research is open
+    // Matches
+    SimConfig cfg_;
+    Setup setup_;
+    Screen screen_ = Screen::None;
+    std::vector<Building> shown_;             // yours, and rivals' as last seen
+    std::vector<std::pair<i32, u32>> depositSeen_; // amount and extractor as last seen; -1: never
+    std::vector<glm::vec2> fogNow_;           // eased: seen now, ever seen
+    std::vector<uint8_t> fogPixels_, mapPixels_;
+    std::vector<glm::vec3> mapBase_;
+    bool fogDirty_ = true, mapDirty_ = true, fogSnap_ = true, mapDrag_ = false;
+    float mapAge_ = 9;
+    u32 warned_ = 0;                          // one bit for each warning given
     Atmosphere air_;
     float skyTime_ = -1, stormShown_ = 0; bool skyStorm_ = false;
     std::string toast_; float toastAge_ = 99;

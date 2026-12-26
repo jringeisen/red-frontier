@@ -18,6 +18,7 @@ struct UnitType {
     i32 radius = 0;   // world units
     i32 speed = 0;    // world units per tick
     i32 accel = 0;    // world units per tick^2
+    i32 sight = 0;    // world units
     i32 turnSin = 0, turnCos = kDirOne; // rotation allowed per tick
 };
 struct WorldParams {
@@ -31,7 +32,7 @@ struct BuildingType {
     i32 size = 0;              // cells per side, always even
     i32 buildTicks = 0;        // for one rover
     i32 powerMake = 0, powerUse = 0, crew = 0, housing = 0, store = 0, oxygenStore = 0, oxygenMake = 0;
-    i32 age = 0, solar = 0, heat = 0, battery = 0, foodMake = 0, foodStore = 0, arrivePct = 0; // battery in kW minutes
+    i32 age = 0, solar = 0, heat = 0, battery = 0, foodMake = 0, foodStore = 0, arrivePct = 0, sight = 0, terraform = 0; // battery in kW minutes
     Amounts cost{}, make{}, use{}; // make and use per minute
     bool dropOff = false, onIce = false, garage = false, lab = false;
 };
@@ -58,6 +59,15 @@ struct ColonyParams {
     Amounts roverCost{};
     i32 roverTicks = 0, roverMost = 0;
 };
+// Matches: goals, key sites and computer rivals (data/match.ini)
+struct RivalLevel { std::string id, name, about; i32 thinkTicks = 0, gapTicks = 0, rovers = 0, plants = 0, siteRovers = 0; };
+struct MatchParams {
+    i32 people = 0, terraform = 0, relief = 0;
+    i32 sites = 0, siteAge = 0, siteRadius = 0, claimTicks = 0, holdTicks = 0;
+    i32 apart = 0, depositsPct = 100;
+    std::vector<u8> plan;          // building types
+    std::vector<RivalLevel> levels;
+};
 struct GameData {
     std::vector<UnitType> units;
     WorldParams world;
@@ -66,8 +76,9 @@ struct GameData {
     SkyParams sky;
     std::vector<AgeType> ages;   // [0] is where everyone starts
     std::vector<TechType> techs; // at most 32
+    MatchParams match;
     static GameData parse(const std::string& unitsIni, const std::string& worldIni, const std::string& buildingsIni = "", const std::string& colonyIni = "",
-                          const std::string& agesIni = "", const std::string& techIni = "");
+                          const std::string& agesIni = "", const std::string& techIni = "", const std::string& matchIni = "");
     static GameData load(const std::string& dataDir);
 };
 } // namespace rf

@@ -22,6 +22,7 @@ private:
 class FlowFieldCache {
 public:
     std::shared_ptr<const FlowField> get(const Terrain& t, i32 goalCell);
+    void prepare(const Terrain& t, std::vector<i32> goals); // works several out at once, on several cores
     void clear() { recent_.clear(); } // after the terrain changes
 private:
     std::vector<std::shared_ptr<const FlowField>> recent_; // most recent first

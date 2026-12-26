@@ -40,6 +40,9 @@ void Renderer::init(SDL_Window* window, bool debug, const std::string& dir, cons
     shadow_ = SDL_CreateGPUTexture(gpu.dev, &ti);
     ti.format = kHdr; ti.width = ti.height = kLampSize; ti.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
     lampMap_ = SDL_CreateGPUTexture(gpu.dev, &ti);
+    const std::vector<uint8_t> white(size_t(kMapSide) * kMapSide * 4, 255);
+    fog_ = gpu.texture2D(SDL_GPU_TEXTUREFORMAT_R8G8_UNORM, kFogSide, kFogSide, {white.data()}, 2, false);
+    map_ = gpu.texture2D(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, kMapSide, kMapSide, {white.data()}, 4, false);
     if (!lampMap_ || !sLinear_ || !sShadow_ || !sAniso_ || !shadow_) fatal("Shadow map");
     makePipelines();
 
@@ -126,14 +129,14 @@ void Renderer::makePipelines() {
     const std::vector<A> ta{{0, 0, F3, 0}, {1, 0, F4, 12}};
     const std::vector<SDL_GPUVertexBufferDescription> mb{{0, 48, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0}, {1, sizeof(MeshInstance), SDL_GPU_VERTEXINPUTRATE_INSTANCE, 0}};
     const std::vector<A> ma{{0, 0, F3, 0}, {1, 0, F3, 12}, {2, 0, U4, 24}, {3, 0, U4, 28}, {4, 0, F4, 32}, {5, 1, F4, 0}, {6, 1, F4, 16}, {7, 1, F4, 32}};
-    pTerrain_ = make({"terrain.vert", "terrain.frag", {0, 1}, {4, 1}, tb, ta, kHdr, true, true, true, false});
+    pTerrain_ = make({"terrain.vert", "terrain.frag", {0, 1}, {5, 1}, tb, ta, kHdr, true, true, true, false});
     pTerrainSh_ = make({"terrain.vert", "empty.frag", {0, 1}, {}, tb, ta, kHdr, false, true, true, false, true});
-    pMesh_ = make({"mesh.vert", "mesh.frag", {0, 1}, {2, 1}, mb, ma, kHdr, true, true, true, false, false, true});
+    pMesh_ = make({"mesh.vert", "mesh.frag", {0, 1}, {3, 1}, mb, ma, kHdr, true, true, true, false, false, true});
     pMeshSh_ = make({"mesh.vert", "empty.frag", {0, 1}, {}, mb, ma, kHdr, false, true, true, false, true});
     pRover_ = make({"mesh.vert", "rover.frag", {0, 1}, {2, 1}, mb, ma, kHdr, true, true, true, false, false, true});
     pModelSh_ = make({"mesh.vert", "modelshadow.frag", {0, 1}, {}, mb, ma, kHdr, false, true, true, false, true});
-    pGlass_ = make({"mesh.vert", "glass.frag", {0, 1}, {0, 1}, mb, ma, kHdr, true, true, false, true});
-    pRock_ = make({"mesh.vert", "rock.frag", {0, 1}, {4, 1}, mb, ma, kHdr, true, true, true, false, false, true});
+    pGlass_ = make({"mesh.vert", "glass.frag", {0, 1}, {1, 1}, mb, ma, kHdr, true, true, false, true});
+    pRock_ = make({"mesh.vert", "rock.frag", {0, 1}, {5, 1}, mb, ma, kHdr, true, true, true, false, false, true});
     pSky_ = make({"fullscreen.vert", "sky.frag", {}, {0, 2}, {}, {}, kHdr, true, true, false, false});
     pDecal_ = make({"decal.vert", "decal.frag", {0, 1}, {0, 1}, {{0, sizeof(DecalVertex), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0}}, {{0, 0, F3, 0}, {1, 0, F4, 12}, {2, 0, F4, 28}}, kHdr, true, true, false, true});
     pDust_ = make({"dust.vert", "dust.frag", {0, 1}, {0, 0}, {{0, sizeof(DustSprite), SDL_GPU_VERTEXINPUTRATE_INSTANCE, 0}}, {{0, 0, F4, 0}, {1, 0, F4, 16}}, kHdr, true, true, false, true, false, false, SDL_GPU_PRIMITIVETYPE_TRIANGLESTRIP});
@@ -383,6 +386,23 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
     uploadDynamic(cp, dDust_, dust.data(), dust.size() * sizeof(DustSprite));
     if (f.lightArea.w > 0) uploadDynamic(cp, dLamps_, lamps.data(), lamps.size() * sizeof(Lamp));
     uploadDynamic(cp, dUi_, ui.verts.data(), ui.verts.size() * sizeof(UiVertex));
+    const auto picture = [&](SDL_GPUTexture* t, uint32_t side, std::vector<uint8_t>& px) {
+        if (px.empty()) return;
+        SDL_GPUTransferBufferCreateInfo ti{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, uint32_t(px.size()), 0};
+        SDL_GPUTransferBuffer* tb = SDL_CreateGPUTransferBuffer(dev, &ti);
+        void* p = SDL_MapGPUTransferBuffer(dev, tb, false);
+        if (!p) fatal("Map");
+        std::memcpy(p, px.data(), px.size());
+        SDL_UnmapGPUTransferBuffer(dev, tb);
+        SDL_GPUTextureTransferInfo src{tb, 0, side, side};
+        SDL_GPUTextureRegion dst{};
+        dst.texture = t; dst.w = dst.h = side; dst.d = 1;
+        SDL_UploadToGPUTexture(cp, &src, &dst, true);
+        SDL_ReleaseGPUTransferBuffer(dev, tb);
+        px.clear();
+    };
+    picture(fog_, kFogSide, fogNew_);
+    picture(map_, kMapSide, mapNew_);
     if (!trackNew_.empty()) {
         const uint32_t n = std::min<uint32_t>(uint32_t(trackNew_.size() / 4), kTracks), bytes = n * 4 * uint32_t(sizeof(DecalVertex));
         SDL_GPUTransferBufferCreateInfo ti{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, bytes, 0};
@@ -440,19 +460,19 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
         SDL_PushGPUVertexUniformData(cb, 0, &f, sizeof f);
         SDL_PushGPUFragmentUniformData(cb, 0, &f, sizeof f);
         SDL_GPURenderPass* rp = SDL_BeginGPURenderPass(cb, &ct, 1, &dt);
-        const SDL_GPUTextureSamplerBinding tex[4] = {{shadow_, sShadow_}, {albedo_, sAniso_}, {detail_, sAniso_}, {lampMap_, sLinear_}}, two[2] = {tex[0], tex[3]};
+        const SDL_GPUTextureSamplerBinding tex[5] = {{shadow_, sShadow_}, {albedo_, sAniso_}, {detail_, sAniso_}, {lampMap_, sLinear_}, {fog_, sLinear_}}, few[3] = {tex[0], tex[3], tex[4]};
         SDL_BindGPUGraphicsPipeline(rp, pRover_);
-        SDL_BindGPUFragmentSamplers(rp, 0, two, 2);
+        SDL_BindGPUFragmentSamplers(rp, 0, few, 2);
         drawUnits(rp, false);
         drawBatches(rp, crew_);
         SDL_BindGPUGraphicsPipeline(rp, pMesh_);
-        SDL_BindGPUFragmentSamplers(rp, 0, two, 2);
+        SDL_BindGPUFragmentSamplers(rp, 0, few, 3);
         drawBatches(rp, solid_);
         SDL_BindGPUGraphicsPipeline(rp, pRock_);
-        SDL_BindGPUFragmentSamplers(rp, 0, tex, 4);
+        SDL_BindGPUFragmentSamplers(rp, 0, tex, 5);
         drawRocks(rp, cam, g, nullptr);
         SDL_BindGPUGraphicsPipeline(rp, pTerrain_);
-        SDL_BindGPUFragmentSamplers(rp, 0, tex, 4);
+        SDL_BindGPUFragmentSamplers(rp, 0, tex, 5);
         drawTerrain(cb, rp, cam, g, nullptr);
         SDL_BindGPUGraphicsPipeline(rp, pSky_);
         const glm::mat4 inv = glm::inverse(cam.viewProj);
@@ -470,7 +490,7 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
             SDL_BindGPUVertexBuffers(rp, 0, &vb, 1);
             SDL_DrawGPUPrimitives(rp, uint32_t(decals.size()), 1, 0, 0); stats_.draws++; stats_.triangles += uint32_t(decals.size() / 3);
         }
-        if (!clear_.empty()) { SDL_BindGPUGraphicsPipeline(rp, pGlass_); drawBatches(rp, clear_); }
+        if (!clear_.empty()) { SDL_BindGPUGraphicsPipeline(rp, pGlass_); SDL_BindGPUFragmentSamplers(rp, 0, &tex[4], 1); drawBatches(rp, clear_); }
         if (!dust.empty()) {
             SDL_BindGPUGraphicsPipeline(rp, pDust_);
             SDL_GPUBufferBinding vb{dDust_.buf, 0};
@@ -511,7 +531,15 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
         SDL_BindGPUVertexBuffers(rp, 0, &vb, 1);
         SDL_GPUTextureSamplerBinding t{font_, sLinear_};
         SDL_BindGPUFragmentSamplers(rp, 0, &t, 1);
-        SDL_DrawGPUPrimitives(rp, uint32_t(ui.verts.size()), 1, 0, 0);
+        const uint32_t all = uint32_t(ui.verts.size()), at = uint32_t(std::min<size_t>(ui.pictureAt, all));
+        SDL_DrawGPUPrimitives(rp, at, 1, 0, 0);
+        if (at < all) { // the small map has its own picture
+            const SDL_GPUTextureSamplerBinding m{map_, sLinear_};
+            SDL_BindGPUFragmentSamplers(rp, 0, &m, 1);
+            SDL_DrawGPUPrimitives(rp, 6, 1, at, 0);
+            SDL_BindGPUFragmentSamplers(rp, 0, &t, 1);
+            if (all > at + 6) SDL_DrawGPUPrimitives(rp, all - at - 6, 1, at + 6, 0);
+        }
         SDL_EndGPURenderPass(rp);
     }
     if (present && gpu.win) {

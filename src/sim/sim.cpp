@@ -9,6 +9,7 @@ Sim::Sim(GameData data, SimConfig cfg) : data_(std::move(data)), terrain_(Terrai
     spawnRovers(cfg.rovers > 0 ? cfg.rovers : data_.world.startRovers);
     sandbox_ = cfg.sandbox;
     if (cfg.colony) foundColony(cfg.seed);
+    if (cfg.colony && cfg.match) foundMatch(cfg);
 }
 Sim::Sim(GameData data, Terrain terrain, i32 rovers, bool colony) : data_(std::move(data)), terrain_(std::move(terrain)) {
     spawnRovers(rovers);
@@ -50,6 +51,7 @@ void Sim::queue(Command c) {
 }
 
 void Sim::execute(const Command& c) {
+    if (match_ && (c.player >= colonies_.size() || colonies_[c.player].out)) return;
     std::vector<UnitId> ids = c.units;
     std::sort(ids.begin(), ids.end());
     ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
@@ -208,6 +210,7 @@ void Sim::steer(size_t i, Vec2i& velocity, Vec2i& heading, i32& speed) const {
     // Keep a little distance to others; steer round those ahead on a consistent side.
     i64 ax = 0, ay = 0;
     i64 limit = top;
+    bool noseToNose = false;
     if (toSlot > 3 * kMetre) nearby(u.pos, [&](size_t k) {
         if (k == i) return;
         const Unit& o = units_[k];
@@ -226,12 +229,16 @@ void Sim::steer(size_t i, Vec2i& velocity, Vec2i& heading, i32& speed) const {
             // Only brake for something slower: a moving queue keeps its speed.
             const i64 along = std::max<i64>(0, (i64(o.heading.x) * want.x + i64(o.heading.y) * want.y) >> 14);
             if (d - touch < kMetre / 2) limit = std::min<i64>(limit, o.speed * along / kDirOne + top / 3);
+            const Vec2i theirs = normalize(i64(o.slot.x) - o.pos.x, i64(o.slot.y) - o.pos.y);
+            noseToNose = noseToNose || (o.state == UnitState::Moving && o.stuckTicks > 5 * kTicksPerSecond && (i64(theirs.x) * want.x + i64(theirs.y) * want.y) >> 14 < -kDirOne / 3);
             const i64 cross = i64(want.x) * -away.y - i64(want.y) * -away.x; // >0: obstacle is to the left
             const i64 s = cross > 0 ? 1 : -1;
             ax += s * want.y * w >> 13;
             ay -= s * want.x * w >> 13;
         }
     });
+    // Two rovers at work that want past each other and have stood there a while: each bears to its right.
+    if (noseToNose && u.work.job != Job::None && u.stuckTicks > 10 * kTicksPerSecond) { want = normalize(i64(want.x) - 2 * i64(want.y), i64(want.y) + 2 * i64(want.x)); ax = ay = 0; }
     // Avoidance may bend the route but never outweigh it.
     const i64 push = isqrt64(static_cast<u64>(ax * ax + ay * ay)), cap = kDirOne * 4 / 10;
     if (push > cap) { ax = ax * cap / push; ay = ay * cap / push; }
@@ -376,6 +383,7 @@ void Sim::step() {
     }
     tradePlaces();
     if (hasColony()) stepColony();
+    if (match_) stepMatch();
     tick_++;
 }
 
@@ -391,6 +399,7 @@ u64 Sim::hash() const {
         h.add(u.field ? u.field->goal() : -1);
     }
     if (hasColony()) hashColony(h);
+    if (match_) hashMatch(h);
     return h.h;
 }
 } // namespace rf

@@ -87,12 +87,24 @@ Vec2i Sim::snap(u8 type, Vec2i p) const {
     return {(p.x + kCellSize / 2) / kCellSize * kCellSize, (p.y + kCellSize / 2) / kCellSize * kCellSize};
 }
 
-Placing Sim::canPlace(u8 player, u8 type, Vec2i want) const {
+Placing Sim::canPlace(u8 player, u8 type, Vec2i want) const { return canPlace(player, type, want, false); }
+Placing Sim::canPlace(u8 player, u8 type, Vec2i want, bool quick) const {
     const BuildingType& t = data_.buildings[type];
     if (t.age > colonies_[player].age) return Placing::Locked;
     const Vec2i p = snap(type, want);
     const Block b = footprint(type, p);
     if (b.x < 4 || b.y < 4 || b.x + b.size > kCells - 4 || b.y + b.size > kCells - 4) return Placing::Outside;
+    if (quick) { // cheapest question first when many places are tried
+        bool reach = false;
+        for (const Building& o : buildings_) reach = reach || (o.owner == player && dist(o.pos, p) <= data_.colony.pipeRange);
+        if (!reach) return Placing::TooFar;
+    }
+    if (match_) { // unknown ground is all the answer there is: nothing hidden may show through
+        bool any = false;
+        for (const Building& o : buildings_) any = any || o.owner == player;
+        if (any && !explored(player, p)) return Placing::Unseen;
+        for (const KeySite& s : sites_) if (dist(s.pos, p) < b.size * kCellSize / 2 + 14 * kMetre) return Placing::KeySite;
+    }
     if (t.onIce) {
         const Deposit* on = nullptr;
         for (const Deposit& d : deposits_) if (d.pos == p && d.kind == Ice && d.amount > 0 && !d.extractor) on = &d;
@@ -109,10 +121,19 @@ Placing Sim::canPlace(u8 player, u8 type, Vec2i want) const {
     for (const Building& o : buildings_) if (o.owner == player) { first = false; near = near || dist(o.pos, p) <= data_.colony.pipeRange; }
     if (!first && !near) return Placing::TooFar;
     if (!first && !sandbox_) for (size_t r = 0; r < kResources; r++) if (colonies_[player].stock[r] < t.cost[r] * kSupply) return static_cast<Placing>(static_cast<size_t>(Placing::Ice) + r);
+    if (quick) return Placing::Ok;
     // Must not cut a part of the map off. Only the plot and its margin may stop being drivable.
+    // A building closes ground at most 4 cells around it, so an open ring further out means
+    // everyone can still drive round it. Only crowded places need the full test.
+    bool ring = true;
+    const i32 lo5 = -5, hi5 = b.size + 4;
+    for (i32 k = lo5; k <= hi5 && ring; k++) for (const auto& [x, y] : {std::pair{b.x + k, b.y + lo5}, {b.x + k, b.y + hi5}, {b.x + lo5, b.y + k}, {b.x + hi5, b.y + k}})
+        ring = ring && Terrain::inside(x, y) && terrain_.region(Terrain::cellIndex(x, y)) == terrain_.mainRegion();
+    if (ring) return Placing::Ok;
     Terrain after = terrain_;
     std::vector<Block> blocks{b};
     for (const Building& o : buildings_) blocks.push_back(footprint(o.type, o.pos));
+    for (const KeySite& k : sites_) blocks.push_back({k.pos.x / kCellSize - 1, k.pos.y / kCellSize - 1, 2});
     after.setBlocks(std::move(blocks));
     if (after.mainCells() < terrain_.mainCells() - (b.size + 9) * (b.size + 9)) return Placing::BlocksWay;
     return Placing::Ok;
@@ -133,6 +154,7 @@ void Sim::addBuilding(u8 player, u8 type, Vec2i p, u8 turn, bool done) {
 void Sim::buildingsChanged() {
     std::vector<Block> blocks;
     for (const Building& b : buildings_) blocks.push_back(footprint(b.type, b.pos));
+    for (const KeySite& k : sites_) blocks.push_back({k.pos.x / kCellSize - 1, k.pos.y / kCellSize - 1, 2}); // the mast
     terrain_.setBlocks(std::move(blocks));
     fields_.clear();
     spots_.clear();
@@ -152,6 +174,13 @@ void Sim::buildingsChanged() {
 
     // Everyone on the road gets a route over the new map
     const i32 main = terrain_.mainRegion();
+    std::vector<i32> goals;
+    for (const Unit& u : units_) if (u.state == UnitState::Moving) {
+        i32 reach = 0;
+        const bool work = u.work.job != Job::None && (u.work.phase == Phase::Go || u.work.phase == Phase::Home) && ((u.work.site & kDepositSite) || findBuilding(u.work.site));
+        goals.push_back(terrain_.nearestInRegion(work ? sitePos(u.work.site, reach) : Terrain::cellCentre(u.field->goal()), main));
+    }
+    fields_.prepare(terrain_, std::move(goals));
     for (Unit& u : units_) {
         if (u.state != UnitState::Moving) continue;
         if (u.work.job != Job::None && (u.work.phase == Phase::Go || u.work.phase == Phase::Home)) { sendTo(u, u.work.site); continue; }
@@ -196,7 +225,7 @@ void Sim::executeColony(const Command& c, const std::vector<size_t>& who) {
         for (size_t i : who) { Work& w = units_[i].work; w = Work{Job::None, Phase::Go, 0, 0, 0, 0, w.cargoKind, w.cargo, w.boarding}; }
     } else if (c.type == CommandType::Gather) {
         const Deposit* d = findDeposit(c.object);
-        if (d && d->amount > 0 && !d->extractor) for (size_t i : who) giveGather(units_[i], d->id);
+        if (d && d->amount > 0 && !d->extractor && explored(c.player, d->pos)) for (size_t i : who) giveGather(units_[i], d->id);
     } else if (c.type == CommandType::Build) {
         const Building* b = findBuilding(c.object);
         if (b && b->owner == c.player && !b->done) for (size_t i : who) giveBuild(units_[i], b->id);
@@ -237,7 +266,8 @@ void Sim::giveGather(Unit& u, u32 deposit) {
     u.work.job = Job::Gather;
     u.work.deposit = deposit;
     u.work.building = 0;
-    // A different load on board goes home first
+    // A different load on board goes home first, or is dropped if the stores have no room for it
+    if (const Colony& c = colonies_[u.owner]; u.work.cargo && u.work.cargoKind != findDeposit(deposit)->kind && c.stock[u.work.cargoKind] >= (c.capacity - 1) * kSupply) u.work.cargo = 0;
     if (u.work.cargo >= loadSize(u) || (u.work.cargo && u.work.cargoKind != findDeposit(deposit)->kind)) bringHome(u);
     else backToDeposit(u);
 }
@@ -313,7 +343,7 @@ void Sim::backToDeposit(Unit& u) {
     if (d && (d->amount <= 0 || d->extractor)) { // used up: carry on at the nearest of the same kind
         const Deposit* next = nullptr;
         for (const Deposit& o : deposits_)
-            if (o.kind == d->kind && o.amount > 0 && !o.extractor && dist(o.pos, d->pos) < 200 * kMetre && (!next || dist2(o.pos, d->pos) < dist2(next->pos, d->pos))) next = &o;
+            if (o.kind == d->kind && o.amount > 0 && !o.extractor && explored(u.owner, o.pos) && dist(o.pos, d->pos) < 200 * kMetre && (!next || dist2(o.pos, d->pos) < dist2(next->pos, d->pos))) next = &o;
         d = next;
     }
     if (!d) { u.work.job = Job::None; u.work.deposit = 0; return; }
@@ -468,6 +498,7 @@ void Sim::stepEconomy(Colony& c, u8 player) {
             }
             c.stock[r] = std::min(std::max(c.stock[r], c.capacity * kSupply), c.stock[r] + made);
         }
+        if (match_ && t.terraform && result_.how == Win::None) c.terraform += t.terraform * speed;
         if (t.foodMake) { const i64 made = t.foodMake * speed * (100 + c.perks[PFood]) / 100; c.food = std::min(std::max(c.food, c.foodCapacity * kSupply), c.food + made); c.foodMake += static_cast<i32>(made / 1000); }
         if (t.oxygenMake) { c.oxygen = std::min(std::max(c.oxygen, c.oxygenCapacity * kSupply), c.oxygen + t.oxygenMake * speed); c.oxygenMake += static_cast<i32>(t.oxygenMake * speed / 1000); }
     }
@@ -485,6 +516,7 @@ void Sim::stepColony() {
     for (size_t i = 0; i < colonies_.size(); i++) {
         Colony& c = colonies_[i];
         const u8 player = static_cast<u8>(i);
+        if (c.out) continue;
         stepEconomy(c, player);
         // Needs. Homes without enough power get cold at night; the lander keeps its own few warm.
         const std::array<bool, kNeeds> met{c.oxygen > 0, !p.waterUse || c.stock[Ice] > 0, !p.foodUse || c.food > 0, !night() || c.speed >= 500 || c.people <= data_.buildings[0].housing};
@@ -497,11 +529,13 @@ void Sim::stepColony() {
         // Newcomers need a free bed, a safe reserve of oxygen and something to eat. If everyone is
         // lost, a relief crew comes with its own supplies, so a colony can always recover.
         const bool relief = c.people == 0;
+        if (relief && match_ && c.reliefs >= data_.match.relief) continue; // stepMatch ends this colony
         const bool welcome = relief || (c.people < c.housing && c.oxygen * 4 > c.oxygenCapacity * kSupply && c.speed >= 500 && (!p.foodUse || c.food > i64(c.people) * kSupply) && met[NWater]);
         c.arriving = welcome ? c.arriving + 100 + c.arrivePct : 0;
         if (c.arriving >= p.arriveTicks * 100) {
             c.arriving = 0;
             c.people += relief ? 2 : 1;
+            c.reliefs += relief;
             if (relief) {
                 c.oxygen = std::max(c.oxygen, p.startOxygen * kSupply / 2);
                 c.food = std::max(c.food, p.startFood * kSupply / 2);

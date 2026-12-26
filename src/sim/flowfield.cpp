@@ -1,6 +1,8 @@
 #include "sim/flowfield.h"
 #include <algorithm>
 #include <array>
+#include <future>
+#include <thread>
 
 namespace rf {
 static constexpr i32 kDx[8] = {1, 0, -1, 0, 1, -1, -1, 1};
@@ -84,6 +86,22 @@ Vec2i FlowField::direction(const Terrain& t, Vec2i p) const {
     if (d.x || d.y) return d;
     const Vec2i c = Terrain::cellOf(p);
     return t.passable(Terrain::cellIndex(c.x, c.y)) ? cellDirection(c.x, c.y) : Vec2i{};
+}
+
+// Each field depends only on the terrain and its goal, so the order they finish in does not matter.
+void FlowFieldCache::prepare(const Terrain& t, std::vector<i32> goals) {
+    std::sort(goals.begin(), goals.end());
+    goals.erase(std::unique(goals.begin(), goals.end()), goals.end());
+    std::erase_if(goals, [&](i32 g) { return g < 0 || std::any_of(recent_.begin(), recent_.end(), [&](const auto& f) { return f->goal() == g; }); });
+    if (goals.size() > 40) goals.resize(40);
+    const size_t cores = std::clamp<size_t>(std::thread::hardware_concurrency(), 2, 9) - 1;
+    std::vector<std::shared_ptr<const FlowField>> out(goals.size());
+    std::vector<std::future<void>> jobs;
+    for (size_t c = 1; c < std::min(cores, goals.size()); c++) jobs.push_back(std::async(std::launch::async, [&, c] { for (size_t i = c; i < goals.size(); i += cores) out[i] = std::make_shared<const FlowField>(t, goals[i]); }));
+    for (size_t i = 0; i < goals.size(); i += cores) out[i] = std::make_shared<const FlowField>(t, goals[i]);
+    for (auto& j : jobs) j.get();
+    recent_.insert(recent_.begin(), out.begin(), out.end());
+    if (recent_.size() > 40) recent_.resize(40);
 }
 
 std::shared_ptr<const FlowField> FlowFieldCache::get(const Terrain& t, i32 goalCell) {

@@ -79,6 +79,15 @@ float3 lampLight(Texture2D lamps, SamplerState smp, float3 wp, float3 n) {
     l /= 1.0 + 0.45 * max(l.r, max(l.g, l.b)); // many lamps together do not burn out
     return l * lightArea.w * e.x * e.y * (0.45 + 0.55 * saturate(n.y));
 }
+// Fog of war, for matches. t: r is what is seen now, g is what has ever been seen; all 1 without a match
+float3 fogOfWar(Texture2D t, SamplerState s, float3 c, float3 wp) {
+    float2 f = t.SampleLevel(s, wp.xz / 1024.0, 0).rg;
+    if (f.x >= 0.999) return c;
+    f = f * f * (3.0 - 2.0 * f);
+    float l = dot(c, float3(0.3, 0.55, 0.15));
+    float3 known = lerp(l * float3(0.92, 0.96, 1.10), c, 0.35) * 0.34;     // remembered: grey and dim
+    return lerp(lerp(float3(0.011, 0.009, 0.010) + l * 0.012, known, f.y), c, f.x);
+}
 float hash21(float2 p) { p = frac(p * float2(123.34, 456.21)); p += dot(p, p + 45.32); return frac(p.x * p.y); }
 float vnoise(float2 p) {
     float2 i = floor(p), f = frac(p);

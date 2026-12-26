@@ -1,0 +1,187 @@
+// Rivals, fog of war, key sites, winning and losing.
+#include "check.h"
+#include "golden.h"
+#include "sim/sim.h"
+#include <algorithm>
+#include <future>
+#include <mutex>
+#include <stdexcept>
+using namespace rf;
+
+static const GameData& full() { static const GameData d = GameData::load(RF_SOURCE_DIR "/data"); return d; }
+static GameData sleepy() { GameData d = full(); for (auto& l : d.match.levels) l.thinkTicks = 1 << 30; d.sky = {}; return d; } // rivals that never decide anything
+static SimConfig cfg(u64 seed, i32 rivals, i32 level = 1, bool watch = false) { SimConfig c; c.seed = seed; c.colony = c.match = true; c.rivals = rivals; c.level = level; c.watch = watch; return c; }
+static void send(Sim& s, u8 player, CommandType t, std::vector<UnitId> who, u32 object = 0, Vec2i p = {}, u8 b = 0) {
+    Command c; c.tick = s.tick(); c.player = player; c.type = t; c.units = std::move(who); c.object = object; c.target = p; c.building = b; s.queue(c); s.step();
+}
+static void run(Sim& s, int seconds) { for (int i = 0; i < seconds * kTicksPerSecond; i++) s.step(); }
+static std::vector<UnitId> of(const Sim& s, u8 p, size_t n = 99) { std::vector<UnitId> v; for (auto& u : s.units()) if (u.owner == p && v.size() < n) v.push_back(u.id); return v; }
+static Vec2i home(const Sim& s, u8 p) { for (auto& b : s.buildings()) if (b.owner == p && b.type == 0) return b.pos; throw std::runtime_error("no lander"); }
+static bool until(Sim& s, int seconds, const std::function<bool()>& f) { for (int i = 0; i < seconds * kTicksPerSecond; i++) { if (f()) return true; s.step(); } return f(); }
+
+int main(int argc, char** argv) {
+    return runTests({
+        {"landing: every colony gets a fair start on every map", [] {
+            for (u64 seed = 1; seed <= 16; seed++) {
+                Sim s(full(), cfg(seed, 3)), alone(full(), {seed, 0, true});
+                CHECK(s.players() == 4 && s.sites().size() == size_t(full().match.sites));
+                CHECK(s.terrain().heights() == alone.terrain().heights() && home(s, 0) == home(alone, 0)); // the player's own start does not change
+                for (u8 p = 0; p < 4; p++) {
+                    CHECK(of(s, p).size() == 6 && s.colony(p).people == 4);
+                    for (u8 q = 0; q < p; q++) CHECK(dist(home(s, p), home(s, q)) > 150 * kMetre);
+                    for (auto& u : s.units()) if (u.owner == p) CHECK(dist(u.pos, home(s, p)) < 70 * kMetre && s.terrain().passableAt(u.pos));
+                    for (int r = 0; r < kResources; r++) { bool near = false; for (auto& d : s.deposits()) near = near || (d.kind == r && s.explored(p, d.pos) && dist(d.pos, home(s, p)) < 125 * kMetre); CHECK(near); }
+                }
+                for (auto& k : s.sites()) for (auto& b : s.buildings()) CHECK(dist(k.pos, b.pos) > 100 * kMetre);
+            }
+        }},
+        {"jams: in a busy base nobody at work stays stuck", [] {
+            i32 worst = 0;
+            std::vector<std::future<void>> games; std::mutex m;
+            for (u64 seed : {1, 2, 4, 7}) games.push_back(std::async(std::launch::async, [&, seed] {
+                Sim s(full(), cfg(seed, 2, 2, true));
+                i32 most = 0;
+                for (int i = 0; i < 1500 * kTicksPerSecond; i++) { s.step(); for (auto& u : s.units()) if (u.work.job != Job::None && u.state == UnitState::Moving) most = std::max(most, u.stuckTicks); }
+                const std::lock_guard lock(m);
+                std::printf("  map %d: longest %d s\n", int(seed), most / kTicksPerSecond);
+                worst = std::max(worst, most);
+            }));
+            for (auto& g : games) g.get();
+            CHECK(worst < 40 * kTicksPerSecond);
+        }},
+        {"same match twice gives the same result, and a golden one", [] {
+            u64 h[2];
+            for (u64& v : h) { Sim s(full(), cfg(4, 3, 2, true)); run(s, 600); v = s.hash(); }
+            std::printf("  hash %016llx\n", static_cast<unsigned long long>(h[0]));
+            CHECK(h[0] == h[1]);
+            CHECK(h[0] == RF_GOLDEN_MATCH);
+        }},
+        {"routes worked out together equal routes worked out one by one", [] {
+            const Terrain t = Terrain::generate(3, full().world);
+            FlowFieldCache many;
+            std::vector<i32> goals;
+            for (i32 i = 0; i < 24; i++) goals.push_back(t.nearestInRegion({(60 + i * 37) * kMetre, (900 - i * 31) * kMetre}, t.mainRegion()));
+            many.prepare(t, goals);
+            for (i32 g : goals) { const FlowField one(t, g); const auto f = many.get(t, g); bool same = f->goal() == g; for (i32 c = 0; c < kCells * kCells; c++) same = same && f->cost(c) == one.cost(c); CHECK(same); }
+        }},
+        {"fog: only what is near is known, and memory stays", [] {
+            Sim s(sleepy(), cfg(1, 1));
+            const Vec2i me = home(s, 0), other = home(s, 1);
+            CHECK(s.visible(0, me) && !s.explored(0, other) && s.visible(1, other) && !s.explored(1, me));
+            const Deposit* hidden = nullptr;
+            for (auto& d : s.deposits()) if (!s.explored(0, d.pos)) hidden = &d;
+            CHECK(hidden);
+            send(s, 0, CommandType::Gather, {1}, hidden->id);
+            CHECK(s.find(1)->work.job == Job::None && s.find(1)->state == UnitState::Idle);
+            CHECK(s.canPlace(0, 1, hidden->pos) == Placing::Unseen); // says nothing about what is there
+            send(s, 0, CommandType::Move, {1}, 0, other);
+            CHECK(until(s, 200, [&] { return s.visible(0, other); }));
+            send(s, 0, CommandType::Move, {1}, 0, me);
+            CHECK(until(s, 200, [&] { return !s.visible(0, other); }) && s.explored(0, other));
+        }},
+        {"nobody can give orders to another colony", [] {
+            Sim s(sleepy(), cfg(1, 1));
+            const auto theirs = of(s, 1);
+            u32 lander = 0; for (auto& b : s.buildings()) if (b.owner == 1) lander = b.id;
+            const Vec2i was = s.find(theirs[0])->pos;
+            send(s, 0, CommandType::Move, theirs, 0, home(s, 0)); run(s, 5);
+            send(s, 0, CommandType::Demolish, {}, lander);
+            send(s, 0, CommandType::Place, theirs, 0, home(s, 1), 1);
+            CHECK(s.find(theirs[0])->pos == was && s.findBuilding(lander) && s.buildings().size() == 2);
+            Command c; c.player = 9; c.type = CommandType::Advance; s.queue(c); s.step(); // no such colony
+        }},
+        {"key sites: most rovers claim, a tie holds, anyone can break it, holding all wins", [] {
+            GameData d = sleepy();
+            d.match.siteAge = 0; d.match.sites = 1; d.match.claimTicks = 100; d.match.holdTicks = 1 << 30;
+            Sim s(d, cfg(1, 1));
+            const Vec2i at = s.sites()[0].pos;
+            CHECK(s.canPlace(0, 1, at) == Placing::Unseen);
+            send(s, 0, CommandType::Move, {1}, 0, at);
+            CHECK(until(s, 200, [&] { return s.sites()[0].owner == 0; }) && s.canPlace(0, 1, at) == Placing::KeySite);
+            CHECK(s.colony(0).holding > 0 || (s.step(), s.colony(0).holding > 0));
+            const auto r = of(s, 1);
+            send(s, 1, CommandType::Move, {r[0]}, 0, at);
+            CHECK(until(s, 200, [&] { return dist(s.find(r[0])->pos, at) < d.match.siteRadius; }));
+            const i32 held = s.colony(0).holding;
+            run(s, 10); CHECK(s.sites()[0].owner == 0 && s.colony(0).holding >= held + 200); // one each: no change
+        }},
+        {"key sites: a hold is broken by more rovers, and too early an age cannot claim", [] {
+            GameData d = sleepy();
+            d.match.siteAge = 1; d.match.sites = 1; d.match.claimTicks = 100; d.match.holdTicks = 1 << 30;
+            d.ages[1].cost = {}; d.ages[1].buildings = d.ages[1].people = 0; d.ages[1].ticks = 1;
+            Sim s(d, cfg(1, 1));
+            const Vec2i at = s.sites()[0].pos;
+            send(s, 0, CommandType::Move, {1}, 0, at);
+            CHECK(until(s, 200, [&] { return s.find(1)->state == UnitState::Idle; }));
+            run(s, 15); CHECK(s.sites()[0].owner == kNobody && s.sites()[0].claim == 0);
+            send(s, 0, CommandType::Advance, {}); run(s, 7);
+            CHECK(s.sites()[0].owner == 0);
+            const auto r = of(s, 1, 2); // still in the first age
+            send(s, 1, CommandType::Move, r, 0, at);
+            CHECK(until(s, 260, [&] { return s.sites()[0].owner == kNobody; }) && s.colony(0).holding == 0);
+            run(s, 20); CHECK(s.sites()[0].owner == kNobody);
+        }},
+        {"winning: people, terraforming and key sites each end the match once", [] {
+            for (int how = 0; how < 3; how++) {
+                GameData d = sleepy();
+                if (how == 0) d.match.people = 4;
+                if (how == 1) { d.match.terraform = 1; d.buildings[0].terraform = 6; }
+                if (how == 2) { d.match.siteAge = 0; d.match.claimTicks = 20; d.match.holdTicks = 40; d.match.siteRadius = 60 * kMetre; }
+                Sim s(d, cfg(1, 1));
+                if (how == 2) for (size_t i = 0; i < s.sites().size(); i++) send(s, 0, CommandType::Move, {UnitId(i + 1)}, 0, s.sites()[i].pos);
+                CHECK(until(s, 300, [&] { return s.result().how != Win::None; }));
+                CHECK(s.result().winner == 0 && s.result().how == (how == 0 ? Win::People : how == 1 ? Win::Terraform : Win::Sites));
+                int over = 0;
+                const u32 at = s.result().tick;
+                run(s, 30);
+                for (auto& e : s.takeEvents()) over += e.type == EventType::GameOver;
+                CHECK(over == 1 && s.result().tick == at);
+            }
+        }},
+        {"losing: one relief crew, then the colony is lost and the last one wins", [] {
+            GameData d = sleepy();
+            d.colony.grace = {20, 20, 20, 20}; d.colony.lossTicks = 10; d.colony.arriveTicks = 100; d.colony.startOxygen = 1;
+            d.buildings[0].oxygenStore = 1; // nobody can last
+            GameData e = d;
+            Sim s(d, cfg(1, 0)); // alone: lost, and nobody wins
+            CHECK(until(s, 300, [&] { return s.colony(0).out; }));
+            CHECK(s.colony(0).reliefs == 1 && s.result().how == Win::None);
+            const Vec2i was = s.find(1)->pos;
+            send(s, 0, CommandType::Move, {1}, 0, {was.x + 40 * kMetre, was.y}); run(s, 5);
+            CHECK(s.find(1)->pos == was); // no orders any more
+            // Two colonies short of water: the one that brings ice lives and wins
+            e = sleepy();
+            e.match.relief = 0; e.colony.start[Ice] = 60; e.colony.waterUse = 6; e.colony.saveIce = 0;
+            e.colony.grace = {1 << 30, 40, 1 << 30, 1 << 30}; e.colony.lossTicks = 10; e.colony.startOxygen = 400;
+            Sim t(e, cfg(1, 1));
+            const Deposit* ice = nullptr;
+            for (auto& q : t.deposits()) if (q.kind == Ice && t.explored(0, q.pos) && (!ice || dist2(q.pos, home(t, 0)) < dist2(ice->pos, home(t, 0)))) ice = &q;
+            send(t, 0, CommandType::Gather, of(t, 0), ice->id);
+            CHECK(until(t, 300, [&] { return t.colony(1).out; }));
+            CHECK(!t.colony(0).out && t.result().how == Win::Last && t.result().winner == 0);
+        }},
+        {"rivals easy: whole matches", [] { for (u64 seed : {4, 7}) { Sim s(full(), cfg(seed, 2, 0, true)); run(s, 2400); for (u8 p = 0; p < 3; p++) CHECK(s.colony(p).age >= 1 && !s.colony(p).out && s.colony(p).people >= 12); } }},
+        {"rivals normal: a match has a winner", [] {
+            Sim s(full(), cfg(7, 2, 1, true)); int lost = 0;
+            CHECK(until(s, 80 * 60, [&] { return s.result().how != Win::None; }));
+            for (auto& e : s.takeEvents()) lost += e.type == EventType::Lost;
+            std::printf("  won by colony %d after %d min, %d people lost\n", s.result().winner, int(s.tick() / 1200), lost);
+            CHECK(lost < 10);
+        }},
+        {"rivals hard: ahead of easy", [] {
+            int grown[2] = {};
+            std::vector<std::future<void>> games; std::mutex m; // separate matches side by side
+            for (int l = 0; l < 2; l++) for (u64 seed : {1, 4, 7}) games.push_back(std::async(std::launch::async, [&, l, seed] { Sim s(full(), cfg(seed, 2, l * 2, true)); run(s, 2400); const std::lock_guard lock(m); for (u8 p = 0; p < 3; p++) grown[l] += s.colony(p).people * 2 + s.colony(p).buildings + s.colony(p).age * 10; }));
+            for (auto& g : games) g.get();
+            std::printf("  after 40 minutes: easy %d, hard %d\n", grown[0], grown[1]);
+            CHECK(grown[1] > grown[0] * 11 / 10);
+        }},
+        {"match data: mistakes are named", [] {
+            for (const char* bad : {"[goals]\npeople = 0\n", "[goals]\npeople = 5\nterraform = 5\nrelief = 0\n", "[rivals]\napart_m = 300\nplan = solar palace\n"}) {
+                bool threw = false;
+                try { GameData::parse("[rover]\nradius_cm=230\nspeed_cm_s=1100\naccel_cm_s2=900\nturn_deg_s=150\n", "[world]\nhill_height_cm=1\nplateau_height_cm=1\nplateau2_height_cm=1\ndune_height_cm=1\ncraters=1\ncrater_max_radius_cm=1000\nboulders=1\nmax_step_cm=100\n[start]\nrovers=1\n", "", "", "", "", bad); } catch (const std::runtime_error& e) { threw = std::string(e.what()).find("match.ini") != std::string::npos; }
+                CHECK(threw);
+            }
+        }},
+    }, argc, argv);
+}

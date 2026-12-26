@@ -1,0 +1,265 @@
+// The computer player. It looks only at what its own colony can see and acts only through
+// commands, like a person. Levels differ in how fast it decides and how much it takes on.
+#include "sim/sim.h"
+
+namespace rf {
+// The free plot nearest to a point, with room to drive round it.
+Vec2i Sim::findSpot(u8 player, u8 type, Vec2i by) const {
+    const i32 half = data_.buildings[type].size / 2;
+    i32 slow = 0;
+    for (i32 r = 0; r < 45; r++) for (i32 y = -r; y <= r; y++) for (i32 x = -r; x <= r; x += std::abs(y) == r ? 1 : std::max(1, 2 * r)) {
+        const Vec2i want{by.x + x * 4 * kMetre, by.y + y * 4 * kMetre};
+        if (want.x < 0 || want.y < 0 || want.x >= kWorldSize || want.y >= kWorldSize) continue;
+        const Placing ok = canPlace(player, type, want, true);
+        if (ok == Placing::Locked || (ok >= Placing::Ice && ok <= Placing::Metals)) return {-1, -1};
+        if (ok != Placing::Ok) continue;
+        const Vec2i p = snap(type, want);
+        bool lane = true;
+        for (const Building& b : buildings_) { const i32 gap = (half + typeOf(b).size / 2 + 5) * kCellSize; lane = lane && (std::abs(b.pos.x - p.x) >= gap || std::abs(b.pos.y - p.y) >= gap); }
+        if (!lane) continue;
+        if (canPlace(player, type, p) == Placing::Ok) return p;
+        if (++slow >= 4) return {-1, -1};
+    }
+    return {-1, -1};
+}
+
+void Sim::think(Brain& b) {
+    const u8 me = b.player;
+    const Colony& c = colonies_[me];
+    const RivalLevel& level = data_.match.levels[b.level];
+    const auto order = [&](CommandType type, std::vector<UnitId> who, u32 object = 0, Vec2i at = {}, u8 building = 0) {
+        Command k;
+        k.tick = tick_ + 1; k.player = me; k.type = type; k.units = std::move(who); k.object = object; k.target = at; k.building = building;
+        k.turn = static_cast<u8>(object & 3);
+        queue(std::move(k));
+    };
+    // What it has, finished or on the way
+    Vec2i home{};
+    std::vector<i32> have(data_.buildings.size(), 0), ready(data_.buildings.size(), 0);
+    i32 use = 0, heat = 0, store = 0, iceUse = c.people * data_.colony.waterUse, iceMake = 0, housing = 0, crew = 0, sites = 0;
+    const Building* garage = nullptr;
+    std::vector<Vec2i> drops;
+    for (const Building& o : buildings_) if (o.owner == me && o.running == Running::Empty) order(CommandType::Demolish, {}, o.id);
+    for (const Building& o : buildings_) if (o.owner == me) {
+        const BuildingType& t = typeOf(o);
+        if (o.type == 0) home = o.pos;
+        have[o.type]++; ready[o.type] += o.done; sites += !o.done;
+        use += t.powerUse; heat += t.heat; store += t.store; housing += t.housing; crew += t.crew;
+        iceUse += t.use[Ice]; iceMake += t.make[Ice];
+        if (t.dropOff) drops.push_back(o.pos);
+        if (o.done && t.garage) garage = &o;
+    }
+    const auto count = [&](auto pick) { i32 n = 0; for (size_t i = 0; i < have.size(); i++) if (pick(data_.buildings[i])) n += have[i]; return n; };
+    const auto kind = [&](auto pick) { for (size_t i = 1; i < data_.buildings.size(); i++) if (pick(data_.buildings[i])) return static_cast<i32>(i); return -1; };
+    const auto toDrop = [&](Vec2i p) { i32 w = INT32_MAX; for (Vec2i q : drops) w = std::min(w, dist(p, q)); return w; };
+    const auto near = [&](Resource r) { // the closest known deposit rovers can use
+        const Deposit* best = nullptr;
+        i32 least = 700 * kMetre;
+        for (const Deposit& d : deposits_) if (d.kind == r && d.amount > 0 && !d.extractor && explored(me, d.pos)) if (const i32 w = toDrop(d.pos); w < least) { least = w; best = &d; }
+        return best;
+    };
+    iceMake = iceMake * (100 + c.perks[PMining]) / 100;
+
+    // Air running low, or no ice in store to make it from: nothing new that needs either
+    const bool thin = c.age && (c.oxygen < c.oxygenCapacity * kSupply * 2 / 5 || c.whole(Ice) < 30);
+
+    // ---- what to build next --------------------------------------------------------
+    i32 want = -1;
+    const auto allowed = [&](i32 t) { return t >= 0 && data_.buildings[static_cast<size_t>(t)].age <= c.age; };
+    const i32 solar = kind([](const BuildingType& t) { return t.solar > 0; }), battery = kind([](const BuildingType& t) { return t.battery > 0; });
+    const i32 green = kind([](const BuildingType& t) { return t.foodMake > 0; }), dome = kind([](const BuildingType& t) { return t.housing > 0; });
+    const i32 stores = kind([](const BuildingType& t) { return t.dropOff; }), digger = kind([](const BuildingType& t) { return t.onIce; });
+    const i32 plant = kind([](const BuildingType& t) { return t.terraform > 0; }), pad = kind([](const BuildingType& t) { return t.arrivePct > 0; });
+    const i32 smelter = kind([](const BuildingType& t) { return t.make[Metals] > 0; });
+    const SkyParams& sky = data_.sky;
+    const auto at = [&](i32 t) -> const BuildingType& { return data_.buildings[static_cast<size_t>(t)]; };
+    const auto amount = [&](i32 t) { return t < 0 ? 0 : have[static_cast<size_t>(t)]; };
+    const i32 base = data_.buildings[0].powerMake;
+    const bool started = b.step >= 4; // the first few buildings follow the plan strictly
+    if (started) {
+        // Enough sun for a whole day and night, and batteries for the night and a storm
+        const i32 day = std::max(1, sky.dayTicks), up = std::max(1, sky.sunTicks);
+        const i64 perDay = i64(use + (heat * (day - up)) / day - base) * day / up * 5 / 4;
+        const i64 night = i64(use + heat - base) * (day - up) / (60 * kTicksPerSecond);
+        if (green >= 0 && (c.people + 3) * data_.colony.oxygenUse > amount(green) * at(green).oxygenMake) want = green;
+        else if (solar >= 0 && sky.dayTicks && perDay > i64(amount(solar)) * at(solar).solar * (100 + c.perks[PSolar]) / 100) want = solar;
+        else if (battery >= 0 && sky.dayTicks && night > i64(amount(battery)) * at(battery).battery * (100 + c.perks[PBattery]) / 100) want = battery;
+    }
+    const bool urgent = want >= 0;
+    // Close to the next age with only supplies missing: save up
+    const Blocked next = canAdvance(me);
+    const bool saving = next == Blocked::Supplies;
+    if (next == Blocked::No) order(CommandType::Advance, {});
+    Amounts goal{};
+    if (saving) goal = data_.ages[c.age + 1u].cost;
+    const auto needsRoom = [&](const Amounts& cost) { for (i32 v : cost) if (v > store * 9 / 10) return true; return false; };
+    if (want < 0 && c.age + 1u < data_.ages.size() && needsRoom(data_.ages[c.age + 1u].cost)) want = stores;
+    if (want < 0 && b.step < data_.match.plan.size()) {
+        const i32 t = data_.match.plan[b.step];
+        if (const Deposit* d = near(Ice); t == digger && (!d || toDrop(d->pos) > 130 * kMetre)) b.step++;
+        else if (!saving) want = t;
+    }
+    // A drop-off point close to supplies that have become far to fetch
+    Vec2i reach{-1, -1};
+    if (want < 0 && started && c.age && !saving) for (i32 r = 0; r < kResources; r++) if (const Deposit* d = near(static_cast<Resource>(r)); d && d->amount > 300 && toDrop(d->pos) > 110 * kMetre && toDrop(d->pos) < 210 * kMetre && amount(stores) < 3 + 2 * c.age) { want = stores; reach = d->pos; break; }
+    if (want < 0 && !saving) {
+        const i32 bare = c.age + 1u < data_.ages.size() ? data_.ages[c.age + 1u].buildings : 0;
+        if (const Deposit* d = near(Ice); d && digger >= 0 && iceUse > iceMake + 20 && toDrop(d->pos) < (thin ? 330 : 130) * kMetre) want = digger;
+        else if (thin) want = -1;
+        else if (allowed(dome) && housing < c.people + 3) want = dome;
+        else if (allowed(plant) && amount(plant) < level.plants && c.people >= crew && iceUse <= iceMake + 40) want = plant;
+        else if (allowed(pad) && !amount(pad)) want = pad;
+        else if (allowed(smelter) && amount(smelter) * 10 < c.people && c.people >= crew + 2) want = smelter;
+        else if (count([](const BuildingType&) { return true; }) - 1 < bare) want = battery;
+        else if (store < 400 * (c.age + 1)) want = stores;
+    }
+    if (want >= 0 && !allowed(want)) want = -1;
+    // The fleet grows with the colony, before anything that can wait
+    i32 rovers = 0;
+    for (const Unit& u : units_) rovers += u.owner == me;
+    const bool moreRovers = garage && !urgent && !saving && rovers + garage->queue < std::min(level.rovers, c.people + 1);
+    if (moreRovers) want = -1;
+
+    // Someone holds every key site: break the hold at the nearest one before the time is up
+    size_t threat = sites_.size();
+    for (const Colony& o : colonies_) if (&o != &c && o.holding > data_.match.holdTicks / (c.age < data_.match.siteAge ? 3 : 10))
+        for (size_t i = 0; i < sites_.size(); i++) if (threat == sites_.size() || dist2(sites_[i].pos, home) < dist2(sites_[threat].pos, home)) threat = i;
+
+    // ---- rovers ---------------------------------------------------------------------
+    struct Hand { const Unit* u; bool idle; };
+    std::vector<Hand> hands;
+    std::array<i32, kResources> digging{};
+    i32 fleet = 0, away = 0;
+    std::vector<i32> posted(sites_.size(), 0);
+    for (const Unit& u : units_) if (u.owner == me) {
+        fleet++;
+        const bool idle = u.work.job == Job::None && u.state == UnitState::Idle;
+        size_t post = sites_.size();
+        for (size_t i = 0; i < sites_.size(); i++) if (u.work.job == Job::None && dist(u.slot, sites_[i].pos) <= data_.match.siteRadius) post = i;
+        if (post < sites_.size() && (!idle || post == threat || (sites_[post].owner != me && c.age >= data_.match.siteAge))) { posted[post]++; away++; continue; } // on duty at a key site
+        if (u.work.job == Job::None && !idle) { away++; continue; }                                     // scouting
+        if (u.work.job == Job::Gather) if (const Deposit* d = findDeposit(u.work.deposit)) digging[d->kind]++;
+        hands.push_back({&u, idle});
+    }
+    if (garage) for (const Building& o : buildings_) if (o.owner == me) fleet += o.queue;
+    const auto take = [&](Vec2i to, i32 n, bool builders) { // the nearest free rovers, idle ones first
+        std::vector<std::pair<i64, UnitId>> pick;
+        for (const Hand& h : hands) if (h.u && (builders || h.u->work.job != Job::Build))
+            pick.emplace_back(i64(dist(h.u->pos, to)) + (h.idle ? 0 : h.u->work.job == Job::Build ? 500 : h.u->work.cargo ? 120 : 60) * i64(kMetre), h.u->id);
+        std::sort(pick.begin(), pick.end());
+        std::vector<UnitId> out;
+        for (const auto& p : pick) { if (static_cast<i32>(out.size()) >= n) break; out.push_back(p.second); }
+        for (Hand& h : hands) if (h.u && std::find(out.begin(), out.end(), h.u->id) != out.end()) h.u = nullptr;
+        return out;
+    };
+    // Building sites nobody works on
+    for (const Building& o : buildings_) if (o.owner == me && !o.done) {
+        bool manned = false;
+        for (const Unit& u : units_) manned = manned || (u.owner == me && u.work.job == Job::Build && u.work.building == o.id);
+        if (!manned) order(CommandType::Build, take(o.pos, 2, true), o.id);
+    }
+    if (want >= 0 && sites < (c.age ? 2 : 1) && (urgent || tick_ >= b.wait)) {
+        const BuildingType& t = at(want);
+        if (affords(me, t.cost)) {
+            const Deposit* ice = near(Ice);
+            // The town grows towards its ice, so that pipes reach it
+            Vec2i by = home;
+            if (ice && dist(ice->pos, home) < 160 * kMetre) { const Vec2i d = normalize(i64(ice->pos.x) - home.x, i64(ice->pos.y) - home.y); by = {home.x + d.x * 25 / 16, home.y + d.y * 25 / 16}; }
+            const auto closer = [&](Vec2i to) { // as far as a pipe reaches from the nearest building
+                const Building* from = nullptr;
+                for (const Building& o : buildings_) if (o.owner == me && (!from || dist2(o.pos, to) < dist2(from->pos, to))) from = &o;
+                const Vec2i d = normalize(i64(to.x) - from->pos.x, i64(to.y) - from->pos.y);
+                const i64 m = std::min<i64>(data_.colony.pipeRange - 8 * kMetre, dist(from->pos, to));
+                return Vec2i{static_cast<i32>(from->pos.x + d.x * m / kDirOne), static_cast<i32>(from->pos.y + d.y * m / kDirOne)};
+            };
+            Vec2i spot{-1, -1};
+            i32 type = want;
+            if (t.onIce) {
+                if (canPlace(me, static_cast<u8>(want), ice->pos) == Placing::Ok) spot = ice->pos;
+                else { // too far for a pipe: a store on the way there
+                    type = stores;
+                    spot = findSpot(me, static_cast<u8>(type), closer(ice->pos));
+                    if (spot.x < 0 && b.step < data_.match.plan.size() && data_.match.plan[b.step] == want) b.step++; // give up on it for now
+                }
+            } else if (reach.x >= 0) spot = findSpot(me, static_cast<u8>(want), closer(reach));
+            else spot = findSpot(me, static_cast<u8>(want), by);
+            if (spot.x >= 0) {
+                order(CommandType::Place, take(spot, 2 + (c.age > 1), false), 0, spot, static_cast<u8>(type));
+                if (!urgent && type == want && b.step < data_.match.plan.size() && data_.match.plan[b.step] == want) b.step++;
+                b.wait = tick_ + static_cast<u32>(level.gapTicks);
+            }
+        }
+    }
+    if (want >= 0 && !saving) goal = at(want).cost;
+    else if (moreRovers) goal = data_.colony.roverCost;
+    // More rovers, and research, from what is left over
+    const auto spare = [&](const Amounts& cost, i32 keep) { for (size_t r = 0; r < kResources; r++) if (c.whole(static_cast<Resource>(r)) < cost[r] + (cost[r] ? goal[r] * keep / 100 : 0)) return false; return true; };
+    if (garage && !garage->queue && fleet < level.rovers && spare(data_.colony.roverCost, moreRovers ? 0 : 100)) order(CommandType::Train, {}, garage->id);
+    if (c.tech < 0) {
+        const bool owed = c.age + 1u < data_.ages.size() && c.techCount() < data_.ages[c.age + 1u].techs;
+        for (size_t i = 0; i < data_.techs.size(); i++) if (canResearch(me, i) == Blocked::No && spare(data_.techs[i].cost, owed ? 0 : 100)) { order(CommandType::Research, {}, static_cast<u32>(i)); break; }
+    }
+
+    // ---- key sites --------------------------------------------------------------------
+    if (level.siteRovers) for (size_t i = 0; i < sites_.size(); i++) {
+        const KeySite& s = sites_[i];
+        i32 others = 0; // only those it can see
+        for (const Unit& u : units_) others += u.owner != me && dist(u.pos, s.pos) <= data_.match.siteRadius && visible(me, u.pos);
+        const bool alarm = i == threat;
+        if (c.age < data_.match.siteAge && !alarm) continue;
+        const i32 need = s.owner == me && !others ? 0 : std::min(level.siteRovers + 2 * alarm, others + 1 + alarm);
+        if (posted[i] >= need || (!alarm && tick_ < b.sent) || away >= (alarm ? fleet / 2 : fleet / 3)) continue;
+        const auto who = take(s.pos, need - posted[i], false);
+        if (who.empty()) continue;
+        away += static_cast<i32>(who.size());
+        b.sent = tick_ + 40 * kTicksPerSecond;
+        order(CommandType::Move, who, 0, s.pos);
+    }
+
+    // ---- scouting ----------------------------------------------------------------------
+    bool lacking = false;
+    for (i32 r = 0; r < kResources; r++) lacking = lacking || !near(static_cast<Resource>(r));
+    if (tick_ >= b.scouted && started && (lacking || c.age)) {
+        Rng rng{b.rng};
+        Vec2i best{-1, -1};
+        for (i32 n = 0; n < 40; n++) {
+            const Vec2i p{rng.range(kWorldSize / 40, kWorldSize * 39 / 40), rng.range(kWorldSize / 40, kWorldSize * 39 / 40)}, k = Terrain::cellOf(p);
+            if (explored(me, p) || terrain_.region(Terrain::cellIndex(k.x, k.y)) != terrain_.mainRegion()) continue;
+            if (best.x < 0 || dist2(p, home) < dist2(best, home)) best = p;
+        }
+        b.rng = rng.state;
+        b.scouted = tick_ + (lacking ? 30 : 120) * kTicksPerSecond;
+        if (best.x >= 0) order(CommandType::Move, take(best, 1, false), 0, best);
+    }
+
+    // ---- gathering -----------------------------------------------------------------------
+    const auto shortOf = [&](Resource r) { // how badly it is needed, less what is already being fetched
+        const i32 usual = r == Ice ? 80 + iceUse * 2 : 150 + 50 * c.age;
+        const i32 thirst = r == Ice && (thin || c.whole(Ice) < 50) ? 250 : 0;
+        return thirst + std::max(usual, goal[r] + (r == Ice ? 60 : 40)) - c.whole(r) - digging[r] * 25;
+    };
+    const auto scarcest = [&] {
+        i32 best = -1;
+        for (i32 r = 0; r < kResources; r++) if (near(static_cast<Resource>(r)) && c.whole(static_cast<Resource>(r)) < c.capacity * 95 / 100 && (best < 0 || shortOf(static_cast<Resource>(r)) > shortOf(static_cast<Resource>(best)))) best = r;
+        return best;
+    };
+    for (Hand& h : hands) if (h.u && h.idle) {
+        const i32 r = scarcest();
+        if (r < 0) break;
+        order(CommandType::Gather, {h.u->id}, near(static_cast<Resource>(r))->id);
+        digging[static_cast<size_t>(r)]++;
+        h.u = nullptr;
+    }
+    // One rover changes over when something else is much scarcer
+    if (const i32 r = scarcest(); r >= 0) for (const Hand& h : hands) {
+        if (!h.u || h.u->work.job != Job::Gather) continue;
+        const bool stuck = h.u->work.phase == Phase::Unload && h.u->work.cargo && h.u->work.cargoKind != r && c.whole(h.u->work.cargoKind) >= c.capacity - 1;
+        if (stuck) { order(CommandType::Gather, {h.u->id}, near(static_cast<Resource>(r))->id); break; }
+        if (h.u->work.cargo || h.u->work.phase != Phase::Go) continue;
+        const Deposit* d = findDeposit(h.u->work.deposit);
+        if (!d || d->kind == r || shortOf(static_cast<Resource>(r)) - shortOf(d->kind) < 90) continue;
+        order(CommandType::Gather, {h.u->id}, near(static_cast<Resource>(r))->id);
+        break;
+    }
+}
+} // namespace rf

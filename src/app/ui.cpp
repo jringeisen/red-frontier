@@ -42,10 +42,22 @@ void UiCanvas::rect(float x, float y, float w, float h, uint32_t c) {
     const UiVertex a{{x, y}, uv, c}, b{{x + w, y}, uv, c}, d{{x, y + h}, uv, c}, e{{x + w, y + h}, uv, c};
     for (const auto& v : {a, b, d, b, e, d}) verts.push_back(v);
 }
-void UiCanvas::icon(int n, float x, float y, float size, float a) {
+void UiCanvas::icon(int n, float x, float y, float size, float a, uint32_t rgb) {
     constexpr float cell = 192;
     const float u = float(n % 5) * cell, v = float(fontH_) + float(n / 5) * cell;
-    const auto P = [&](float i, float j) { return UiVertex{{x + i * size, y + j * size}, {(u + 1 + i * (cell - 2)) / float(aw), (v + 1 + j * (cell - 2)) / float(ah)}, rgba(0xffffff, a)}; };
+    const auto P = [&](float i, float j) { return UiVertex{{x + i * size, y + j * size}, {(u + 1 + i * (cell - 2)) / float(aw), (v + 1 + j * (cell - 2)) / float(ah)}, rgba(rgb, a)}; };
+    for (const auto& q : {P(0, 0), P(1, 0), P(0, 1), P(1, 0), P(1, 1), P(0, 1)}) verts.push_back(q);
+}
+void UiCanvas::line(glm::vec2 a, glm::vec2 b, float w, uint32_t c) {
+    const float len = glm::length(b - a);
+    if (len < 1e-3f) return;
+    const glm::vec2 uv((float(aw) - 4) / float(aw), (float(fontH_) - 4) / float(ah)), d = (b - a) / len, s = glm::vec2(-d.y, d.x) * w * 0.5f;
+    const UiVertex p{a - s, uv, c}, q{b - s, uv, c}, r{a + s, uv, c}, t{b + s, uv, c};
+    for (const auto& v : {p, q, r, q, t, r}) verts.push_back(v);
+}
+void UiCanvas::picture(float x, float y, float w, float h) {
+    pictureAt = verts.size();
+    const auto P = [&](float i, float j) { return UiVertex{{x + i * w, y + j * h}, {i, j}, rgba(0xffffff)}; };
     for (const auto& q : {P(0, 0), P(1, 0), P(0, 1), P(1, 0), P(1, 1), P(0, 1)}) verts.push_back(q);
 }
 void UiCanvas::frame(float x, float y, float w, float h, float t, uint32_t c) {

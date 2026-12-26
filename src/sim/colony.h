@@ -35,6 +35,11 @@ struct Colony {
     i32 advancing = 0;             // steps left until the next age; 0 when not on the way
     u32 techs = 0;                 // one bit each
     i32 tech = -1, techDone = 0;   // being studied, thousandths of steps done
+    // Matches only
+    bool out = false;              // everyone lost and no more relief: this colony is over
+    i32 reliefs = 0;               // relief crews that have come
+    i64 terraform = 0;             // points, in the same small parts as supplies
+    i32 holding = 0;               // steps it has held every key site
     // Worked out again every step, for display
     i32 capacity = 0, oxygenCapacity = 0, housing = 0, crew = 0, powerMake = 0, powerUse = 0, speed = 1000;
     i32 oxygenMake = 0, oxygenUse = 0; // per minute, as now running
@@ -48,8 +53,14 @@ struct Colony {
     i32 wholeOxygen() const { return static_cast<i32>(oxygen / kSupply); }
 };
 
-enum class Placing : u8 { Ok, Outside, Occupied, Uneven, OnDeposit, NeedsIce, TooFar, BlocksWay, Locked, Ice, Regolith, Metals };
-enum class EventType : u8 { Refused, Finished, DepositEmpty, Arrived, Lost, Lacking, AgeReached, TechDone, RoverBuilt, StormSoon, StormBegan, StormOver, Nightfall };
+enum class Placing : u8 { Ok, Outside, Occupied, Uneven, OnDeposit, NeedsIce, TooFar, BlocksWay, Locked, Ice, Regolith, Metals, Unseen, KeySite };
+enum class EventType : u8 { Refused, Finished, DepositEmpty, Arrived, Lost, Lacking, AgeReached, TechDone, RoverBuilt, StormSoon, StormBegan, StormOver, Nightfall,
+    SiteTaken, SiteLost, HoldsAll, ColonyOut, GameOver }; // object: site. GameOver: player is the winner, detail how
+constexpr u8 kNobody = 255;
+struct KeySite { Vec2i pos; u8 owner = kNobody, claimant = kNobody; i32 claim = 0; }; // claim: steps the claimant has gathered
+enum class Win : u8 { None, Terraform, People, Sites, Last };
+struct Result { Win how = Win::None; u8 winner = kNobody; u32 tick = 0; };
+struct Brain { u8 player = 0, level = 0; u32 step = 0, wait = 0, scouted = 0, sent = 0; u64 rng = 0; }; // a computer-run colony: step in the plan, next times to build, scout and send rovers to key sites
 struct Event { EventType type; u8 player; u32 object; u8 detail; };
 
 enum class Job : u8 { None, Gather, Build };

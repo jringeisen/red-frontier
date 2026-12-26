@@ -29,13 +29,16 @@ struct UiVertex { glm::vec2 pos, uv; uint32_t color; };
 class UiCanvas {
 public:
     void load(const std::string& assetDir);
-    void begin() { verts.clear(); }
+    void begin() { verts.clear(); pictureAt = SIZE_MAX; }
     void rect(float x, float y, float w, float h, uint32_t rgba);
     void frame(float x, float y, float w, float h, float t, uint32_t rgba);
     float text(float x, float y, float size, uint32_t rgba, const std::string& utf8); // y = top. Returns width.
     float textWidth(float size, const std::string& utf8) const;
     std::vector<UiVertex> verts;
-    void icon(int n, float x, float y, float size, float alpha = 1); // from assets/ui/icons.png
+    void icon(int n, float x, float y, float size, float alpha = 1, uint32_t rgb = 0xffffff); // from assets/ui/icons.png
+    void line(glm::vec2 a, glm::vec2 b, float w, uint32_t rgba);
+    void picture(float x, float y, float w, float h);   // the small map; one a frame
+    size_t pictureAt = SIZE_MAX;
     std::vector<uint8_t> atlas; int aw = 0, ah = 0; // RGBA, colour multiplied by coverage
 private:
     struct Glyph { float x, y, w, h, ox, oy, adv; bool ok = false; };
@@ -66,6 +69,9 @@ public:
     std::vector<DecalVertex> decals;       // triangles
     std::vector<DustSprite> dust;
     UiCanvas ui;
+    static constexpr uint32_t kFogSide = 128, kMapSide = 256;
+    void setFog(const std::vector<uint8_t>& rg) { fogNew_ = rg; }     // kFogSide squared: seen now, ever seen
+    void setMap(const std::vector<uint8_t>& rgba) { mapNew_ = rgba; } // kMapSide squared: the small map
     int model(const std::string& name) const;   // -1 when there is none
     float modelHeight(int m) const { return models_[size_t(m)].top; }
     void addTrack(const DecalVertex quad[4]); // kept until overwritten; fades by itself
@@ -97,7 +103,7 @@ private:
 
     SDL_GPUGraphicsPipeline *pTerrain_{}, *pTerrainSh_{}, *pMesh_{}, *pRover_{}, *pMeshSh_{}, *pModelSh_{}, *pGlass_{}, *pRock_{}, *pSky_{}, *pDecal_{}, *pDust_{}, *pDown_{}, *pUp_{}, *pPost_{}, *pUi_{}, *pLamp_{};
     SDL_GPUSampler *sShadow_{}, *sAniso_{}, *sLinear_{};
-    SDL_GPUTexture *shadow_{}, *lampMap_{}, *albedo_{}, *detail_{}, *font_{}, *msColor_{}, *msDepth_{}, *hdr_{}, *final_{};
+    SDL_GPUTexture *shadow_{}, *lampMap_{}, *fog_{}, *map_{}, *albedo_{}, *detail_{}, *font_{}, *msColor_{}, *msDepth_{}, *hdr_{}, *final_{};
     std::vector<SDL_GPUTexture*> bloom_;
     std::vector<glm::uvec2> bloomSize_;
     uint32_t w_ = 0, h_ = 0, rw_ = 0, rh_ = 0; // window and 3D picture size
@@ -112,6 +118,7 @@ private:
     static constexpr uint32_t kTracks = 24000;
     uint32_t trackNext_ = 0, trackUsed_ = 0;
     std::vector<DecalVertex> trackNew_;
+    std::vector<uint8_t> fogNew_, mapNew_;
     RenderStats stats_;
 };
 } // namespace rf

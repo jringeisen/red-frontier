@@ -17,10 +17,12 @@ static double msSince(Clock::time_point a) { return std::chrono::duration<double
 
 struct Options {
     u64 seed = 1; int units = 0; uint32_t w = 0, h = 0; std::string playtest, shot; bool bench = false, debug = false, hud = true;
-    float cx = -1, cz = -1, dist = 0, yaw = 0.55f; float run = 0, seconds = 0; bool noVsync = false, windowTest = false, storm = false, crews = false; float time = -1; int base = 0; float scale = 0; // 0: automatic
+    float cx = -1, cz = -1, dist = 0, yaw = 0.55f; float run = 0, seconds = 0; bool noVsync = false, windowTest = false, storm = false, crews = false; float time = -1; int base = 0; float scale = 0; /* 0: automatic */ int rivals = -1, level = -1, grow = 0;
 };
 static void usage() {
     std::puts("red_frontier [--seed N] [--units N]\n"
+              "  --rivals 0..3 --difficulty easy|normal|hard   start at once instead of asking\n"
+              "  --grow MIN          with --rivals and --shot or --bench: the computer plays that long first, for you too\n"
               "  --playtest DIR      play automatically, save pictures in DIR\n"
               "  --bench             measure speed (add --units 500 --size 3456x2234)\n"
               "  --shot FILE.png     draw one picture and quit; with --cam X,Z,DISTANCE,TURN --run SECONDS --no-hud\n"
@@ -67,7 +69,40 @@ static glm::vec2 openSpot(const Game& g, float away) { // drivable place roughly
     return best;
 }
 
+// A whole match with every colony grown, as in real play.
+static int benchMatch(Renderer& r, const Options& o) {
+    const uint32_t w = o.w ? o.w : 3456, h = o.h ? o.h : 2234;
+    Game g(findDir("data"), o.seed, 0, Game::Mode::Match, [](GameData& d) { d.match.people = 1000; }, {std::max(0, o.rivals), o.level < 0 ? 1 : o.level, false, true});
+    if (o.time >= 0 || o.storm) g.setSky(o.time >= 0 ? o.time : 0.6f, o.storm);
+    r.init(nullptr, false, findDir("assets"), g.ground());
+    g.resize(w, h, 2);
+    g.edgePan = false; g.showHelp = false;
+    g.start(r);
+    g.skip(o.grow * 60);
+    std::printf("Speed test: a match of %zu colonies after %d min, %zu rovers, %zu buildings, %ux%u\n", g.sim().players(), o.grow, g.sim().units().size(), g.sim().buildings().size(), w, h);
+    for (const float dist : {25.f, 90.f, 160.f, 340.f}) {
+        g.camera().lookAt(toMetres(g.sim().buildings()[0].pos), dist, 0.55f);
+        for (int i = 0; i < 40; i++) { g.update(1.f / 60); g.render(r, false); }
+        std::vector<double> t; double worst = 0, sum = 0;
+        const auto began = Clock::now();
+        while (t.size() < 300 && msSince(began) < 9000) {
+            const auto a = Clock::now();
+            const u32 tick = g.sim().tick();
+            g.update(1.f / 60);
+            if (g.sim().tick() != tick) worst = std::max(worst, double(g.simMs));
+            g.render(r, false);
+            SDL_WaitForGPUIdle(r.gpu.dev);
+            t.push_back(msSince(a)); sum += t.back();
+        }
+        std::sort(t.begin(), t.end());
+        std::printf("  from %3.0f m: %6.2f ms a frame, slowest 1%% %6.2f ms, slowest step %.1f ms, %.2f M triangles\n", double(dist), sum / double(t.size()), t[t.size() * 99 / 100], worst, r.stats().triangles / 1e6);
+    }
+    r.shutdown();
+    return 0;
+}
+
 static int bench(Renderer& r, const Options& o) {
+    if (o.rivals >= 0) return benchMatch(r, o);
     const uint32_t w = o.w ? o.w : 3456, h = o.h ? o.h : 2234;
     Game g(findDir("data"), o.seed, o.units ? o.units : 500, o.base ? Game::Mode::Sandbox : Game::Mode::DrivingOnly, [&](GameData& d) { d.sky.dayTicks = 0; if (o.crews) d.buildings[0].store = 100000, d.colony.nearAmount = 30000; });
     if (o.time >= 0 || o.storm) g.setSky(o.time >= 0 ? o.time : 0.6f, o.storm);
@@ -156,6 +191,9 @@ int main(int argc, char** argv) {
         else if (a == "--time") o.time = std::clamp(float(std::atof(next())), 0.f, 2.f);
         else if (a == "--storm") o.storm = true;
         else if (a == "--crews") o.crews = true;
+        else if (a == "--rivals") o.rivals = std::clamp(std::atoi(next()), 0, 3);
+        else if (a == "--grow") o.grow = std::clamp(std::atoi(next()), 0, 300);
+        else if (a == "--difficulty") { const std::string l = next(); o.level = l == "easy" ? 0 : l == "normal" ? 1 : l == "hard" ? 2 : -1; if (o.level < 0) { usage(); return 2; } }
         else if (a == "--no-vsync") o.noVsync = true;
         else if (a == "--gpu-debug") o.debug = true;
         else { usage(); return a == "--help" ? 0 : 2; }
@@ -174,7 +212,7 @@ int main(int argc, char** argv) {
             code = runPlaytest(r, o.seed, o.playtest, findDir("assets"), findDir("data"), o.w ? o.w : 1920, o.h ? o.h : 1200);
         } else if (o.bench) code = bench(r, o);
         else if (!o.shot.empty()) {
-            Game g(findDir("data"), o.seed, o.units, o.base ? Game::Mode::Sandbox : Game::Mode::Colony);
+            Game g(findDir("data"), o.seed, o.units, o.base ? Game::Mode::Sandbox : o.rivals >= 0 ? Game::Mode::Match : Game::Mode::Colony, {}, {std::max(0, o.rivals), o.level < 0 ? 1 : o.level, false, o.grow > 0});
             if (o.time >= 0 || o.storm) g.setSky(o.time >= 0 ? o.time : 0.6f, o.storm);
             r.init(nullptr, o.debug, findDir("assets"), g.ground());
             g.resize(o.w ? o.w : 1920, o.h ? o.h : 1200, 2);
@@ -182,6 +220,7 @@ int main(int argc, char** argv) {
             if (o.dist > 0) g.camera().lookAt(o.cx < 0 ? toMetres(g.sim().terrain().start()) : glm::vec2(o.cx, o.cz), o.dist, o.yaw);
             g.start(r);
             if (o.base) { g.demoBase(o.base); for (int i = 0; i < 60; i++) g.update(1.f / 60); }
+            if (o.grow) { g.skip(o.grow * 60); for (int i = 0; i < 20; i++) g.update(1.f / 60); }
             if (o.run > 0) crowdDrive(g, openSpot(g, 260));
             for (int i = 0; i < int(o.run * 60); i++) {
                 g.update(1.f / 60);
@@ -194,7 +233,8 @@ int main(int argc, char** argv) {
         } else {
             SDL_Window* win = SDL_CreateWindow("Red Frontier", 1440, 900, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
             if (!win) fatal("Could not open a window");
-            Game g(findDir("data"), o.seed, o.units);
+            // Asks for rivals and difficulty first, unless they were given
+            Game g(findDir("data"), o.seed, o.units, Game::Mode::Match, {}, {o.rivals < 0 ? 1 : o.rivals, o.level < 0 ? 1 : o.level, o.rivals < 0 && o.level < 0 && o.seconds <= 0});
             r.init(win, o.debug, findDir("assets"), g.ground());
             r.setVsync(!o.noVsync);
             const auto fit = [&] { int w = 0, h = 0; SDL_GetWindowSizeInPixels(win, &w, &h); g.resize(uint32_t(std::max(w, 16)), uint32_t(std::max(h, 16)), std::max(0.5f, SDL_GetWindowPixelDensity(win))); };

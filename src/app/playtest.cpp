@@ -351,6 +351,121 @@ void skyPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint3
     p.check(p.wait(40, [&] { return !sim.storm(); }), "it passes");
     first.checks += p.checks; first.failures += p.failures;
 }
+
+// Rivals, fog, the small map, key sites, winning and losing; again only with clicks and keys.
+void matchPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
+    std::printf("Match\n");
+    using S = Game::Screen;
+    const glm::vec2 view(float(w) / density, float(h) / density);
+    const auto finish = [&](Player& p) { first.checks += p.checks; first.failures += p.failures; };
+    {
+        Game g(data, seed, 0, Game::Mode::Match, [](GameData& d) { d.sky.dayTicks = 0; d.match.siteAge = 0; }, {1, 1, true});
+        g.resize(w, h, density); g.edgePan = false; g.start(first.r);
+        Player p{&g, first.r, first.dir};
+        const Sim& sim = g.sim();
+        p.frames(20);
+        p.check(g.screen() == S::Start && sim.tick() == 0, "the game asks for rivals and difficulty, and waits");
+        p.click(g.buttonPoint(113)); p.frames(2); p.click(g.buttonPoint(122)); p.frames(2);
+        p.shot("19_choose");
+        p.click(g.buttonPoint(130)); p.frames(6);
+        p.check(g.screen() == S::None && sim.players() == 4 && g.setup().level == 2 && sim.tick() > 0, "three hard rivals are chosen with the mouse");
+        p.tap(SDL_SCANCODE_H);
+        const Vec2i home = sim.buildings()[0].pos;
+        p.check(g.shownBuildings().size() == 1 && g.roversShown() == 6 && sim.buildings().size() >= 4, "rivals have landed, but out of sight");
+        g.camera().lookAt(toMetres(home), 260, 0.55f); p.frames(30);
+        p.shot("20_fog");
+        // The small map: look somewhere, then send rovers with a right-click
+        const Building* rival = nullptr;
+        for (const Building& b : sim.buildings()) if (b.owner && b.type == 0 && (!rival || dist2(b.pos, home) < dist2(rival->pos, home))) rival = &b;
+        const Vec2i there = rival->pos; const u32 lander = rival->id;
+        p.click(g.mapPoint(there)); p.frames(90);
+        p.check(glm::length(g.camera().focus - toMetres(there)) < 25, "a click on the small map moves the view there");
+        p.click(g.screenPoint(g.sitePoint(there))); p.frames(2);
+        p.check(g.selectedBuilding() == 0, "nothing can be picked in the dark");
+        g.camera().lookAt(toMetres(sim.find(1)->pos), 45, 0.55f); p.frames(12);
+        p.click(p.at(1)); p.click(g.mapPoint(there), SDL_BUTTON_RIGHT); p.frames(8);
+        p.check(sim.find(1)->state == UnitState::Moving, "a right-click on the small map sends a rover");
+        const auto known = [&] { for (const Building& b : g.shownBuildings()) if (b.id == lander) return true; return false; };
+        p.check(p.wait(150, known), "it finds a rival colony");
+        p.wait(4, [] { return false; });
+        p.tap(SDL_SCANCODE_ESCAPE);
+        g.camera().lookAt(toMetres(there), 85, 0.55f); p.frames(20);
+        p.shot("21_rival_colony");
+        p.click(g.screenPoint(g.sitePoint(there) + glm::vec3(0, 3, 0))); p.frames(3);
+        const size_t had = g.commandsSent;
+        p.check(g.selectedBuilding() == lander && g.buttonPoint(100).x < 0, "its lander can be looked at, but has no buttons");
+        p.tap(SDL_SCANCODE_DELETE); p.frames(4);
+        p.check(g.commandsSent == had && sim.findBuilding(lander), "and cannot be taken down");
+        p.shot("21b_rival_panel");
+        g.camera().lookAt(toMetres(sim.find(1)->pos), 60, 0.55f); p.frames(12);
+        p.click(p.at(1)); p.click(g.mapPoint(home), SDL_BUTTON_RIGHT);
+        p.check(p.wait(120, [&] { return !sim.visible(0, there); }) && known(), "once out of sight it stays on the map as it was");
+        g.camera().lookAt(toMetres(there), 85, 0.55f); p.wait(2, [] { return false; });
+        p.tap(SDL_SCANCODE_ESCAPE);
+        p.shot("22_remembered");
+        // A key site
+        size_t near = 0;
+        for (size_t i = 0; i < sim.sites().size(); i++) if (dist2(sim.sites()[i].pos, home) < dist2(sim.sites()[near].pos, home)) near = i;
+        const Vec2i site = sim.sites()[near].pos;
+        p.tap(SDL_SCANCODE_A, SDL_KMOD_LCTRL); p.click(g.mapPoint(site), SDL_BUTTON_RIGHT); p.tap(SDL_SCANCODE_ESCAPE);
+        p.check(p.wait(200, [&] { return sim.sites()[near].owner == 0; }), "rovers parked at a key site claim it");
+        g.camera().lookAt(toMetres(site), 62, 0.55f); p.frames(20);
+        p.shot("23_key_site");
+        finish(p);
+    }
+    { // a grown match, with the computer playing for us too
+        Game g(data, seed, 0, Game::Mode::Match, [](GameData& d) { d.match.people = 300; d.match.terraform = 900; }, {2, 2, false, true});
+        g.resize(w, h, density); g.edgePan = false; g.showHelp = false; g.start(first.r);
+        Player p{&g, first.r, first.dir};
+        const Sim& sim = g.sim();
+        g.skip(35 * 60);
+        bool grown = true;
+        for (u8 c = 0; c < 3; c++) grown = grown && sim.colony(c).age >= 1 && sim.colony(c).buildings >= 8;
+        p.check(grown, "after 35 minutes every colony has grown");
+        g.camera().lookAt(toMetres(sim.buildings()[0].pos), 300, 0.55f); p.frames(30);
+        p.shot("24_grown_match");
+        finish(p);
+    }
+    for (int end = 0; end < 3; end++) { // a win, a defeat and a lost colony, with nearer goals
+        Game g(data, seed, 0, Game::Mode::Match, [&](GameData& d) {
+            d.sky.dayTicks = 0;
+            if (end == 0) d.match.siteAge = 0, d.match.sites = 1, d.match.claimTicks = 60, d.match.holdTicks = 200;
+            if (end == 1) d.match.people = 6;
+            if (end == 2) d.match.relief = 0, d.colony.startOxygen = 1, d.colony.grace = {20, 20, 20, 20}, d.colony.lossTicks = 10;
+        }, {end == 2 ? 0 : 1, 2});
+        g.resize(w, h, density); g.edgePan = false; g.showHelp = false; g.start(first.r);
+        Player p{&g, first.r, first.dir};
+        const Sim& sim = g.sim();
+        p.frames(6);
+        if (end == 0) {
+            p.tap(SDL_SCANCODE_A, SDL_KMOD_LCTRL); p.click(g.mapPoint(sim.sites()[0].pos), SDL_BUTTON_RIGHT);
+            p.check(p.wait(200, [&] { return sim.colony(0).holding > 20; }), "every key site is held");
+            p.shot("25_holding");
+            p.check(p.wait(20, [&] { return g.screen() == S::End; }) && sim.result().winner == 0, "holding them long enough wins");
+            p.shot("26_victory");
+            const u32 t = sim.tick();
+            p.frames(30);
+            p.check(sim.tick() == t, "the game waits behind the result");
+            p.click(g.buttonPoint(131)); p.frames(30);
+            p.check(g.screen() == S::None && sim.tick() > t, "Keep playing goes on");
+        } else if (end == 1) {
+            if (!p.wait(1, [&] { return g.screen() == S::End; })) { for (int i = 0; i < 40 && g.screen() == S::None; i++) g.skip(60); }
+            p.check(g.screen() == S::End && sim.result().winner == 1, "a rival that reaches a goal first wins");
+            p.frames(4);
+            p.shot("27_defeat");
+            p.click(g.buttonPoint(132)); p.frames(4);
+            p.check(g.screen() == S::Start && sim.tick() == 0, "Play again returns to the first choice");
+            p.tap(SDL_SCANCODE_RETURN); p.frames(10);
+            p.check(g.screen() == S::None && sim.tick() > 0 && sim.result().how == Win::None, "and a new match begins");
+        } else {
+            p.check(p.wait(60, [&] { return g.screen() == S::End; }) && sim.colony(0).out, "a colony without air is lost");
+            p.shot("28_lost");
+            p.click(g.buttonPoint(133));
+            p.check(g.quit, "Quit quits");
+        }
+        finish(p);
+    }
+}
 } // namespace
 
 int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string& assets, const std::string& data, uint32_t w, uint32_t h) {
@@ -459,6 +574,7 @@ int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string
     p.check(g.selection().ids() == std::vector<UnitId>{4}, "and after changing back");
     colonyPart(p, data, seed, w, h, density);
     skyPart(p, data, seed, w, h, density);
+    matchPart(p, data, seed, w, h, density);
     std::printf("Playtest: %d checks, %d failed, %zu commands sent, final state %016llx\n", p.checks, p.failures, g.commandsSent, static_cast<unsigned long long>(g.sim().hash()));
     r.shutdown();
     return p.failures ? 1 : 0;
