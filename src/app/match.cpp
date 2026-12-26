@@ -11,7 +11,7 @@ static std::string minutes(i32 ticks) { const int s = ticks / kTicksPerSecond; r
 static uint32_t uiColour(u8 player) { return player < 4 ? kTeamUi[player] : 0xf6ece4; }
 
 void Game::begin() {
-    cfg_.seed = setup_.seed; cfg_.rivals = setup_.rivals; cfg_.level = setup_.level; cfg_.humans = 1;
+    cfg_.seed = setup_.seed; cfg_.rivals = setup_.rivals; cfg_.level = setup_.level; cfg_.humans = 1; cfg_.gift = {};
     me_ = 0; names_ = {};
     restart(Sim(GameData(sim_.data()), cfg_));
     playing_ = true;
@@ -26,7 +26,7 @@ void Game::restart(Sim s, const Bytes* view) {
     building_ = deposit_ = hoverBuilding_ = hoverDeposit_ = warned_ = 0;
     placing_ = turn_ = 0; info_ = 0; keys2_ = progress_ = mapDrag_ = leftDown_ = dragging_ = false;
     acc_ = stormShown_ = 0; fogSnap_ = clearTracks_ = true; toastAge_ = 99; sinceSave_ = 0; savedAt_ = sim_.tick(); behind_.clear();
-    typing_ = 0; screen_ = Screen::None; clearMars();
+    typing_ = 0; screen_ = Screen::None; clearMars(); flight_.reset(); arriving_ = 0;
     glm::vec2 look(0); float own = 0;
     if (me_) for (const Unit& u : sim_.units()) if (u.owner == me_) { look += toMetres(u.pos); own += 1; }
     cam_.lookAt(own > 0 ? look / own : toMetres(sim_.terrain().start()), 62, 0.55f); // where the rovers stand
@@ -264,7 +264,8 @@ void Game::matchEvent(const Event& e) {
 // ---- the first choice and the end ------------------------------------------------------------
 void Game::drawScreen(UiCanvas& ui) {
     if (screen_ != Screen::Start && screen_ != Screen::End) { drawMenu(ui); return; }
-    const float s = std::min(uiScale(), std::min(size_.x / 660, size_.y / (screen_ == Screen::Start ? 520 : 470))), w = 620 * s, in = 26 * s;
+    const float more = landingOn ? 44.f : 0.f; // room for the choice to land the ship
+    const float s = std::min(uiScale(), std::min(size_.x / 660, size_.y / (screen_ == Screen::Start ? 520 + more : 470))), w = 620 * s, in = 26 * s;
     const MatchParams& m = sim_.data().match;
     buttons_.clear(); infoRect_ = {}; // only this panel answers
     panels_.push_back({0, 0, size_.x, size_.y});
@@ -282,7 +283,7 @@ void Game::drawScreen(UiCanvas& ui) {
         for (int i = 0; i < 3; i++) { ui.icon(icons[i], x, y + float(i) * 25 * s, 20 * s); ui.text(x + 29 * s, y + float(i) * 25 * s + 1.5f * s, 14.5f * s, kText, t[i]); }
     };
     if (screen_ == Screen::Start) {
-        const float h = 494 * s, x = (size_.x - w) / 2, y = (size_.y - h) / 2;
+        const float h = (494 + more) * s, x = (size_.x - w) / 2, y = (size_.y - h) / 2;
         ui.rect(x, y, w, h, kSolid); ui.rect(x, y, w, 3 * s, rgba(0xe08a50));
         ui.text(x + in, y + 20 * s, 32 * s, kText, "Red Frontier");
         drawSpeaker(ui, x + w - in - 10 * s, y + 38 * s, s);
@@ -300,8 +301,13 @@ void Game::drawScreen(UiCanvas& ui) {
         ui.text(x + in, y + 316 * s, 15 * s, setup_.rivals ? kDim : rgba(0xcdb9ab, 0.4f), "Difficulty");
         for (int i = 0; i < int(m.levels.size()) && i < 3; i++) button(x + in + float(i) * (r3 + gap), y + 339 * s, r3, 36 * s, m.levels[size_t(i)].name, Level + i, setup_.level == i && setup_.rivals, 16 * s);
         ui.text(x + in, y + 383 * s, 13.5f * s, kDim, setup_.rivals ? m.levels[size_t(setup_.level)].about + ". Rivals follow the same rules as you." : "No rivals: reach a goal in your own time.");
-        button(x + in, y + 422 * s, 130 * s, 46 * s, "Back", Back, false, 17 * s);
-        button(x + in + 138 * s, y + 422 * s, w - 2 * in - 138 * s, 46 * s, "Start", Begin, true, 20 * s);
+        if (landingOn) {
+            ui.text(x + in, y + 424 * s, 15 * s, kDim, "Land the ship yourself");
+            for (int i = 0; i < 2; i++) { const bool now = settings.landing == (i == 0); button(x + in + (190 + float(i) * 88) * s, y + 416 * s, 80 * s, 34 * s, i ? "No" : "Yes", now ? 0 : int(LandingChoice), now, 15 * s); }
+            ui.text(x + in + 378 * s, y + 425 * s, 13.5f * s, kDim, "Under a minute");
+        }
+        button(x + in, y + (422 + more) * s, 130 * s, 46 * s, "Back", Back, false, 17 * s);
+        button(x + in + 138 * s, y + (422 + more) * s, w - 2 * in - 138 * s, 46 * s, "Start", Begin, true, 20 * s);
         return;
     }
     const Result& res = sim_.result();

@@ -87,13 +87,14 @@ void Settings::load(const std::string& path) {
         else if (k == "fullscreen") fullscreen = on;
         else if (k == "large") large = on;
         else if (k == "guide") guide = on;
+        else if (k == "landing") landing = on;
         else if (k == "name" && !v.empty()) name = v.substr(0, 14);
         else if (k == "address") address = v.substr(0, 40);
     }
 }
 bool Settings::save(const std::string& path) const {
     std::ostringstream o;
-    o << "volume=" << volume << "\nedge_scroll=" << edgeScroll << "\nfullscreen=" << fullscreen << "\nlarge=" << large << "\nguide=" << guide << "\nname=" << name << "\naddress=" << address << "\n";
+    o << "volume=" << volume << "\nedge_scroll=" << edgeScroll << "\nfullscreen=" << fullscreen << "\nlarge=" << large << "\nguide=" << guide << "\nlanding=" << landing << "\nname=" << name << "\naddress=" << address << "\n";
     return putFile(path, o.str().data(), o.str().size());
 }
 } // namespace rf

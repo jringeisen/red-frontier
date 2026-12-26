@@ -57,6 +57,14 @@ int main(int argc, char** argv) {
             CHECK(hurt >= 2 && coming >= 2);
         }},
         {"saved while grown: loading goes on exactly the same", [] { Sim s(full(), cfg(1, 2)); for (int i = 0; i < 30 * 1200; i++) s.step(); goesOn(s, 733, 4); }},
+        {"the gift for a clean landing: only the first colony's supplies differ, and it is saved", [] {
+            SimConfig c = cfg(6, 1); Sim plain(full(), c); c.gift[Metals] = 40; Sim s(full(), c);
+            CHECK(s.colony(0).whole(Metals) == plain.colony(0).whole(Metals) + 40 && s.colony(0).whole(Ice) == plain.colony(0).whole(Ice) && s.colony(1).whole(Metals) == plain.colony(1).whole(Metals));
+            CHECK(s.units().size() == plain.units().size() && s.buildings().size() == plain.buildings().size() && s.hash() != plain.hash());
+            Sim copy = Sim::load(full(), s.save());
+            for (int i = 0; i < 1200; i++) { s.step(); copy.step(); }
+            CHECK(copy.hash() == s.hash());
+        }},
         {"saved colony and saved crowd go on the same", [] {
             SimConfig c; c.seed = 3; c.colony = true;
             Sim s(full(), c);
@@ -153,11 +161,11 @@ int main(int argc, char** argv) {
             for (size_t n = 0; n < all.size(); n += 7) { attempt(all.substr(0, n)); std::string x = all; x[n] = char(x[n] ^ 0x40); attempt(x); }
             CHECK(refusedFiles == tried && tried > 100);
             CHECK(listSaves(d).size() == 3);
-            Settings s; s.volume = 1; s.large = true; s.name = "Ann"; s.address = "10.0.0.2";
+            Settings s; s.volume = 1; s.large = true; s.landing = false; s.name = "Ann"; s.address = "10.0.0.2";
             CHECK(s.save(d + "/settings.ini"));
-            Settings k; k.load(d + "/settings.ini"); CHECK(k.volume == 1 && k.large && k.edgeScroll && k.name == "Ann" && k.address == "10.0.0.2");
+            Settings k; k.load(d + "/settings.ini"); CHECK(k.volume == 1 && k.large && !k.landing && k.edgeScroll && k.name == "Ann" && k.address == "10.0.0.2");
             { std::ofstream o(dir / "settings.ini", std::ios::trunc); o << "volume=9\nname=\n=\nnonsense\nlarge=1\r\n"; }
-            Settings o; o.load(d + "/settings.ini"); CHECK(o.volume == 2 && o.name == "Player" && o.large);
+            Settings o; o.load(d + "/settings.ini"); CHECK(o.volume == 2 && o.name == "Player" && o.large && o.landing);
             fs::remove_all(dir);
         }},
     }, argc, argv);

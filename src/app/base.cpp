@@ -127,7 +127,9 @@ void Game::press(int action) {
         return;
     }
     if (action == GuideOff || action == GuideOn) { settings.guide = action == GuideOn; keepSettings(); return; }
-    if (action == Begin) { begin(); return; }
+    if (action == Begin) { begin(); if (landingOn && settings.landing) startLanding(); return; }
+    if (action == LandingPause) { pauseLanding(); return; }
+    if (action >= LandingChoice && action <= LandingGo) { pressLanding(action); return; }
     if (action == KeepPlaying) { screen_ = Screen::None; return; }
     if (action == Again) { if (net_) { toMain(); return; } setup_.ask = true; begin(); playing_ = false; behind_ = {Screen::Main}; screen_ = Screen::Start; return; }
     if (action == Leave) { quit = true; return; }
@@ -265,6 +267,7 @@ void Game::drawBase(Renderer& r) {
         r.models.push_back({depositModel_[d.kind], p, turned(int(d.id)), glm::vec3(1), left, 800, true, true});
         if (d.id == deposit_ || d.id == hoverDeposit_) ring(r.decals, p, 6, wide(p, 0.26f, 2.6f), d.id == deposit_ ? pick : hover);
     }
+    if (flight_) return; // nobody has landed yet
     u64 signature = 1;
     for (const Building& b : shown_) {
         const BuildingType& t = sim_.typeOf(b);

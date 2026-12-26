@@ -198,7 +198,9 @@ bool Game::handleScreen(const SDL_Event& e) { // true: dealt with here
             }
             return true;
         }
+        if (screen_ == Screen::Landing && !cmd) keys_.insert(k);
         if (e.key.repeat) return true;
+        if (screen_ == Screen::Landing && flight_ && landingKey(k)) return true;
         if (k == SDL_SCANCODE_F || k == SDL_SCANCODE_F11) toggleFullscreen = true;
         if (k == SDL_SCANCODE_M) press(Volume);
         if (k == SDL_SCANCODE_RETURN && screen_ == Screen::Start) press(Begin);
@@ -208,7 +210,7 @@ bool Game::handleScreen(const SDL_Event& e) { // true: dealt with here
             if (asked_ >= 0) asked_ = -1;
             else if (screen_ == Screen::End) press(KeepPlaying);
             else if (screen_ == Screen::Pause) press(Resume);
-            else if (screen_ != Screen::Main) press(Back);
+            else if (screen_ != Screen::Main && screen_ != Screen::Landing) press(Back);
         }
         return true;
     }

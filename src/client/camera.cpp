@@ -43,6 +43,16 @@ void Camera::rebuild(const Ground& g) {
     const glm::vec3 back(-std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch));
     eye = target + back * dist;
     if (eye.x > 0 && eye.z > 0 && eye.x < Ground::kQuads && eye.z < Ground::kQuads) eye.y = std::max(eye.y, g.height(eye.x, eye.z) + 4);
+    look();
+}
+void Camera::film(glm::vec3 e, glm::vec3 t, const Ground& g, glm::vec2 vp) {
+    viewport = glm::max(vp, glm::vec2(1));
+    eye = e; target = t;
+    focus = clampMap({t.x, t.z}); dist = std::max(1.f, glm::length(e - t)); first_ = true;
+    if (eye.x > 0 && eye.z > 0 && eye.x < Ground::kQuads && eye.z < Ground::kQuads) eye.y = std::max(eye.y, g.height(eye.x, eye.z) + 4);
+    look();
+}
+void Camera::look() {
     view = glm::lookAt(eye, target, glm::vec3(0, 1, 0));
     // Near and far swapped: reversed depth keeps precision in the distance.
     proj = glm::perspectiveRH_ZO(kFov, viewport.x / viewport.y, 7000.f, 0.5f);

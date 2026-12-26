@@ -57,8 +57,8 @@ def edge_lamps(size, z=0.25):
     e = size / 2 - 0.8
     return [q for sx in (1, -1) for sy in (1, -1) for q in (cyl(0.07, 0.7, (sx * e, sy * e, z + 0.35), M["dark"], "Z", 8), cyl(0.12, 0.14, (sx * e, sy * e, z + 0.75), M["warm"], "Z", 10))]
 
-def lander(l):
-    p = pad(12, 0.12, "concrete")
+def hull_of_ship():
+    p = []
     for i in range(4):
         a = math.pi / 4 + i * math.pi / 2; c, s = math.cos(a), math.sin(a)
         p += [rod((c * 1.9, s * 1.9, 2.6), (c * 4.1, s * 4.1, 0.35), 0.14, M["metal"], 10), rod((c * 1.7, s * 1.7, 1.5), (c * 3.4, s * 3.4, 0.95), 0.08, M["metal"], 8), cyl(0.62, 0.16, (c * 4.15, s * 4.15, 0.25), M["dark"], "Z", 20, 0.04)]
@@ -73,7 +73,11 @@ def lander(l):
         p += [rod((0, s * 2.0, 4.9), (0, s * 3.0, 5.1), 0.06, M["metal"], 6), box((1.7, 2.9, 0.06), (0, s * 4.3, 5.1), M["solar"], 0, 1, (s * -0.12, 0, 0)), box((1.8, 3.0, 0.04), (0, s * 4.3, 5.07), M["metal"], 0, 1, (s * -0.12, 0, 0))]
         for k in range(1, 5): p.append(box((1.7, 0.03, 0.02), (0, s * (2.85 + k * 0.58), 5.14 - (0.0), ), M["metal"], 0, 1, (s * -0.12, 0, 0)))
     p += [rod((-0.6, 0.6, 7.0), (-0.6, 0.6, 8.9), 0.035, M["metal"], 6), cyl(0.07, 0.12, (-0.6, 0.6, 8.95), M["red"], "Z", 8), cyl(0.15, 0.2, (0.5, -0.4, 7.45), M["hull"], "Z", 24, 0, 0.62)]
-    return p + edge_lamps(12, 0.12), []
+    return p
+def lander(l): return pad(12, 0.12, "concrete") + hull_of_ship() + edge_lamps(12, 0.12), []
+def ship(l): return hull_of_ship(), [] # the same in flight, without its base
+def flame(l): # below the engine, which is at the origin; points down
+    return [cyl(0.06, 5.2, (0, 0, -2.6), M["fire"], "Z", 20, 0, 0.62), cyl(0.04, 3.2, (0, 0, -1.6), M["fire2"], "Z", 16, 0, 0.66), sphere(0.46, (0, 0, -0.1), M["fire2"], 16)], []
 
 def solar(l):
     p = pad(8, 0.06)
@@ -328,7 +332,7 @@ def antenna(l): # the colony is here to stay
 def shrub(l):
     p = [lump(0.34, (0, 0, 0.18), M["leaf"], 0.8, 2, 0.5), lump(0.26, (0.36, 0.12, 0.12), M["leaf2"], 0.8, 2, 0.5), lump(0.22, (-0.22, 0.30, 0.10), M["leaf2"], 0.7, 2, 0.5), lump(0.19, (-0.12, -0.36, 0.08), M["leaf"], 0.7, 2, 0.5)]
     return p, []
-names = [lander, solar, extractor, greenhouse, refinery, storage, dome, dep_ice, dep_regolith, dep_metals, pipe, battery, garage, lab, pad_, atmosphere, load_ice, load_regolith, load_metals, key_site, reactor, meteor, flash, lamp_post, antenna, shrub]
+names = [lander, solar, extractor, greenhouse, refinery, storage, dome, dep_ice, dep_regolith, dep_metals, pipe, battery, garage, lab, pad_, atmosphere, load_ice, load_regolith, load_metals, key_site, reactor, meteor, flash, lamp_post, antenna, shrub, ship, flame]
 made = []
 for f in names:
     a, g = f(0)

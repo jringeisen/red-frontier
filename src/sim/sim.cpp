@@ -9,6 +9,7 @@ Sim::Sim(GameData data, SimConfig cfg) : data_(std::move(data)), seed_(cfg.seed)
     spawnRovers(cfg.rovers > 0 ? cfg.rovers : data_.world.startRovers);
     sandbox_ = cfg.sandbox;
     if (cfg.colony) foundColony(cfg.seed);
+    if (cfg.colony) for (size_t r = 0; r < kResources; r++) colonies_[0].stock[r] += std::clamp(cfg.gift[r], 0, 200) * kSupply;
     if (cfg.colony && cfg.match) foundMatch(cfg);
 }
 Sim::Sim(GameData data, Terrain terrain, i32 rovers, bool colony) : data_(std::move(data)), terrain_(std::move(terrain)) {

@@ -116,7 +116,7 @@ int main(int argc, char** argv) {
             m.master(1); for (int i = 0; i < 50; i++) m.play(Sound::Built);
             CHECK(m.played[size_t(Sound::Built)] == 3); for (int i = 0; i < 3; i++) m.mix(b.data(), second); // no pile of one kind
             for (int i = 0; i < 500; i++) m.play(Sound(i % int(Sound::Engine)), 1, 0, 1); // far too much at once
-            for (Sound s : {Sound::Engine, Sound::Wind, Sound::Storm, Sound::Hum}) m.loop(s, 1);
+            for (Sound s : {Sound::Engine, Sound::Wind, Sound::Storm, Sound::Hum, Sound::Rocket}) m.loop(s, 1);
             CHECK(m.playing() == Mixer::kVoices);
             m.mix(b.data(), second); for (float v : b) CHECK(std::abs(v) <= 1);
             m.master(0); m.mix(b.data(), second); m.mix(b.data(), second); CHECK(loud(0) < 1e-6);

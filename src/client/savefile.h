@@ -25,7 +25,7 @@ std::string savePath(const std::string& dir, SaveKind kind, i64 now); // where t
 
 struct Settings {
     int volume = 2;           // 0 off, 1 low, 2 full
-    bool edgeScroll = true, fullscreen = false, large = false, guide = true; // large: bigger interface. guide: show the first steps
+    bool edgeScroll = true, fullscreen = false, large = false, guide = true, landing = true; // large: bigger interface. guide: show the first steps. landing: fly the ship down first
     std::string name = "Player", address;
     void load(const std::string& path); // what is missing or odd keeps its usual value
     bool save(const std::string& path) const;

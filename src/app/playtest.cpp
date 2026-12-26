@@ -699,6 +699,76 @@ void menuPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint
     first.checks += p.checks; first.failures += p.failures;
 }
 
+// The landing before a solo match: flown with the keys, crashed, tried again and skipped.
+void landingPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
+    std::printf("The landing\n");
+    using S = Game::Screen;
+    using End = Landing::End;
+    const std::string folder = first.dir + "/flown";
+    std::filesystem::remove_all(folder);
+    Game g(data, seed, 0, Game::Mode::Match, {}, {1, 1, false, false, true});
+    g.resize(w, h, density); g.edgePan = false; g.start(first.r); g.useHome(folder); g.edgePan = false; g.escMenu = true; g.showHelp = false; g.landingOn = true;
+    g.audio = &Player::ears(); g.setVolume(2);
+    Player p{&g, first.r, first.dir};
+    const Sim& sim = g.sim();
+    p.frames(10);
+    p.click(g.buttonPoint(501)); p.frames(2);
+    p.shot("60_start_with_landing");
+    p.check(g.settings.landing && g.buttonPoint(141).x > 0, "the first match offers the landing");
+    p.tap(SDL_SCANCODE_RETURN); p.frames(6);
+    p.check(g.screen() == S::Landing && g.flying() && sim.tick() == 0, "Start begins high above the landing site, and the match waits");
+    p.shot("61_high_above");
+    p.tap(SDL_SCANCODE_ESCAPE); p.frames(2);
+    const float at = g.flying()->pos.y; p.frames(40);
+    p.check(g.flying()->pos.y == at, "Escape stops everything");
+    p.shot("62_paused");
+    p.tap(SDL_SCANCODE_RETURN); p.frames(20);
+    p.check(g.flying()->pos.y < at, "and Return goes on");
+    p.check(p.wait(60, [&] { return g.flying()->end != End::Flying; }) && g.flying()->end == End::Crash, "without braking the ship is lost");
+    p.frames(8); p.shot("63_crash"); p.frames(110); p.shot("64_try_again");
+    p.check(g.screen() == S::Landing && g.buttonPoint(143).x > 0 && g.settings.landing, "a crash only offers another try");
+    p.click(g.buttonPoint(143)); p.frames(3);
+    p.check(g.flying() && g.flying()->end == End::Flying && g.flying()->pos.y > 400, "the second try starts at the top again");
+    // The computer decides, but only through the keys
+    std::set<SDL_Scancode> held;
+    const auto hold = [&](SDL_Scancode k, bool on) { if (on == bool(held.count(k))) return; p.key(k, on); if (on) held.insert(k); else held.erase(k); };
+    bool mid = false, low = false, dusty = false;
+    for (int i = 0; i < 90 * 60 && g.flying()->end == End::Flying; i++) {
+        const Landing& l = *g.flying();
+        const Stick s = autopilot(l, g.flightHeight());
+        hold(SDL_SCANCODE_SPACE, s.burn); hold(SDL_SCANCODE_D, s.lean > 0.5f); hold(SDL_SCANCODE_A, s.lean < -0.5f);
+        g.update(1.f / 60);
+        if (i % 6 == 5) g.render(p.r, false);
+        if (!mid && g.flightHeight() < 230 && l.engine > 0.9f) { mid = true; p.shot("65_braking"); }
+        if (!low && g.flightHeight() < 70 && l.engine > 0.9f) { low = true; p.shot("66_near_the_site"); }
+        if (!dusty && g.flightHeight() < 9 && l.engine > 0.6f) { dusty = true; p.shot("67_dust"); }
+    }
+    for (SDL_Scancode k : std::set<SDL_Scancode>(held)) hold(k, false);
+    std::printf("  touched down after %.0f s with %.0f s of fuel, falling %.1f m/s\n", double(g.flying()->time), double(g.flying()->fuel), double(-g.flying()->vel.y));
+    const End how = g.flying()->end;
+    p.check(how == End::Clean, "flown with Space, A and D it lands cleanly");
+    p.frames(50); p.shot("68_landed");
+    p.check(p.wait(10, [&] { return !g.flying(); }), "the colony follows");
+    const i32 metals = g.sim().data().colony.start[Metals];
+    p.check(g.screen() == S::None && g.playing() && sim.colony(0).whole(Metals) == metals + (how == End::Clean ? 40 : 0) && sim.colony(1).whole(Metals) == metals, "a clean landing brings 40 extra metals, for you only");
+    p.frames(5); p.shot("69_the_dust_settles"); p.frames(170); p.shot("70_the_colony_begins");
+    p.check(sim.tick() > 40 && g.shownBuildings().size() == 1 && g.camera().dist > 50, "the match runs, seen from the usual height");
+    Settings kept; kept.load(folder + "/settings.ini");
+    p.check(!g.settings.landing && !kept.landing, "from now on the landing is only flown when asked for");
+    p.tap(SDL_SCANCODE_A, SDL_KMOD_LCTRL); p.check(g.selection().ids().size() == 6, "the keys belong to the colony again");
+    p.tap(SDL_SCANCODE_ESCAPE); p.tap(SDL_SCANCODE_ESCAPE); p.frames(2); p.click(g.buttonPoint(509)); p.frames(2);
+    p.click(g.buttonPoint(501)); p.frames(2); p.tap(SDL_SCANCODE_RETURN); p.frames(3);
+    p.check(!g.flying() && g.playing() && sim.colony(0).whole(Metals) == metals, "the next match starts on the ground, without a reward");
+    const u64 plain = sim.hash(); (void)plain;
+    p.tap(SDL_SCANCODE_ESCAPE); p.frames(2); p.click(g.buttonPoint(509)); p.frames(2); p.click(g.buttonPoint(501)); p.frames(2);
+    p.click(g.buttonPoint(141)); p.frames(2); p.tap(SDL_SCANCODE_RETURN); p.frames(3);
+    p.check(g.flying(), "it can be asked for again");
+    p.tap(SDL_SCANCODE_ESCAPE); p.frames(2); p.click(g.buttonPoint(142)); p.frames(3);
+    p.check(!g.flying() && g.playing() && g.screen() == S::None && sim.colony(0).whole(Metals) == metals, "and skipped, with the usual supplies");
+    p.check(Player::heard(Sound::Impact) > 0 && Player::ears().mixer().loopVolume(Sound::Rocket) == 0, "the engine is silent afterwards");
+    first.checks += p.checks; first.failures += p.failures;
+}
+
 // Two games on this computer play one match, through the same network code as two computers.
 void sharedPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
     std::printf("Shared match\n");
@@ -920,6 +990,7 @@ int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string
     marsPart(p, data, seed, w, h, density);
     matchPart(p, data, seed, w, h, density);
     menuPart(p, data, seed, w, h, density);
+    landingPart(p, data, seed, w, h, density);
     sharedPart(p, data, seed, w, h, density);
     { const Mixer& m = Player::ears().mixer(); std::printf("Heard:"); for (size_t i = 0; i < size_t(Sound::Engine); i++) std::printf(" %s %zu", Mixer::name(Sound(i)), m.played[i]); std::printf("; loudest sample %.2f\n", double(Player::ears().peak)); }
     p.check(Player::ears().peak > 0.2f && Player::ears().peak < 1, "the sound is neither faint nor cut off");

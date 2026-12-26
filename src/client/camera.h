@@ -14,6 +14,8 @@ public:
     void zoom(float steps, glm::vec2 cursorPx, const Ground& g);
     void update(float dt, const Ground& g, glm::vec2 viewportPx);
 
+    void film(glm::vec3 eye, glm::vec3 target, const Ground& g, glm::vec2 viewportPx); // placed by hand, for as long as this is called instead of update
+
     glm::vec3 ray(glm::vec2 px) const;
     bool pickGround(glm::vec2 px, const Ground& g, glm::vec3& hit) const { return g.raycast(eye, ray(px), hit); }
     bool project(glm::vec3 world, glm::vec2& px) const; // false when behind the camera
@@ -29,6 +31,7 @@ public:
     static constexpr float kFov = 0.72f;                // vertical, radians
 private:
     void rebuild(const Ground& g);
+    void look();
     glm::vec2 focusT_{512, 512};
     float distT_ = 90, yawT_ = 0, groundY_ = 0;
     bool first_ = true;

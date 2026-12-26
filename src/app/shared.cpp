@@ -32,7 +32,7 @@ void Game::updateNet(float dt) {
     case Session::Phase::Loading:
         if (!playing_) {
             const MatchSetup m = net_->setup();
-            cfg_.seed = setup_.seed = m.seed; cfg_.humans = i32(net_->people().size()); cfg_.level = setup_.level = m.level;
+            cfg_.gift = {}; cfg_.seed = setup_.seed = m.seed; cfg_.humans = i32(net_->people().size()); cfg_.level = setup_.level = m.level;
             cfg_.rivals = setup_.rivals = cfg_.humans + m.computers - 1;
             me_ = net_->me();
             names_ = {};

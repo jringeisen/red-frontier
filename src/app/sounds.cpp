@@ -84,6 +84,10 @@ void Game::updateSound(float dt) {
     float machines = 0;
     if (sim_.hasColony()) for (const Building& b : shown_)
         if (b.done && b.running == Running::Working && sim_.typeOf(b).powerUse && sim_.colony(b.owner).speed > 0 && sim_.visible(me_, b.pos)) { const float n = nearness(sitePoint(b.pos)); machines += n * n; }
+    if (flight_) machines = 0;
+    const Landing* ship = flying();
+    const bool heardShip = ship && ship->end == Landing::End::Flying && !flightPaused();
+    audio->loop(Sound::Rocket, heardShip ? 0.75f * ship->engine : 0.f, 0.9f + 0.15f * (heardShip ? ship->engine : 0.f));
     const float calm = waiting ? 0.4f : 1.f;
     audio->loop(Sound::Engine, 0.55f * std::min(1.f, std::sqrt(engines)) * (waiting ? 0.f : 1.f), 0.7f + 0.5f * (weight > 0 ? speed / weight : 0.f));
     audio->loop(Sound::Hum, 0.30f * std::min(1.f, std::sqrt(machines)) * calm);

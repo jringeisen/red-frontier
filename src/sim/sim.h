@@ -57,6 +57,7 @@ struct SimConfig {
     i32 rivals = 0;            // computer-run colonies, 0..3
     i32 level = 1;             // their difficulty: index in match.ini
     bool watch = false;        // the computer plays colony 0 as well (tests)
+    Amounts gift{};            // added to the first colony's supplies at the start
     i32 humans = 1;            // the first colonies are people's; rivals counts all but the first
 };
 

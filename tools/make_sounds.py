@@ -201,6 +201,10 @@ def impact(r, _=0):  # a blow in the ground, then stones raining down
     add(x, env(band(noise(1.8, r), lambda t: 200 + 1500 * math.exp(-t * 7), 0.7, "low"), 0.001, 1.6), 0, 1.7)
     add(x, pebbles(r, 1.7, 120, 500, 3400, 0.5, 1.2), 0.35)
     return save("impact", room(x, 0.2, 1.7, 0.7), 0.9)
+def rocket(r, _=0):  # the engine of the ship: a deep roar that flutters
+    sec = 5.2; a = slow(sec, r, 0.06); b = slow(sec, r, 0.4)
+    low = band(band(noise(sec, r), 150, 0.8, "low"), 32, 0.7, "high"); mid = band(noise(sec, r), 620, 0.6); top = band(noise(sec, r), 2600, 0.6)
+    return save("rocket", loop([(x * 3.0 + y * 0.8 + z * 0.22) * (0.62 + 0.26 * a(i / RATE) + 0.12 * b(i / RATE)) for i, (x, y, z) in enumerate(zip(low, mid, top))]), 0.8, False)
 def hum(r, _=0):  # pumps and fans of a base
     sec = 4.5; breathe = slow(sec, r, 0.5)
     x = tone(sec, 60, ((1, 0.5), (2, 0.5), (3, 0.2), (4, 0.16), (7, 0.05)))
@@ -251,7 +255,7 @@ def lose(r, _=0):
     x = add(pad((A / 2, C, E), 1.6), pad((F / 2, A / 2, C), 1.6), 0.9)
     return save("lose", room(add(x, pad((E / 4, E / 2, B / 2, G / 2), 3.2), 1.8, 1.2), 0.35, 1.7, 1.0), 0.75)
 
-JOBS = [(f, 0) for f in (click, card, order, refuse, place, unload, wrench, weld, engine, wind, storm, hum, built, rover_ready, arrived, research, age, warning, storm_warning, lost, night, claimed, win, lose, meteor, impact)] \
+JOBS = [(f, 0) for f in (click, card, order, refuse, place, unload, wrench, weld, engine, wind, storm, hum, built, rover_ready, arrived, research, age, warning, storm_warning, lost, night, claimed, win, lose, meteor, impact, rocket)] \
      + [(f, k) for f in (dig_ice, dig_soil, dig_metal, hammer) for k in range(3)] + [(thunder, k) for k in range(2)]
 def run(i):
     f, k = JOBS[i]

@@ -18,7 +18,7 @@ static double msSince(Clock::time_point a) { return std::chrono::duration<double
 
 struct Options {
     u64 seed = 1; int units = 0; uint32_t w = 0, h = 0; std::string playtest, shot; bool bench = false, debug = false, hud = true;
-    float cx = -1, cz = -1, dist = 0, yaw = 0.55f; float run = 0, seconds = 0; bool mute = false, host = false; std::string load, join, home; bool noVsync = false, windowTest = false, storm = false, crews = false; float time = -1, meteor = -99; int base = 0; float scale = 0; /* 0: automatic */ int rivals = -1, level = -1, grow = 0;
+    float cx = -1, cz = -1, dist = 0, yaw = 0.55f; float run = 0, seconds = 0; bool landing = false, mute = false, host = false; std::string load, join, home; bool noVsync = false, windowTest = false, storm = false, crews = false; float time = -1, meteor = -99; int base = 0; float scale = 0; /* 0: automatic */ int rivals = -1, level = -1, grow = 0;
 };
 static void usage() {
     std::puts("red_frontier [--seed N] [--units N]\n"
@@ -31,6 +31,7 @@ static void usage() {
               "  --crews             with --bench --base: everyone is out gathering\n"
               "  --time T --storm    light for --shot and --bench: 0 sunrise, 1 sunset, 2 the next sunrise\n"
               "  --meteor S          with --shot: S seconds after the next meteor has struck (below 0: before)\n"
+              "  --landing           begin with the landing; with --seconds or --bench the computer flies\n"
               "  --mute              start with the sound off (M turns it on)\n"
               "  --load FILE         go on with a saved game\n"
               "  --host  --join ADDRESS   open or join a shared game at once\n"
@@ -107,7 +108,27 @@ static int benchMatch(Renderer& r, const Options& o) {
     return 0;
 }
 
+// The whole landing, flown by the computer.
+static int benchLanding(Renderer& r, const Options& o) {
+    const uint32_t w = o.w ? o.w : 3456, h = o.h ? o.h : 2234;
+    Game g(findDir("data"), o.seed, 0, Game::Mode::Match, {}, {1, 1, false, false, true});
+    r.init(nullptr, false, findDir("assets"), g.ground());
+    g.resize(w, h, 2); g.edgePan = false; g.start(r); g.flyNow(); g.autoFly = true;
+    std::vector<double> t; double sum = 0;
+    while (g.flying()) {
+        const auto a = Clock::now();
+        for (int i = 0; i < 4; i++) g.update(1.f / 60); // every fourth frame is enough
+        g.render(r, false); SDL_WaitForGPUIdle(r.gpu.dev);
+        t.push_back(msSince(a)); sum += t.back();
+    }
+    std::sort(t.begin(), t.end());
+    std::printf("Speed test: the landing, %ux%u, %zu frames: %.2f ms a frame, slowest 1%% %.2f ms\n", w, h, t.size(), sum / double(t.size()), t[t.size() * 99 / 100]);
+    r.shutdown();
+    return 0;
+}
+
 static int bench(Renderer& r, const Options& o) {
+    if (o.landing) return benchLanding(r, o);
     if (o.rivals >= 0) return benchMatch(r, o);
     const uint32_t w = o.w ? o.w : 3456, h = o.h ? o.h : 2234;
     Game g(findDir("data"), o.seed, o.units ? o.units : 500, o.base ? Game::Mode::Sandbox : Game::Mode::DrivingOnly, [&](GameData& d) { d.sky.dayTicks = 0; if (o.crews) d.buildings[0].store = 100000, d.colony.nearAmount = 30000; });
@@ -205,6 +226,7 @@ int main(int argc, char** argv) {
         else if (a == "--host") o.host = true;
         else if (a == "--join") o.join = next();
         else if (a == "--home") o.home = next();
+        else if (a == "--landing") o.landing = true;
         else if (a == "--mute") o.mute = true;
         else if (a == "--no-vsync") o.noVsync = true;
         else if (a == "--gpu-debug") o.debug = true;
@@ -262,6 +284,7 @@ int main(int argc, char** argv) {
             if (!o.home.empty()) g.useHome(o.home); else g.setVolume(2);
             if (o.mute) g.setVolume(0);
             g.escMenu = true;
+            g.landingOn = o.seconds <= 0;
             g.guideOn = o.seconds <= 0; g.showHelp = false; // the first steps say where the list of controls is
             if (g.settings.fullscreen) SDL_SetWindowFullscreen(win, true);
             const auto fit = [&] { int w = 0, h = 0; SDL_GetWindowSizeInPixels(win, &w, &h); g.resize(uint32_t(std::max(w, 16)), uint32_t(std::max(h, 16)), std::max(0.5f, SDL_GetWindowPixelDensity(win))); };
@@ -272,6 +295,7 @@ int main(int argc, char** argv) {
             if (o.host) g.host();
             if (!o.join.empty()) g.join(o.join);
             if (o.seconds > 0 && !shared) crowdDrive(g, openSpot(g, 260));
+            if (o.landing && !shared) { g.flyNow(); g.autoFly = o.seconds > 0; }
             auto last = Clock::now();
             const auto began = last;
             std::vector<float> times;

@@ -13,6 +13,7 @@ Game::Game(const std::string& dataDir, u64 seed, i32 rovers, Mode mode, const st
     : sim_(tuned(dataDir, tune), {seed, rovers, mode != Mode::DrivingOnly, mode == Mode::Sandbox, mode == Mode::Match, setup.rivals, setup.level, setup.watch}),
       cfg_{seed, rovers, mode != Mode::DrivingOnly, mode == Mode::Sandbox, mode == Mode::Match, setup.rivals, setup.level, setup.watch}, setup_(setup) {
     setup_.seed = seed;
+    landingRules_ = LandingRules::load(dataDir);
     if (mode == Mode::Match && (setup.ask || setup.menu)) { screen_ = setup.menu ? Screen::Main : Screen::Start; playing_ = false; if (!setup.menu) behind_ = {Screen::Main}; }
     ground_.build(sim_.terrain(), seed);
     views_.resize(sim_.units().size());
@@ -253,7 +254,11 @@ void Game::update(float dt) {
     cam_.rotate((key(SDL_SCANCODE_E, SDL_SCANCODE_PERIOD) - key(SDL_SCANCODE_Q, SDL_SCANCODE_COMMA)) * dt * 1.7f);
     const float z = key(SDL_SCANCODE_EQUALS, SDL_SCANCODE_KP_PLUS) - key(SDL_SCANCODE_MINUS, SDL_SCANCODE_KP_MINUS);
     if (z != 0) cam_.zoom(z * dt * 9, size_ * 0.5f, ground_);
-    cam_.update(dt, ground_, size_);
+    if (flight_) updateLanding(dt);
+    else {
+        if (arriving_ > 0) { arriving_ -= dt; cam_.zoom(-dt * 1.0f, size_ * 0.5f, ground_); }
+        cam_.update(dt, ground_, size_);
+    }
 
     if (screen_ == Screen::Main) cam_.rotate(dt * 0.025f);
     if (net_) acc_ += real * netPace(); // others go on, whatever is on this screen
@@ -405,11 +410,14 @@ void Game::render(Renderer& r, bool present) {
     if (r.groundMade() != ground_.made) r.setGround(ground_);
     if (r.drawnFor != this) { fogDirty_ = mapDirty_ = true; townFor_ = 0; r.setTown(std::vector<uint8_t>(size_t(Renderer::kTownSide) * Renderer::kTownSide * 4, 0)); r.drawnFor = this; }
     if (clearTracks_) { r.clearTracks(); clearTracks_ = false; }
-    if (fogDirty_) { r.setFog(fogPixels_); fogDirty_ = false; }
+    if (flight_ && !allSeen_) { allSeen_ = true; r.setFog(std::vector<uint8_t>(size_t(Renderer::kFogSide) * Renderer::kFogSide * 2, 255)); }
+    if (!flight_ && allSeen_) { allSeen_ = false; fogDirty_ = true; }
+    if (fogDirty_ && !flight_) { r.setFog(fogPixels_); fogDirty_ = false; }
     if (mapDirty_ && !mapPixels_.empty()) { r.setMap(mapPixels_); mapDirty_ = false; }
-    if (sim_.hasColony()) { drawTown(r); drawBase(r); drawCrews(r); drawSites(r); drawMeteors(r); }
-    if (air_.lamps > 0) drawLamps(r);
-    for (size_t i = 0; i < views_.size(); i++) {
+    if (flight_) { drawBase(r); drawFlight(r); drawMeteors(r); }
+    else if (sim_.hasColony()) { drawTown(r); drawBase(r); drawCrews(r); drawSites(r); drawMeteors(r); }
+    if (air_.lamps > 0 && !flight_) drawLamps(r);
+    if (!flight_) for (size_t i = 0; i < views_.size(); i++) {
         const View& v = views_[i];
         if (!v.seen) continue;
         r.units.push_back({v.pos, {v.rot.x, v.rot.y, v.rot.z, v.rot.w}, kTeam[sim_.units()[i].owner % 4], v.wheel});
@@ -439,6 +447,7 @@ void Game::buildUi(UiCanvas& ui, const RenderStats& st) {
     const float s = uiScale(), pad = 16 * s;
     const uint32_t panel = rgba(0x120d0b, 0.78f), edge = rgba(0xe08a50, 0.55f), text = rgba(0xf6ece4), dim = rgba(0xcdb9ab), accent = rgba(0x7dffd0);
     panels_.clear(); buttons_.clear();
+    if (flight_) { drawLanding(ui); return; }
     if (!playing_) { drawScreen(ui); return; } // nothing else yet
     const float top = sim_.hasColony() ? 50 * s : 0; // height of the supplies bar
     if (sim_.hasColony()) buildBaseUi(ui);
@@ -520,5 +529,6 @@ void Game::buildUi(UiCanvas& ui, const RenderStats& st) {
     drawInfo(ui);
     drawWaiting(ui);
     if (screen_ != Screen::None) drawScreen(ui);
+    if (arriving_ > 2) ui.rect(0, 0, size_.x, size_.y, rgba(0x080504, std::min(1.f, (arriving_ - 2) / 0.6f)));
 }
 } // namespace rf

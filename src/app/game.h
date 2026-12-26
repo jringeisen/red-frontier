@@ -2,6 +2,7 @@
 #pragma once
 #include "app/audio.h"
 #include "app/renderer.h"
+#include "client/landing.h"
 #include "client/savefile.h"
 #include "client/selection.h"
 #include "net/session.h"
@@ -22,7 +23,7 @@ public:
     struct Rect { float x, y, w, h; };
     enum class Mode { Colony, DrivingOnly, Sandbox, Match };
     struct Setup { i32 rivals = 1, level = 1; bool ask = false, watch = false, menu = false; u64 seed = 1; }; // ask: choose on screen first. watch: the computer plays for you too
-    enum class Screen { None, Start, End, Main, Pause, Load, Settings, Shared, Lobby };
+    enum class Screen { None, Start, End, Main, Pause, Load, Settings, Shared, Lobby, Landing };
     Game(const std::string& dataDir, u64 seed, i32 rovers, Mode mode, const std::function<void(GameData&)>& tune, Setup setup);
     Game(const std::string& dataDir, u64 seed, i32 rovers, Mode mode = Mode::Colony, const std::function<void(GameData&)>& tune = {}) : Game(dataDir, seed, rovers, mode, tune, Setup{}) {}
     void start(Renderer& r); // after the renderer has the ground
@@ -84,6 +85,12 @@ public:
     bool playing() const { return playing_; }
     bool escMenu = false;                     // Escape opens the menu when there is nothing left to cancel
     bool guideOn = false;                     // the first steps may be shown
+    // The landing before a solo match (flight.cpp)
+    bool landingOn = false;                   // may be offered
+    bool autoFly = false;                     // tests and pictures: the computer steers
+    void flyNow();
+    const rf::Landing* flying() const;        // null when there is none
+    float flightHeight() const;
     bool netHere = false;                     // tests: only this computer
     bool quit = false, showStats = false, showHelp = true, edgePan = true, toggleFullscreen = false;
     Audio* audio = nullptr;                   // silent without one
@@ -123,6 +130,28 @@ private:
     void crewSpot(const View& v, const View::Person& c, glm::vec3& pos, glm::vec2& face) const;
     std::string colonyName(u8 p) const { return p == me_ ? "Your colony" : p < 4 && !names_[p].empty() ? names_[p] : kColony[p % 4]; }
     bool frozen() const { return !playing_ || (screen_ != Screen::None && !net_); } // the match stands still
+    // flight.cpp
+    struct Flight {
+        rf::Landing ship;
+        Approach way;
+        float after = 0;                      // seconds since touchdown
+        float dist = 0, dust = 0;
+        bool paused = false, lowFuel = false;
+    };
+    void startLanding();
+    void finishLanding(bool clean);
+    void pressLanding(int action);
+    void pauseLanding();
+    bool landingKey(SDL_Scancode k);
+    bool flightPaused() const;
+    void updateLanding(float dt);
+    void filmFlight(float dt);
+    void drawFlight(Renderer& r);
+    void drawLanding(UiCanvas& ui);
+    std::unique_ptr<Flight> flight_;
+    LandingRules landingRules_;
+    float arriving_ = 0;                      // seconds left of drawing back from the lander
+    bool allSeen_ = false;                    // the fog was lifted for the flight
     // menus.cpp
     void restart(Sim s, const Bytes* view = nullptr);
     void toMain();
@@ -237,7 +266,7 @@ private:
     std::vector<Rect> panels_;                // interface areas that swallow clicks
     bool overPanel(glm::vec2 p) const { for (const Rect& r : panels_) if (p.x >= r.x && p.y >= r.y && p.x < r.x + r.w && p.y < r.y + r.h) return true; return false; }
     // Colony view
-    enum Action { TakeDown = 100, IdleRovers = 101, Progress = 102, Advance = 103, Train = 104, Rivals = 110, Level = 120, Begin = 130, KeepPlaying = 131, Again = 132, Leave = 133, Volume = 134, Back = 135, MapLess = 136, MapMore = 137, MapRandom = 138, GuideOff = 139, GuideOn = 140, Study = 200,
+    enum Action { TakeDown = 100, IdleRovers = 101, Progress = 102, Advance = 103, Train = 104, Rivals = 110, Level = 120, Begin = 130, KeepPlaying = 131, Again = 132, Leave = 133, Volume = 134, Back = 135, MapLess = 136, MapMore = 137, MapRandom = 138, GuideOff = 139, GuideOn = 140, LandingChoice, LandingSkip, LandingRetry, LandingGo, LandingPause, Study = 200,
         InfoBuilding = 300, InfoTech = 340, InfoIce = 380, InfoRegolith, InfoMetals, InfoPower, InfoOxygen, InfoFood, InfoPeople, InfoSky, InfoRover, InfoSite, CloseInfo = 399,
         OpenMenu = 500, NewGame, Continue, SharedGame, LoadList, OpenSettings, Resume, SaveNow, QuickSave, ToMain, HostGame, JoinGame, TypeName, TypeAddress, StartShared, PageBack, PageOn, ScrollEdge, FullScreen, DeleteNo,
         SetVolume = 530, SetLarge = 535, Computers = 540, Slot = 550, SlotDelete = 560, SlotDeleteYes = 570, FoundGame = 580 }; // 1..n: choose that building type
