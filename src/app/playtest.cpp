@@ -1,36 +1,244 @@
 // Plays the game by itself: feeds in the same mouse and key events a person would cause,
 // then checks what happened and saves pictures.
 #include "app/game.h"
+#include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <functional>
 
 namespace rf {
 namespace {
 struct Player {
-    Game& g; Renderer& r; std::string dir; int failures = 0, checks = 0;
-    void frames(int n) { for (int i = 0; i < n; i++) { g.update(1.f / 60); if (i % 6 == 5 || i == n - 1) g.render(r, false); } }
+    Game* game; Renderer& r; std::string dir; int failures = 0, checks = 0;
+    void frames(int n) { for (int i = 0; i < n; i++) { game->update(1.f / 60); if (i % 6 == 5 || i == n - 1) game->render(r, false); } }
     // Game time without drawing every frame: at most `seconds`, stops when done() is true.
     bool wait(float seconds, const std::function<bool()>& done) {
-        for (int i = 0; i < int(seconds * 60); i++) { g.update(1.f / 60); if (i % 30 == 29) g.render(r, false); if (done()) return true; }
+        for (int i = 0; i < int(seconds * 60); i++) { game->update(1.f / 60); if (i % 30 == 29) game->render(r, false); if (done()) return true; }
         return done();
     }
     void check(bool ok, const std::string& what) { checks++; if (!ok) failures++; std::printf("  %s  %s\n", ok ? "ok    " : "FAILED", what.c_str()); std::fflush(stdout); }
-    void shot(const std::string& name) { g.render(r, false); if (!r.screenshot(dir + "/" + name + ".png")) check(false, "save picture " + name); }
-    void move(glm::vec2 p) { SDL_Event e{}; e.type = SDL_EVENT_MOUSE_MOTION; e.motion.x = p.x; e.motion.y = p.y; g.handle(e); }
-    void button(glm::vec2 p, Uint8 b, bool down) { SDL_Event e{}; e.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP; e.button.button = b; e.button.x = p.x; e.button.y = p.y; g.handle(e); }
-    void click(glm::vec2 p, Uint8 b = SDL_BUTTON_LEFT) { move(p); button(p, b, true); g.update(1.f / 60); button(p, b, false); }
+    void shot(const std::string& name) { game->render(r, false); if (!r.screenshot(dir + "/" + name + ".png")) check(false, "save picture " + name); }
+    void move(glm::vec2 p) { SDL_Event e{}; e.type = SDL_EVENT_MOUSE_MOTION; e.motion.x = p.x; e.motion.y = p.y; game->handle(e); }
+    void button(glm::vec2 p, Uint8 b, bool down) { SDL_Event e{}; e.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP; e.button.button = b; e.button.x = p.x; e.button.y = p.y; game->handle(e); }
+    void click(glm::vec2 p, Uint8 b = SDL_BUTTON_LEFT) { move(p); button(p, b, true); game->update(1.f / 60); button(p, b, false); }
     void drag(glm::vec2 a, glm::vec2 b, const char* picture = nullptr) {
         move(a); button(a, SDL_BUTTON_LEFT, true);
-        for (int i = 1; i <= 10; i++) { move(glm::mix(a, b, float(i) / 10)); g.update(1.f / 60); }
+        for (int i = 1; i <= 10; i++) { move(glm::mix(a, b, float(i) / 10)); game->update(1.f / 60); }
         if (picture) shot(picture);
         button(b, SDL_BUTTON_LEFT, false);
     }
-    void key(SDL_Scancode k, bool down, SDL_Keymod m = SDL_KMOD_NONE) { SDL_Event e{}; e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP; e.key.scancode = k; e.key.mod = m; g.handle(e); }
-    void tap(SDL_Scancode k, SDL_Keymod m = SDL_KMOD_NONE) { key(k, true, m); g.update(1.f / 60); key(k, false); }
-    void wheel(float y) { SDL_Event e{}; e.type = SDL_EVENT_MOUSE_WHEEL; e.wheel.y = y; g.handle(e); }
-    bool parked() const { for (const Unit& u : g.sim().units()) if (u.state != UnitState::Idle) return false; return true; }
-    glm::vec2 at(UnitId id) const { return g.screenPoint(g.unitPoint(id)); }
+    void key(SDL_Scancode k, bool down, SDL_Keymod m = SDL_KMOD_NONE) { SDL_Event e{}; e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP; e.key.scancode = k; e.key.mod = m; game->handle(e); }
+    void tap(SDL_Scancode k, SDL_Keymod m = SDL_KMOD_NONE) { key(k, true, m); game->update(1.f / 60); key(k, false); }
+    void wheel(float y) { SDL_Event e{}; e.type = SDL_EVENT_MOUSE_WHEEL; e.wheel.y = y; game->handle(e); }
+    bool parked() const { for (const Unit& u : game->sim().units()) if (u.state != UnitState::Idle) return false; return true; }
+    glm::vec2 at(UnitId id) const { return game->screenPoint(game->unitPoint(id)); }
 };
+
+u8 typeId(const Game& g, const char* id) { const auto& b = g.sim().data().buildings; for (size_t i = 0; i < b.size(); i++) if (b[i].id == id) return static_cast<u8>(i); return 0; }
+
+// Plays a colony from the landing on, using only clicks and keys.
+void colonyPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
+    std::printf("Colony\n");
+    Game g(data, seed, 0);
+    g.resize(w, h, density);
+    g.edgePan = false;
+    g.start(first.r);
+    Player p{&g, first.r, first.dir};
+    const Sim& sim = g.sim();
+    const glm::vec2 view(float(w) / density, float(h) / density);
+    const auto inView = [&](glm::vec2 q) { return q.x > 30 && q.x < view.x - 30 && q.y > 70 && q.y < view.y - 190; };
+    const auto look = [&](Vec2i at, float dist) { g.camera().lookAt(toMetres(at), dist, 0.55f); p.frames(12); };
+    const auto nearest = [&](Resource k) { const Deposit* b = nullptr; for (const Deposit& d : sim.deposits()) if (d.kind == k && d.amount > 0 && !d.extractor && (!b || dist2(d.pos, sim.buildings()[0].pos) < dist2(b->pos, sim.buildings()[0].pos))) b = &d; return b; };
+    const Vec2i home = sim.buildings()[0].pos;
+    const auto stock = [&](Resource k) { return sim.colony(0).whole(k); };
+    const auto send = [&](std::vector<UnitId> who, Resource k) { // click the first rover, shift-click the others, right-click the deposit
+        for (size_t i = 0; i < who.size(); i++) {
+            look(sim.find(who[i])->pos, 45);
+            if (i) p.key(SDL_SCANCODE_LSHIFT, true, SDL_KMOD_LSHIFT);
+            p.click(p.at(who[i]));
+            p.key(SDL_SCANCODE_LSHIFT, false);
+        }
+        look(nearest(k)->pos, 60);
+        p.click(g.screenPoint(g.sitePoint(nearest(k)->pos)), SDL_BUTTON_RIGHT);
+        p.frames(8);
+    };
+    // Finds a place that works, moves the view there and clicks. Keys: B and a number; else the menu.
+    const auto place = [&](const char* id, bool keys, const char* picture = nullptr) {
+        const u8 t = typeId(g, id);
+        std::vector<Vec2i> from{home};
+        for (const Building& b : sim.buildings()) from.push_back(b.pos);
+        if (sim.data().buildings[t].onIce) from = {nearest(Ice)->pos};
+        for (const Vec2i& f : from) for (int r = 0; r < 14; r++) for (int a = 0; a < 16; a++) {
+            const float an = float(a) * 0.3927f, m = 14 + 3 * float(r);
+            const Vec2i at = sim.data().buildings[t].onIce ? f : Vec2i{f.x + i32(std::cos(an) * m * kMetre), f.y + i32(std::sin(an) * m * kMetre)};
+            if (sim.canPlace(0, t, at) != Placing::Ok) continue;
+            look(at, 70);
+            const size_t n = sim.buildings().size();
+            if (keys) { p.tap(SDL_SCANCODE_B); p.tap(SDL_Scancode(SDL_SCANCODE_1 + t - 1)); } else p.click(g.buttonPoint(t));
+            if (g.placing() != t) return false;
+            const glm::vec2 q = g.screenPoint(g.sitePoint(sim.snap(t, at)));
+            if (!inView(q)) { p.tap(SDL_SCANCODE_ESCAPE); return false; }
+            p.move(q); p.frames(20);
+            if (picture) p.shot(picture);
+            p.click(q);
+            p.frames(8);
+            return sim.buildings().size() == n + 1;
+        }
+        return false;
+    };
+    p.frames(30);
+    p.tap(SDL_SCANCODE_H);
+    p.check(sim.buildings().size() == 1 && sim.colony(0).people == 4, "the colony starts with a lander and 4 people");
+
+    // Gathering
+    const i32 reg0 = stock(Regolith), met0 = stock(Metals);
+    send({1, 2, 3}, Regolith);
+    p.check(g.selection().ids().size() == 3 && sim.find(1)->work.job == Job::Gather && sim.find(3)->work.job == Job::Gather, "right-clicking a deposit sends rovers gathering");
+    send({4, 5, 6}, Metals);
+    p.wait(9, [] { return false; });
+    p.shot("07_gathering");
+    p.check(p.wait(60, [&] { return stock(Regolith) >= reg0 + 30 && stock(Metals) >= met0 + 30; }), "supplies rise as they bring loads home");
+    look(nearest(Metals)->pos, 60);
+    p.click({view.x * 0.5f, 100}); p.tap(SDL_SCANCODE_ESCAPE);
+    p.click(g.screenPoint(g.sitePoint(nearest(Metals)->pos)));
+    p.frames(3);
+    p.check(g.buttonPoint(100).x < 0 && g.selectedBuilding() == 0, "clicking a deposit shows what is left, with nothing to take down");
+
+    // Placing: refused, cancelled, then done
+    look(home, 60);
+    p.tap(SDL_SCANCODE_B); p.tap(SDL_SCANCODE_1);
+    p.check(g.placing() == typeId(g, "solar"), "B then 1 chooses the solar field");
+    p.move(g.screenPoint(g.sitePoint(home))); p.frames(20);
+    p.shot("08_cannot_place");
+    p.click(g.screenPoint(g.sitePoint(home))); p.frames(6);
+    p.check(sim.buildings().size() == 1 && g.placing(), "a click on a bad spot is refused and costs nothing");
+    p.tap(SDL_SCANCODE_ESCAPE);
+    p.check(!g.placing(), "Escape cancels placing");
+    p.click(g.buttonPoint(typeId(g, "solar"))); p.click({view.x * 0.5f, view.y * 0.4f}, SDL_BUTTON_RIGHT);
+    p.check(!g.placing() && sim.buildings().size() == 1, "right-click cancels placing too");
+    const i32 before = stock(Metals);
+    p.check(place("solar", true, "09_can_place"), "a click on a good spot places it");
+    p.check(stock(Metals) <= before - 20, "and it is paid for");
+    p.check(p.wait(40, [&] { return sim.buildings()[1].progress * 2 > sim.data().buildings[1].buildTicks; }), "rovers drive over and build");
+    p.shot("10_building_site");
+    p.check(p.wait(40, [&] { return sim.buildings()[1].done; }) && sim.colony(0).powerMake == 50, "it finishes and adds 30 kW");
+    p.frames(4);
+
+    // Oxygen
+    p.check(sim.colony(0).oxygenMake < sim.colony(0).oxygenUse, "without a greenhouse oxygen goes down");
+    const auto afford = [&](const char* id) { const auto& c = sim.data().buildings[typeId(g, id)].cost; for (size_t k = 0; k < kResources; k++) if (stock(Resource(k)) < c[k]) return false; return true; };
+    const auto built = [&](const char* id) { int n = 0; for (const Building& b : sim.buildings()) n += b.done && b.type == typeId(g, id); return n; };
+    const auto raise = [&](const char* id, const char* picture = nullptr) {
+        const int n = built(id);
+        return p.wait(150, [&] { return afford(id); }) && place(id, false, picture) && p.wait(150, [&] { return built(id) > n; });
+    };
+    p.check(raise("greenhouse"), "a greenhouse is chosen from the menu and built");
+    p.frames(6);
+    p.check(sim.colony(0).oxygenMake > sim.colony(0).oxygenUse, "now oxygen goes up");
+
+    // Ice, by building towards it as far as the pipes need
+    for (int i = 0; i < 3 && sim.canPlace(0, typeId(g, "extractor"), nearest(Ice)->pos) == Placing::TooFar; i++) {
+        p.wait(150, [&] { return afford("storage"); });
+        const Vec2i ice = nearest(Ice)->pos;
+        const Building* from = &sim.buildings()[0];
+        for (const Building& b : sim.buildings()) if (dist2(b.pos, ice) < dist2(from->pos, ice)) from = &b;
+        const u8 t = typeId(g, "storage");
+        const Vec2i d = normalize(ice.x - from->pos.x, ice.y - from->pos.y);
+        for (int m = 34; m > 14; m -= 4) {
+            const Vec2i at{from->pos.x + d.x * m / 16, from->pos.y + d.y * m / 16};
+            if (sim.canPlace(0, t, at) != Placing::Ok) continue;
+            look(at, 70); p.click(g.buttonPoint(t)); p.click(g.screenPoint(g.sitePoint(sim.snap(t, at)))); p.frames(8);
+            break;
+        }
+    }
+    p.check(raise("extractor"), "an ice extractor is built on the ice");
+    const i32 ice0 = stock(Ice);
+    p.wait(30, [] { return false; });
+    p.check(stock(Ice) >= ice0 + 3, "it brings in more ice than the greenhouse uses");
+
+    // Cut the power: take the solar field down with its button
+    p.tap(SDL_SCANCODE_ESCAPE); p.tap(SDL_SCANCODE_ESCAPE);
+    look(sim.buildings()[1].pos, 60);
+    p.click(g.screenPoint(g.sitePoint(sim.buildings()[1].pos) + glm::vec3(0, 1, 0)));
+    p.frames(3);
+    p.check(g.selectedBuilding() == 2 && g.buttonPoint(100).x > 0, "clicking a building shows its panel");
+    p.shot("11_building_panel");
+    p.click(g.buttonPoint(100)); p.frames(8);
+    p.check(sim.findBuilding(2) == nullptr && sim.colony(0).speed < 1000, "taking down the solar field leaves too little power");
+    p.wait(3, [] { return false; });
+    p.shot("12_power_short");
+    p.check(raise("solar") && sim.colony(0).speed == 1000, "a new solar field brings full power back");
+
+    // Grow
+    p.check(raise("solar") && raise("dome"), "another solar field and a habitat dome are built");
+    p.check(p.wait(200, [&] { return sim.colony(0).people >= 6; }), "new people arrive to live in it");
+    p.check(raise("refinery"), "a refinery is built");
+    p.wait(10, [] { return false; });
+    p.check(sim.colony(0).powerUse > 60, "and it runs");
+    p.tap(SDL_SCANCODE_ESCAPE);
+    look(home, 105);
+    p.shot("13_colony");
+    // Unload by hand: stop a loaded rover, then right-click the lander
+    UnitId loaded = 0;
+    p.wait(60, [&] { for (const Unit& u : sim.units()) if (u.work.cargo) loaded = u.id; return loaded != 0; });
+    look(sim.find(loaded)->pos, 45);
+    p.click(p.at(loaded)); p.tap(SDL_SCANCODE_X); p.frames(8);
+    const bool held = sim.find(loaded)->work.cargo > 0 && sim.find(loaded)->work.job == Job::None;
+    look(home, 60);
+    p.click(g.screenPoint(g.sitePoint(home) + glm::vec3(0, 2, 0)), SDL_BUTTON_RIGHT);
+    p.check(held && p.wait(40, [&] { return sim.find(loaded)->work.cargo == 0; }), "right-clicking the lander unloads a stopped rover");
+    p.tap(SDL_SCANCODE_ESCAPE);
+    // Turn, place two with Shift, take one down again with Delete
+    look(home, 100);
+    const size_t before2 = sim.buildings().size();
+    for (const Building& b : sim.buildings()) if (b.type == typeId(g, "refinery")) { p.click(g.screenPoint(g.sitePoint(b.pos) + glm::vec3(0, 1, 0))); break; }
+    p.tap(SDL_SCANCODE_DELETE); p.frames(8); // it eats the regolith needed next
+    p.check(sim.buildings().size() == before2 - 1, "Delete takes the selected building down");
+    p.check(p.wait(200, [&] { return stock(Regolith) >= 125 && stock(Metals) >= 65; }), "supplies build up again");
+    const u8 st = typeId(g, "storage");
+    std::vector<Vec2i> two;
+    look(home, 100);
+    for (int m = 24; m < 48 && two.size() < 2; m += 3) for (int a = 0; a < 16 && two.size() < 2; a++) {
+        const Vec2i at{home.x + i32(std::cos(float(a) * 0.3927f) * float(m) * kMetre), home.y + i32(std::sin(float(a) * 0.3927f) * float(m) * kMetre)};
+        if (sim.canPlace(0, st, at) == Placing::Ok && inView(g.screenPoint(g.sitePoint(at))) && (two.empty() || dist(two[0], at) > 20 * kMetre)) two.push_back(sim.snap(st, at));
+    }
+    const size_t had = sim.buildings().size();
+    p.click(g.buttonPoint(st)); p.tap(SDL_SCANCODE_R);
+    for (const Vec2i& at : two) {
+        p.key(SDL_SCANCODE_LSHIFT, true, SDL_KMOD_LSHIFT);
+        p.move(g.screenPoint(g.sitePoint(at))); p.frames(10); p.click(g.screenPoint(g.sitePoint(at))); p.frames(8);
+    }
+    p.key(SDL_SCANCODE_LSHIFT, false);
+    p.check(sim.buildings().size() == had + 2 && g.placing() == st, "Shift+click places several");
+    p.check(sim.buildings().size() > had && sim.buildings().back().turn == 1, "R turns the building");
+    p.tap(SDL_SCANCODE_ESCAPE); p.tap(SDL_SCANCODE_ESCAPE); p.frames(2);
+    // How much the placing preview costs while the mouse moves
+    p.click(g.buttonPoint(st));
+    float slowest = 0, sum = 0; int slow = 0, free = 0;
+    p.wait(120, [&] { return afford("storage"); });
+    for (int i = 0; i < 240; i++) {
+        const glm::vec2 m(view.x * (0.15f + 0.7f * float(i % 48) / 48), view.y * (0.15f + 0.12f * float(i / 48)));
+        glm::vec3 on(0);
+        if (g.camera().pickGround(m * density, g.ground(), on)) free += sim.canPlace(0, st, toSim({on.x, on.z})) == Placing::Ok;
+        p.move(m);
+        const auto t0 = std::chrono::steady_clock::now();
+        g.update(1.f / 60);
+        const float ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        slowest = std::max(slowest, ms); sum += ms; slow += ms > 3;
+    }
+    std::printf("  placing preview: %.2f ms a frame on average, %.1f ms at worst, %d of 240 frames over 3 ms, %d spots free\n", double(sum / 240), double(slowest), slow, free);
+    p.check(free > 20 && sum / 240 < 3, "the placing preview stays quick over free ground");
+    p.tap(SDL_SCANCODE_ESCAPE); p.tap(SDL_SCANCODE_ESCAPE);
+    // The idle counter in the bar
+    p.tap(SDL_SCANCODE_A, SDL_KMOD_LCTRL); p.tap(SDL_SCANCODE_X); p.tap(SDL_SCANCODE_ESCAPE);
+    p.wait(3, [] { return false; });
+    p.click(g.buttonPoint(101));
+    p.check(g.selection().ids().size() == 6, "clicking the idle counter selects the idle rovers");
+    p.tap(SDL_SCANCODE_ESCAPE); p.tap(SDL_SCANCODE_I);
+    p.check(g.selection().ids().size() == 6, "and so does I");
+    std::printf("  after %u s: %d people, oxygen %d (%+d a minute), ice %d, regolith %d, metals %d, %zu buildings\n", sim.tick() / 20, sim.colony(0).people, sim.colony(0).wholeOxygen(), sim.colony(0).oxygenMake - sim.colony(0).oxygenUse, stock(Ice), stock(Regolith), stock(Metals), sim.buildings().size());
+    first.checks += p.checks; first.failures += p.failures;
+}
 } // namespace
 
 int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string& assets, const std::string& data, uint32_t w, uint32_t h) {
@@ -40,7 +248,7 @@ int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string
     g.resize(w, h, density);
     g.edgePan = false;
     g.start(r);
-    Player p{g, r, dir};
+    Player p{&g, r, dir};
     const glm::vec2 view(float(w) / density, float(h) / density), mid = view * 0.5f;
     std::printf("Playtest, map %llu, %zu rovers\n", static_cast<unsigned long long>(seed), g.sim().units().size());
     p.frames(30);
@@ -55,11 +263,12 @@ int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string
     p.check(g.selection().ids() == std::vector<UnitId>{2}, "clicking a rover selects it");
     p.click({view.x * 0.03f, view.y * 0.55f});
     p.check(g.selection().ids().empty(), "clicking empty ground clears the selection");
-    p.drag({40, 40}, {view.x - 40, view.y - 40}, "02_drag_box");
+    p.drag({40, 70}, {view.x - 40, view.y - 40}, "02_drag_box");
     const size_t all = g.sim().units().size();
     p.check(g.selection().ids().size() == all, "dragging a box selects every rover in it");
     p.tap(SDL_SCANCODE_1, SDL_KMOD_LCTRL);
 
+    const auto clear = [&](glm::vec2 q) { for (const Deposit& d : g.sim().deposits()) if (glm::length(toMetres(d.pos) - q) < 25) return false; return glm::length(toMetres(g.sim().buildings()[0].pos) - q) > 25; };
     // Choose a visible, drivable spot about 45 m away and right-click it.
     glm::vec3 goal(0); bool found = false;
     const glm::vec2 st = toMetres(g.sim().terrain().start());
@@ -67,7 +276,7 @@ int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string
         const glm::vec2 q = st + 45.f * glm::vec2(std::cos(a), std::sin(a));
         const glm::vec3 c(q.x, g.ground().height(q.x, q.y), q.y);
         const glm::vec2 s = g.screenPoint(c);
-        if (g.sim().terrain().passableAt(toSim(q)) && s.x > 60 && s.y > 60 && s.x < view.x - 60 && s.y < view.y - 100) { goal = c; found = true; }
+        if (g.sim().terrain().passableAt(toSim(q)) && clear(q) && s.x > 60 && s.y > 80 && s.x < view.x - 60 && s.y < view.y - 170) { goal = c; found = true; }
     }
     p.check(found, "there is open ground in view to drive to");
     p.click(g.screenPoint(goal), SDL_BUTTON_RIGHT);
@@ -136,6 +345,7 @@ int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string
     p.frames(30);
     p.click(p.at(4));
     p.check(g.selection().ids() == std::vector<UnitId>{4}, "and after changing back");
+    colonyPart(p, data, seed, w, h, density);
     std::printf("Playtest: %d checks, %d failed, %zu commands sent, final state %016llx\n", p.checks, p.failures, g.commandsSent, static_cast<unsigned long long>(g.sim().hash()));
     r.shutdown();
     return p.failures ? 1 : 0;

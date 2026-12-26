@@ -153,6 +153,7 @@ Terrain Terrain::fromHeights(std::vector<i32> heights, const WorldParams& p, Vec
 }
 
 void Terrain::buildNavigation(i32 maxStep) {
+    maxStep_ = maxStep;
     const size_t n = size_t(kCells) * kCells;
     std::vector<u8> wall(n, 0);
     std::vector<i32> step(n);
@@ -167,6 +168,8 @@ void Terrain::buildNavigation(i32 maxStep) {
         for (i32 y = lo.y; y <= hi.y; y++) for (i32 x = lo.x; x <= hi.x; x++)
             if (dist(cellCentre(cellIndex(x, y)), b.pos) < b.radius + kCellSize / 3) wall[size_t(cellIndex(x, y))] = 1;
     }
+    for (const Block& b : blocks_)
+        for (i32 y = std::max(0, b.y); y < std::min(kCells, b.y + b.size); y++) for (i32 x = std::max(0, b.x); x < std::min(kCells, b.x + b.size); x++) wall[size_t(cellIndex(x, y))] = 1;
     // Distance to the nearest wall in cells, capped at 4
     std::vector<u8> clear(n, 4);
     for (size_t i = 0; i < n; i++) if (wall[i]) clear[i] = 0;
@@ -194,14 +197,17 @@ void Terrain::buildNavigation(i32 maxStep) {
     }
     region_.assign(n, 0);
     u16 next = 1;
+    mainRegion_ = mainCells_ = 0;
     std::vector<i32> stack;
     for (i32 i = 0; i < static_cast<i32>(n); i++) {
         if (!cost_[size_t(i)] || region_[size_t(i)] || next == 65535) continue;
         region_[size_t(i)] = next;
         stack.push_back(i);
+        i32 cells = 0;
         while (!stack.empty()) {
             const i32 c = stack.back();
             stack.pop_back();
+            cells++;
             const i32 x = c % kCells, y = c / kCells;
             for (auto [dx, dy] : {std::pair{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
                 if (!inside(x + dx, y + dy)) continue;
@@ -209,6 +215,7 @@ void Terrain::buildNavigation(i32 maxStep) {
                 if (cost_[k] && !region_[k]) { region_[k] = next; stack.push_back(static_cast<i32>(k)); }
             }
         }
+        if (cells > mainCells_) { mainCells_ = cells; mainRegion_ = next; }
         next++;
     }
 }

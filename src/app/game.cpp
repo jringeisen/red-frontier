@@ -9,7 +9,7 @@ namespace rf {
 static const glm::vec3 kTeam[4] = {{0.030f, 0.125f, 0.42f}, {0.62f, 0.05f, 0.035f}, {0.75f, 0.52f, 0.04f}, {0.30f, 0.08f, 0.50f}};
 static const glm::vec4 kPick(0.25f, 1.25f, 0.80f, 0.95f);
 
-Game::Game(const std::string& dataDir, u64 seed, i32 rovers) : sim_(GameData::load(dataDir), {seed, rovers}) {
+Game::Game(const std::string& dataDir, u64 seed, i32 rovers, Mode mode) : sim_(GameData::load(dataDir), {seed, rovers, mode != Mode::DrivingOnly, mode == Mode::Sandbox}) {
     ground_.build(sim_.terrain(), seed);
     views_.resize(sim_.units().size());
     tickViews();
@@ -51,7 +51,16 @@ void Game::handle(const SDL_Event& e) {
     }
     case SDL_EVENT_MOUSE_BUTTON_DOWN: {
         mouse_ = glm::vec2(e.button.x, e.button.y) * density_;
+        if (e.button.button == SDL_BUTTON_LEFT) {
+            int hit = 0;
+            for (const Button& b : buttons_) if (mouse_.x >= b.r.x && mouse_.y >= b.r.y && mouse_.x < b.r.x + b.r.w && mouse_.y < b.r.y + b.r.h) hit = b.action;
+            if (hit) { press(hit); break; }
+        }
         if (e.button.button != SDL_BUTTON_MIDDLE && overPanel(mouse_)) break;
+        if (placing_) {
+            if (e.button.button == SDL_BUTTON_LEFT) { placeHere(mod(SDL_KMOD_SHIFT)); break; }
+            if (e.button.button == SDL_BUTTON_RIGHT) { placing_ = 0; break; }
+        }
         if (e.button.button == SDL_BUTTON_LEFT) { leftDown_ = true; dragging_ = false; press_ = mouse_; }
         if (e.button.button == SDL_BUTTON_RIGHT) rightClick(mouse_);
         if (e.button.button == SDL_BUTTON_MIDDLE) middleDown_ = true;
@@ -72,11 +81,13 @@ void Game::handle(const SDL_Event& e) {
         if (e.key.repeat) break;
         if (k >= SDL_SCANCODE_1 && k <= SDL_SCANCODE_0) {
             const auto n = static_cast<size_t>((k - SDL_SCANCODE_1 + 1) % 10);
+            if (!cmd && !mod(SDL_KMOD_ALT) && keys2_ && n > 0 && n < sim_.data().buildings.size()) { startPlacing(static_cast<u8>(n)); break; }
             // Option also works: macOS can reserve Ctrl+number for switching desktops
             if (cmd || mod(SDL_KMOD_ALT)) {
                 sel_.saveGroup(n);
                 toast("Group " + std::to_string(n) + " set: " + std::to_string(sel_.ids().size()) + (sel_.ids().size() == 1 ? " unit" : " units"));
             } else if (sel_.recallGroup(n)) {
+                building_ = deposit_ = 0;
                 if (lastGroup_ == n && time_ - lastGroupTime_ < 0.45f) { // twice: go there
                     glm::vec3 c(0);
                     for (UnitId id : sel_.ids()) c += unitPoint(id);
@@ -90,7 +101,16 @@ void Game::handle(const SDL_Event& e) {
         if (cmd && k == SDL_SCANCODE_A) { std::vector<UnitId> all; for (const Unit& u : sim_.units()) if (u.owner == kPlayer) all.push_back(u.id); sel_.set(std::move(all)); }
         if (cmd && k == SDL_SCANCODE_Q) quit = true;
         if (cmd) break;
-        if (k == SDL_SCANCODE_ESCAPE) sel_.clear();
+        if (k == SDL_SCANCODE_ESCAPE) {
+            if (placing_ || keys2_) placing_ = 0, keys2_ = false;
+            else { sel_.clear(); building_ = deposit_ = 0; }
+        }
+        if (sim_.hasColony()) {
+            if (k == SDL_SCANCODE_B) { keys2_ = !keys2_; if (!keys2_) placing_ = 0; }
+            if (k == SDL_SCANCODE_R && placing_) turn_ = (turn_ + 1) & 3;
+            if ((k == SDL_SCANCODE_DELETE || k == SDL_SCANCODE_BACKSPACE) && building_) press(TakeDown);
+            if (k == SDL_SCANCODE_I) press(IdleRovers);
+        }
         if (k == SDL_SCANCODE_X && !sel_.ids().empty()) { Command c; c.type = CommandType::Stop; c.units = sel_.ids(); issue(c); }
         if (k == SDL_SCANCODE_F1 || k == SDL_SCANCODE_H) showHelp = !showHelp;
         if (k == SDL_SCANCODE_F3 || k == SDL_SCANCODE_P) showStats = !showStats;
@@ -113,11 +133,17 @@ void Game::leftRelease(glm::vec2 px) {
     if (dragging_) {
         auto v = pickBox(cam_, units, press_, px, kPlayer);
         if (add) sel_.add(v); else sel_.set(std::move(v));
+        building_ = deposit_ = 0;
         return;
     }
     const UnitId id = pickUnit(cam_, units, px, 15 * density_);
     const Unit* u = sim_.find(id);
-    if (!u || u->owner != kPlayer) { if (!add) sel_.clear(); lastClickUnit_ = 0; return; }
+    building_ = deposit_ = 0;
+    if (!u || u->owner != kPlayer) {
+        if (!add) { sel_.clear(); building_ = buildingUnder(px); if (!building_) deposit_ = depositUnder(px); }
+        lastClickUnit_ = 0;
+        return;
+    }
     if (id == lastClickUnit_ && time_ - lastClickTime_ < 0.35f) { // double-click: all of this kind on screen
         std::vector<UnitId> same;
         for (UnitId o : pickBox(cam_, units, {0, 0}, size_, kPlayer)) if (sim_.find(o)->type == u->type) same.push_back(o);
@@ -133,6 +159,20 @@ void Game::rightClick(glm::vec2 px) {
     if (!cam_.pickGround(px, ground_, hit)) return;
     Command c;
     c.units = sel_.ids();
+    bool loaded = false;
+    for (UnitId id : sel_.ids()) loaded = loaded || sim_.find(id)->work.cargo > 0;
+    if (const Building* b = sim_.findBuilding(buildingUnder(px)); b && b->owner == kPlayer && (!b->done || (loaded && sim_.typeOf(*b).dropOff))) {
+        c.type = CommandType::Build; c.object = b->id;
+        issue(c);
+        markers_.push_back({sitePoint(b->pos), 0});
+        return;
+    }
+    if (const Deposit* d = sim_.findDeposit(depositUnder(px))) {
+        c.type = CommandType::Gather; c.object = d->id;
+        issue(c);
+        markers_.push_back({sitePoint(d->pos), 0});
+        return;
+    }
     const glm::vec2 p = glm::clamp(glm::vec2(hit.x, hit.z), glm::vec2(1), glm::vec2(Ground::kQuads - 1));
     c.target = toSim(p);
     issue(c);
@@ -176,6 +216,7 @@ void Game::update(float dt) {
         sim_.step();
         simMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - a).count();
         tickViews();
+        readEvents();
         acc_ -= step;
     }
     updateViews(dt);
@@ -183,6 +224,7 @@ void Game::update(float dt) {
     for (auto& m : markers_) m.age += dt;
     std::erase_if(markers_, [](const Marker& m) { return m.age > 0.9f; });
     sel_.prune(sim_);
+    updateBase(dt);
 }
 
 void Game::updateViews(float dt) {
@@ -245,6 +287,19 @@ void Game::updateDust(float dt) {
             puffs_.push_back(p);
         }
     }
+    // Digging and building kick up a little dust too
+    if (sim_.hasColony()) for (size_t i = 0; i < views_.size(); i++) {
+        const Unit& u = sim_.units()[i];
+        const View& v = views_[i];
+        if (u.work.job == Job::None || u.work.phase != Phase::Load || puffs_.size() >= kMax || !cam_.visible(v.pos, 6) || rnd() > dt * 7) continue;
+        const glm::vec3 f = v.rot * glm::vec3(1, 0, 0);
+        Puff p;
+        p.pos = v.pos + f * (2.6f + rnd()) + glm::vec3(rnd() - .5f, 0.2f, rnd() - .5f);
+        p.vel = glm::vec3(1.0f + rnd() * .6f, 0.7f + rnd() * 0.8f, 0.4f + rnd() * .4f);
+        p.life = 1.6f + rnd() * 1.6f; p.age = 0; p.size = 0.35f + rnd() * 0.3f; p.rot = rnd() * 6.28f; p.spin = (rnd() - .5f) * 0.7f;
+        p.seed = rnd(); p.alpha = 0.26f; p.ground = v.pos.y;
+        puffs_.push_back(p);
+    }
     for (Puff& p : puffs_) {
         p.age += dt;
         p.vel *= std::exp(-dt * 0.9f);
@@ -267,10 +322,11 @@ void Game::ring(std::vector<DecalVertex>& out, glm::vec3 c, float radius, float 
     }
 }
 
-void Game::start(Renderer& r) { cam_.update(0.001f, ground_, size_); render(r, false); }
+void Game::start(Renderer& r) { initBase(r); cam_.update(0.001f, ground_, size_); render(r, false); }
 
 void Game::render(Renderer& r, bool present) {
-    r.units.clear(); r.decals.clear(); r.dust.clear();
+    r.units.clear(); r.decals.clear(); r.dust.clear(); r.models.clear();
+    if (sim_.hasColony()) drawBase(r);
     for (size_t i = 0; i < views_.size(); i++) {
         const View& v = views_[i];
         r.units.push_back({v.pos, {v.rot.x, v.rot.y, v.rot.z, v.rot.w}, kTeam[sim_.units()[i].owner % 4], v.wheel});
@@ -299,13 +355,16 @@ void Game::render(Renderer& r, bool present) {
 void Game::buildUi(UiCanvas& ui, const RenderStats& st) {
     const float s = uiScale(), pad = 16 * s, line = 20 * s;
     const uint32_t panel = rgba(0x120d0b, 0.78f), edge = rgba(0xe08a50, 0.55f), text = rgba(0xf6ece4), dim = rgba(0xcdb9ab), accent = rgba(0x7dffd0);
-    panels_.clear();
+    panels_.clear(); buttons_.clear();
+    const float top = sim_.hasColony() ? 50 * s : 0; // height of the supplies bar
+    if (sim_.hasColony()) buildBaseUi(ui);
     if (leftDown_ && dragging_) {
         const glm::vec2 a = glm::min(press_, mouse_), b = glm::max(press_, mouse_);
         ui.rect(a.x, a.y, b.x - a.x, b.y - a.y, rgba(0x7dffd0, 0.10f));
         ui.frame(a.x, a.y, b.x - a.x, b.y - a.y, std::max(1.f, 1.5f * s), rgba(0x7dffd0, 0.95f));
     }
     // Selected units
+    const float card = sim_.hasColony() ? drawSiteCard(ui) : 0;
     const auto& ids = sel_.ids();
     std::string title = "Nothing selected", sub = "Click a rover, or drag a box around several";
     if (!ids.empty()) {
@@ -314,23 +373,33 @@ void Game::buildUi(UiCanvas& ui, const RenderStats& st) {
         const std::string name = sim_.typeOf(*sim_.find(ids[0])).name;
         title = ids.size() == 1 ? name + " " + std::to_string(ids[0]) : std::to_string(ids.size()) + " " + name + "s";
         const int parked = int(ids.size()) - moving;
-        if (ids.size() == 1) sub = moving ? "Driving, " + std::to_string(int(speed + .5f)) + " km/h" : "Parked";
+        if (ids.size() == 1 && sim_.find(ids[0])->work.job != Job::None) sub = workText(*sim_.find(ids[0]));
+        else if (ids.size() == 1) sub = moving ? "Driving, " + std::to_string(int(speed + .5f)) + " km/h" : "Parked";
         else sub = !moving ? "All parked" : !parked ? "All driving" : std::to_string(moving) + " driving · " + std::to_string(parked) + " parked";
+        int gather = 0, build = 0;
+        for (UnitId id : ids) { gather += sim_.find(id)->work.job == Job::Gather; build += sim_.find(id)->work.job == Job::Build; }
+        if (ids.size() > 1 && gather + build) {
+            sub = gather ? std::to_string(gather) + " gathering" : "";
+            if (build) sub += (gather ? " · " : "") + std::to_string(build) + " building";
+            if (const int rest = int(ids.size()) - gather - build) sub += " · " + std::to_string(rest) + " without work";
+        }
     }
     const float w = std::max(300 * s, std::max(ui.textWidth(22 * s, title), ui.textWidth(15 * s, sub)) + 2 * pad), h = 78 * s;
-    ui.rect(pad, size_.y - pad - h, w, h, panel);
-    panels_.push_back({pad, size_.y - pad - h, w, h});
-    ui.rect(pad, size_.y - pad - h, 3 * s, h, ids.empty() ? edge : accent);
-    ui.text(pad * 2, size_.y - pad - h + 13 * s, 22 * s, text, title);
-    ui.text(pad * 2, size_.y - pad - h + 45 * s, 15 * s, dim, sub);
+    if (card == 0) {
+        ui.rect(pad, size_.y - pad - h, w, h, panel);
+        panels_.push_back({pad, size_.y - pad - h, w, h});
+        ui.rect(pad, size_.y - pad - h, 3 * s, h, ids.empty() ? edge : accent);
+        ui.text(pad * 2, size_.y - pad - h + 13 * s, 22 * s, text, title);
+        ui.text(pad * 2, size_.y - pad - h + 45 * s, 15 * s, dim, sub);
+    }
 
     if (showHelp) {
         static const std::pair<const char*, const char*> rows[] = {
-            {"Click / drag box", "Select rovers"}, {"Right-click", "Send them there"}, {"W A S D, arrows, edges", "Move the camera"},
+            {"Click / drag box", "Select rovers"}, {"Right-click", "Drive, gather or build there"}, {"B, then 1-6", "Choose a building"}, {"R / Shift+click", "Turn it / place several"}, {"Delete / I", "Take down / idle rovers"}, {"W A S D, arrows, edges", "Move the camera"},
             {"Scroll or + / -", "Zoom"}, {"Q / E", "Turn the camera"}, {"Ctrl or Option + 1-9", "Save a group"},
             {"1-9 (twice to jump)", "Pick a group"}, {"Double-click / Ctrl+A", "All on screen / all"}, {"Space / X", "Center on / stop"},
             {"F / P / H", "Full screen / speed / help"}};
-        const float pw = 366 * s, ph = float(std::size(rows)) * line + 50 * s, x = size_.x - pad - pw, y = pad;
+        const float pw = 366 * s, ph = float(std::size(rows)) * line + 50 * s, x = size_.x - pad - pw, y = pad + top;
         ui.rect(x, y, pw, ph, panel);
         panels_.push_back({x, y, pw, ph});
         ui.rect(x, y, pw, 2 * s, edge);
@@ -343,13 +412,13 @@ void Game::buildUi(UiCanvas& ui, const RenderStats& st) {
         std::snprintf(b[0], 96, "%.0f frames/s · %.1f ms", double(gpuFps), double(frameMs));
         std::snprintf(b[1], 96, "Simulation step %.2f ms · step %u", double(simMs), sim_.tick());
         std::snprintf(b[2], 96, "%u of %zu rovers in view · %.2f M triangles", st.unitsDrawn, views_.size(), double(st.triangles) / 1e6);
-        ui.rect(pad, pad, 390 * s, 84 * s, panel);
-        for (int i = 0; i < 3; i++) ui.text(pad * 2, pad + (10 + float(i) * 22) * s, 15 * s, i ? dim : text, b[i]);
+        ui.rect(pad, pad + top, 390 * s, 84 * s, panel);
+        for (int i = 0; i < 3; i++) ui.text(pad * 2, top + pad + (10 + float(i) * 22) * s, 15 * s, i ? dim : text, b[i]);
     }
     if (toastAge_ < 2) {
         const float a = std::min(1.f, (2 - toastAge_) * 2), tw = ui.textWidth(17 * s, toast_) + 2 * pad;
-        ui.rect((size_.x - tw) / 2, size_.y - 130 * s, tw, 38 * s, rgba(0x120d0b, 0.78f * a));
-        ui.text((size_.x - tw) / 2 + pad, size_.y - 121 * s, 17 * s, rgba(0xf6ece4, a), toast_);
+        ui.rect((size_.x - tw) / 2, size_.y - 200 * s, tw, 38 * s, rgba(0x120d0b, 0.78f * a));
+        ui.text((size_.x - tw) / 2 + pad, size_.y - 191 * s, 17 * s, rgba(0xf6ece4, a), toast_);
     }
 }
 } // namespace rf

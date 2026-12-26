@@ -1,0 +1,483 @@
+// The colony on screen: buildings, deposits, pipes, placing, supplies and messages.
+#include "app/game.h"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <glm/gtc/constants.hpp>
+
+namespace rf {
+static const glm::vec3 kTeamBlue(0.030f, 0.125f, 0.42f);
+static const uint32_t kPanel = rgba(0x120d0b, 0.78f), kEdge = rgba(0xe08a50, 0.55f), kText = rgba(0xf6ece4), kDim = rgba(0xcdb9ab), kAccent = rgba(0x7dffd0), kBad = rgba(0xff8a70), kWarn = rgba(0xffc861);
+static const char* const kNames[kResources] = {"Ice", "Regolith", "Metals"};
+static const char* const kLower[kResources] = {"ice", "regolith", "metals"};
+enum Icon { IIce = 7, IPower = 10, IOxygen = 11, IPeople = 12, IRover = 13 };
+static int iconOf(const BuildingType& t) {
+    static const char* const ids[] = {"lander", "solar", "extractor", "greenhouse", "refinery", "storage", "dome"};
+    for (int i = 0; i < 7; i++) if (t.id == ids[i]) return i;
+    return 5;
+}
+static std::string num(i64 v) { return std::to_string(v); }
+static std::string reason(Placing p, const Sim& sim, u8 type) {
+    switch (p) {
+    case Placing::Ok: return "";
+    case Placing::Outside: return "Outside the map";
+    case Placing::Occupied: return "Something is in the way";
+    case Placing::Uneven: return "The ground is too uneven";
+    case Placing::OnDeposit: return "Too close to a deposit";
+    case Placing::NeedsIce: return "Must stand on a free ice deposit";
+    case Placing::TooFar: return "Too far: pipes reach " + num(sim.data().colony.pipeRange / kMetre) + " m";
+    case Placing::BlocksWay: return "Would block the way through";
+    default: break;
+    }
+    const size_t r = size_t(p) - size_t(Placing::Ice);
+    const i32 need = type < sim.data().buildings.size() ? sim.data().buildings[type].cost[r] - sim.colony(0).whole(Resource(r)) : 0;
+    return need > 0 ? "Needs " + num(need) + " more " + kLower[r] : std::string("Not enough ") + kLower[r];
+}
+static glm::vec4 turned(int quarter) { const float a = float(quarter) * glm::half_pi<float>(); return {0, std::sin(a / 2), 0, std::cos(a / 2)}; }
+
+void Game::initBase(const Renderer& r) {
+    buildingModel_.clear(); buildingTop_.clear();
+    for (const BuildingType& t : sim_.data().buildings) {
+        const int m = r.model(t.id) >= 0 ? r.model(t.id) : r.model("storage");
+        if (m < 0) fatal("No model for building " + t.id);
+        buildingModel_.push_back(m); buildingTop_.push_back(r.modelHeight(m));
+    }
+    static const char* const dep[kResources] = {"dep_ice", "dep_regolith", "dep_metals"};
+    for (size_t i = 0; i < kResources; i++) if ((depositModel_[i] = r.model(dep[i])) < 0) fatal("Deposit model missing");
+    if ((pipeModel_ = r.model("pipe")) < 0) fatal("Pipe model missing");
+}
+
+float Game::baseHeight(const Building& b) { // the slab sits on the highest point; its skirt reaches down
+    const auto it = baseHeight_.find(b.id);
+    if (it != baseHeight_.end()) return it->second;
+    const glm::vec2 c = toMetres(b.pos);
+    const float h = float(sim_.typeOf(b).size) * kCellSize / kMetre / 2 - 0.5f;
+    float y = -1e9f;
+    for (float z = -h; z <= h; z += 1) for (float x = -h; x <= h; x += 1) y = std::max(y, ground_.height(c.x + x, c.y + z));
+    return baseHeight_[b.id] = y + 0.02f;
+}
+
+u32 Game::buildingUnder(glm::vec2 px) const {
+    if (!sim_.hasColony()) return 0;
+    const glm::vec3 o = cam_.eye, d = cam_.ray(px);
+    u32 best = 0;
+    float bestT = 1e9f;
+    for (const Building& b : sim_.buildings()) {
+        const glm::vec3 c = sitePoint(b.pos);
+        const float h = float(sim_.typeOf(b).size) * kCellSize / kMetre / 2, top = b.done && b.type < buildingTop_.size() ? buildingTop_[b.type] * 0.85f : 1.5f;
+        const glm::vec3 lo = c - glm::vec3(h, 1, h), hi = c + glm::vec3(h, top, h), a = (lo - o) / d, e = (hi - o) / d, n = glm::min(a, e), f = glm::max(a, e);
+        const float t0 = std::max({n.x, n.y, n.z}), t1 = std::min({f.x, f.y, f.z});
+        if (t0 <= t1 && t1 > 0 && t0 < bestT) { bestT = t0; best = b.id; }
+    }
+    return best;
+}
+u32 Game::depositUnder(glm::vec2 px) const {
+    glm::vec3 hit;
+    if (!sim_.hasColony() || !cam_.pickGround(px, ground_, hit)) return 0;
+    const float reach = std::max(5.5f, 16 * density_ / cam_.pixelsPerMetre(hit));
+    for (const Deposit& d : sim_.deposits()) if (d.amount > 0 && !d.extractor && glm::length(toMetres(d.pos) - glm::vec2(hit.x, hit.z)) < reach) return d.id;
+    return 0;
+}
+
+// ---- actions ------------------------------------------------------------------
+void Game::startPlacing(u8 type) { placing_ = type; check_.age = 9; check_.at = {-1, -1}; }
+void Game::press(int action) {
+    if (action > 0 && action < int(sim_.data().buildings.size())) { startPlacing(placing_ == action ? 0 : u8(action)); return; }
+    if (action == TakeDown && building_) {
+        Command c; c.type = CommandType::Demolish; c.object = building_;
+        issue(c);
+        building_ = 0;
+    }
+    if (action == IdleRovers) {
+        std::vector<UnitId> idle;
+        for (const Unit& u : sim_.units()) if (u.owner == kPlayer && u.state == UnitState::Idle && u.work.job == Job::None) idle.push_back(u.id);
+        if (idle.empty()) toast("No idle rovers");
+        else {
+            building_ = deposit_ = 0;
+            const glm::vec3 p = unitPoint(idle[0]);
+            if (!cam_.visible(p, 1)) cam_.jumpTo({p.x, p.z});
+            sel_.set(std::move(idle));
+        }
+    }
+}
+void Game::placeHere(bool again) {
+    glm::vec3 hit;
+    if (!cam_.pickGround(mouse_, ground_, hit)) return;
+    const Vec2i at = sim_.snap(placing_, toSim(glm::clamp(glm::vec2(hit.x, hit.z), glm::vec2(1), glm::vec2(Ground::kQuads - 1))));
+    const Placing ok = sim_.canPlace(kPlayer, placing_, at);
+    if (ok != Placing::Ok) { check_.ok = ok; check_.at = at; check_.type = placing_; check_.age = 0; return; } // the reason is shown at the cursor
+    Command c;
+    c.type = CommandType::Place; c.building = placing_; c.target = at; c.turn = turn_;
+    c.units = sel_.ids();
+    if (c.units.empty()) { // nobody chosen: the two nearest, idle ones first
+        std::vector<std::pair<i64, UnitId>> near;
+        for (const Unit& u : sim_.units()) if (u.owner == kPlayer) near.emplace_back(i64(dist(u.pos, at)) + (u.work.job == Job::Build ? 400 : u.work.job == Job::Gather || u.state == UnitState::Moving ? 150 : 0) * i64(kMetre), u.id);
+        std::sort(near.begin(), near.end());
+        for (size_t i = 0; i < near.size() && i < 2; i++) c.units.push_back(near[i].second);
+    }
+    issue(c);
+    if (!again) { placing_ = 0; keys2_ = false; }
+    check_.age = 9;
+}
+void Game::readEvents() {
+    if (!sim_.hasColony()) return;
+    for (const Event& e : sim_.takeEvents()) {
+        if (e.player != kPlayer) continue;
+        const Building* b = sim_.findBuilding(e.object);
+        const Deposit* d = sim_.findDeposit(e.object);
+        switch (e.type) {
+        case EventType::Refused: say(reason(Placing(e.detail), sim_, 255), true); break;
+        case EventType::Finished: if (b) say(sim_.typeOf(*b).name + " finished"); break;
+        case EventType::DepositEmpty: if (d) say(std::string("A deposit of ") + kLower[d->kind] + " is used up", true); break;
+        case EventType::Arrived: say("New people have arrived"); break;
+        case EventType::Lost: say("One of your people has died: no oxygen", true); break;
+        case EventType::OxygenOut: say("Oxygen has run out", true); break;
+        }
+    }
+}
+void Game::updateBase(float dt) {
+    if (!sim_.hasColony()) return;
+    for (Message& m : messages_) m.age += dt;
+    std::erase_if(messages_, [](const Message& m) { return m.age > 9; });
+    if (building_ && !sim_.findBuilding(building_)) building_ = 0;
+    if (const Deposit* d = sim_.findDeposit(deposit_); d && (d->amount <= 0 || d->extractor)) deposit_ = 0;
+    const bool free = mouse_.x >= 0 && !overPanel(mouse_) && !dragging_ && !placing_;
+    hoverBuilding_ = free ? buildingUnder(mouse_) : 0;
+    hoverDeposit_ = free && !hoverBuilding_ ? depositUnder(mouse_) : 0;
+    ghostOn_ = false;
+    check_.age += dt;
+    glm::vec3 hit;
+    if (placing_ && mouse_.x >= 0 && !overPanel(mouse_) && cam_.pickGround(mouse_, ground_, hit)) {
+        ghostOn_ = true;
+        const Vec2i at = sim_.snap(placing_, toSim(glm::clamp(glm::vec2(hit.x, hit.z), glm::vec2(1), glm::vec2(Ground::kQuads - 1))));
+        // The full check takes a few milliseconds, so at most ten a second
+        const bool moved = !(at == check_.at) || check_.type != placing_;
+        if (check_.age > 0.3f || (moved && check_.age > 0.1f)) { check_.ok = sim_.canPlace(kPlayer, placing_, at); check_.age = 0; check_.type = placing_; }
+        check_.at = at;
+    }
+}
+
+// ---- drawing --------------------------------------------------------------------
+void Game::strip(std::vector<DecalVertex>& out, glm::vec2 a, glm::vec2 b, float width, glm::vec4 color) const {
+    const float len = glm::length(b - a);
+    if (len < 0.01f) return;
+    const glm::vec2 d = (b - a) / len, s = glm::vec2(-d.y, d.x) * width * 0.5f;
+    const int n = std::max(1, int(len / 1.5f));
+    const auto P = [&](float t, float k) { const glm::vec2 q = a + d * (len * t) + s * k; return glm::vec3(q.x, ground_.height(q.x, q.y) + 0.06f, q.y); };
+    for (int i = 0; i < n; i++) {
+        const float t0 = float(i) / float(n), t1 = float(i + 1) / float(n);
+        const DecalVertex A{P(t0, -1), {0, 0, 0, 0}, color}, B{P(t0, 1), {0, 1, 0, 0}, color}, C{P(t1, -1), {0, 0, 0, 0}, color}, D{P(t1, 1), {0, 1, 0, 0}, color};
+        for (const auto& v : {A, B, C, B, D, C}) out.push_back(v);
+    }
+}
+void Game::outline(std::vector<DecalVertex>& out, glm::vec2 c, float h, float width, glm::vec4 color) const {
+    const glm::vec2 p[4] = {{c.x - h, c.y - h}, {c.x + h, c.y - h}, {c.x + h, c.y + h}, {c.x - h, c.y + h}};
+    for (int i = 0; i < 4; i++) strip(out, p[i], p[(i + 1) % 4], width, color);
+}
+
+void Game::drawBase(Renderer& r) {
+    const auto wide = [&](glm::vec3 p, float metres, float px) { return std::max(metres, px * density_ / cam_.pixelsPerMetre(p)); };
+    const glm::vec4 pick(0.25f, 1.25f, 0.80f, 0.95f), hover(0.9f, 1.1f, 1.0f, 0.5f);
+    const Colony& col = sim_.colony(kPlayer);
+    for (const Deposit& d : sim_.deposits()) {
+        if (d.amount <= 0 || d.extractor) continue;
+        const glm::vec3 p = sitePoint(d.pos);
+        const float left = 0.45f + 0.55f * std::sqrt(float(d.amount) / float(d.full));
+        r.models.push_back({depositModel_[d.kind], p, turned(int(d.id)), glm::vec3(1), left, 800, true, true});
+        if (d.id == deposit_ || d.id == hoverDeposit_) ring(r.decals, p, 6, wide(p, 0.26f, 2.6f), d.id == deposit_ ? pick : hover);
+    }
+    u64 signature = 1;
+    for (const Building& b : sim_.buildings()) {
+        const BuildingType& t = sim_.typeOf(b);
+        const glm::vec2 c = toMetres(b.pos);
+        const glm::vec3 p(c.x, baseHeight(b), c.y);
+        const float half = float(t.size) * kCellSize / kMetre / 2, full = buildingTop_[b.type];
+        const float top = b.done ? 800 : 0.32f + full * float(b.progress) / float(std::max(1, t.buildTicks));
+        const bool lit = b.done && b.running != Running::Cut && (t.powerUse == 0 || (b.running == Running::Working && col.speed > 0));
+        r.models.push_back({buildingModel_[b.type], p, turned(b.turn), kTeamBlue, 1, top, lit});
+        if (!b.done) outline(r.decals, c, half, wide(p, 0.2f, 2), {1.3f, 0.75f, 0.2f, 0.7f});
+        if (b.id == building_ || b.id == hoverBuilding_) outline(r.decals, c, half + 0.9f, wide(p, 0.28f, 2.6f), b.id == building_ ? pick : hover);
+        signature = (signature ^ (u64(b.id) << 32 | b.pipeTo)) * 0x100000001b3ull;
+    }
+    if (signature != pipesFor_) { // lay the pipes again only when the network changes
+        pipesFor_ = signature;
+        pipes_.clear();
+        const auto covered = [&](glm::vec2 q) { for (const Building& b : sim_.buildings()) { const glm::vec2 c = glm::abs(toMetres(b.pos) - q); const float h = float(sim_.typeOf(b).size) * kCellSize / kMetre / 2 - 0.6f; if (c.x < h && c.y < h) return true; } return false; };
+        for (const Building& b : sim_.buildings()) if (const Building* o = sim_.findBuilding(b.pipeTo)) {
+            const glm::vec2 a = toMetres(b.pos), e = toMetres(o->pos), d = glm::normalize(e - a);
+            const int n = int(glm::length(e - a) / 2);
+            const float step = glm::length(e - a) / float(std::max(n, 1));
+            for (int i = 0; i < n; i++) {
+                const glm::vec2 q0 = a + d * step * float(i), q1 = q0 + d * step, m = (q0 + q1) * 0.5f;
+                if (covered(m)) continue;
+                const float y0 = ground_.height(q0.x, q0.y), y1 = ground_.height(q1.x, q1.y);
+                const glm::vec3 f = glm::normalize(glm::vec3(d.x * step, y1 - y0, d.y * step)), side = glm::normalize(glm::cross(f, glm::vec3(0, 1, 0)));
+                const glm::quat q = glm::quat_cast(glm::mat3(f, glm::cross(side, f), side));
+                pipes_.push_back({pipeModel_, {m.x, (y0 + y1) / 2, m.y}, {q.x, q.y, q.z, q.w}, kTeamBlue, 1.04f});
+            }
+        }
+    }
+    r.models.insert(r.models.end(), pipes_.begin(), pipes_.end());
+    // Loads on the rovers' roofs
+    for (size_t i = 0; i < views_.size(); i++) {
+        const Work& w = sim_.units()[i].work;
+        if (!w.cargo) continue;
+        const View& v = views_[i];
+        r.models.push_back({depositModel_[w.cargoKind], v.pos + v.rot * glm::vec3(0.75f, 2.52f, 0), {v.rot.x, v.rot.y, v.rot.z, v.rot.w}, glm::vec3(1), 0.10f + 0.10f * float(w.cargo) / float(sim_.data().colony.load), 800, true, true});
+    }
+    if (ghostOn_) {
+        const BuildingType& t = sim_.data().buildings[placing_];
+        const bool ok = check_.ok == Placing::Ok;
+        const glm::vec3 color = ok ? glm::vec3(0.25f, 1.2f, 0.75f) : glm::vec3(1.5f, 0.22f, 0.12f);
+        const glm::vec2 c = toMetres(check_.at);
+        const float half = float(t.size) * kCellSize / kMetre / 2;
+        glm::vec3 p = sitePoint(check_.at);
+        for (float a : {-1.f, 1.f}) for (float b : {-1.f, 1.f}) p.y = std::max(p.y, ground_.height(c.x + a * half, c.y + b * half));
+        r.models.push_back({buildingModel_[placing_], p, turned(turn_), color, 1, 800, true, false, true});
+        outline(r.decals, c, half, wide(p, 0.25f, 2.5f), glm::vec4(color, 0.9f));
+        const Building* near = nullptr;
+        for (const Building& b : sim_.buildings()) if (!near || dist2(b.pos, check_.at) < dist2(near->pos, check_.at)) near = &b;
+        if (near && check_.ok != Placing::TooFar) strip(r.decals, c, toMetres(near->pos), wide(p, 0.35f, 2.5f), glm::vec4(color, 0.6f));
+    }
+}
+
+// ---- interface --------------------------------------------------------------------
+std::string Game::workText(const Unit& u) const {
+    const Work& w = u.work;
+    const std::string load = w.cargo ? ", " + num(w.cargo) + " " + kLower[w.cargoKind] + " on board" : "";
+    if (w.job == Job::Build) { const Building* b = sim_.findBuilding(w.building); return (w.phase == Phase::Load ? "Building: " : "Driving to build: ") + (b ? sim_.typeOf(*b).name : "") + load; }
+    const Deposit* d = sim_.findDeposit(w.deposit);
+    const std::string kind = d ? kLower[d->kind] : "";
+    if (w.phase == Phase::Unload && w.timer > 0 && sim_.colony(u.owner).whole(w.cargoKind) >= sim_.colony(u.owner).capacity) return "Waiting: the stores are full of " + std::string(kLower[w.cargoKind]);
+    return (w.phase == Phase::Go ? "Driving to the " + kind : w.phase == Phase::Load ? "Loading " + kind : w.phase == Phase::Home ? "Bringing it home" : "Unloading") + load;
+}
+
+static std::string stateText(const Building& b, const Sim& sim, bool& bad) {
+    const BuildingType& t = sim.typeOf(b);
+    const Colony& c = sim.colony(b.owner);
+    bad = true;
+    switch (b.running) {
+    case Running::Site: break;
+    case Running::Cut: return "Cut off: no pipe reaches it";
+    case Running::NoCrew: return "Needs " + num(t.crew) + " free people";
+    case Running::NoInput: for (size_t r = 0; r < kResources; r++) if (t.use[r]) return std::string("Needs ") + kLower[r]; return "Needs supplies";
+    case Running::Full: bad = false; return t.oxygenMake ? "Waiting: oxygen tanks are full" : "Waiting: the stores are full";
+    case Running::Empty: return "The ice is used up";
+    case Running::Working:
+        if (t.powerUse && c.speed <= 0) return "No power";
+        if (t.powerUse && c.speed < 1000) return "Low power: runs at " + num(c.speed / 10) + "%";
+        bad = false;
+        return t.powerUse ? "Working" : "Ready";
+    }
+    bad = false;
+    return "Under construction, " + num(i64(b.progress) * 100 / std::max(1, t.buildTicks)) + "%";
+}
+
+float Game::drawSiteCard(UiCanvas& ui) {
+    const float s = uiScale(), pad = 16 * s;
+    const Building* b = sim_.findBuilding(building_);
+    const Deposit* d = sim_.findDeposit(deposit_);
+    if (!sel_.ids().empty() || (!b && !d)) return 0;
+    const float w = 372 * s, h = (b ? 122 : 84) * s, x = pad, y = size_.y - pad - h, ic = 74 * s;
+    ui.rect(x, y, w, h, kPanel);
+    ui.rect(x, y, 3 * s, h, kAccent);
+    panels_.push_back({x, y, w, h});
+    const float tx = x + ic + 18 * s;
+    if (d) {
+        ui.icon(IIce + int(d->kind), x + 8 * s, y + 5 * s, ic);
+        ui.text(tx, y + 14 * s, 21 * s, kText, std::string(kNames[d->kind]) + " deposit");
+        ui.text(tx, y + 46 * s, 14.5f * s, kDim, num(d->amount) + " of " + num(d->full) + " left");
+        return h;
+    }
+    const BuildingType& t = sim_.typeOf(*b);
+    ui.icon(iconOf(t), x + 8 * s, y + 8 * s, ic);
+    ui.text(tx, y + 11 * s, 21 * s, kText, t.name);
+    bool bad = false;
+    const std::string st = stateText(*b, sim_, bad);
+    ui.text(tx, y + 41 * s, 14.5f * s, bad ? kBad : kAccent, st);
+    std::vector<std::string> facts;
+    for (size_t r = 0; r < kResources; r++) if (t.use[r]) facts.push_back("uses " + num(t.use[r]) + " " + kLower[r] + "/min");
+    for (size_t r = 0; r < kResources; r++) if (t.make[r]) facts.push_back("makes " + num(t.make[r]) + " " + kLower[r] + "/min");
+    if (t.oxygenMake) facts.push_back("makes " + num(t.oxygenMake) + " oxygen/min");
+    if (t.powerMake) facts.push_back("makes " + num(t.powerMake) + " kW");
+    if (t.powerUse) facts.push_back("uses " + num(t.powerUse) + " kW");
+    if (t.housing) facts.push_back("homes for " + num(t.housing));
+    if (t.store) facts.push_back("stores " + num(t.store));
+    std::string line;
+    float ly = y + 63 * s;
+    for (size_t i = 0; i < facts.size(); i++) {
+        const std::string next = line.empty() ? facts[i] : line + " · " + facts[i];
+        if (!line.empty() && ui.textWidth(13 * s, next) > w - ic - 30 * s) { ui.text(tx, ly, 13 * s, kDim, line); ly += 17 * s; line = facts[i]; }
+        else line = next;
+    }
+    ui.text(tx, ly, 13 * s, kDim, line);
+    if (b->type != 0) {
+        const Rect q{x + w - 104 * s, y + h - 26 * s, 96 * s, 20 * s};
+        ui.rect(q.x, q.y, q.w, q.h, rgba(0x6b2a1c, 0.85f));
+        const std::string label = b->progress ? "Take down" : "Cancel";
+        ui.text(q.x + (q.w - ui.textWidth(13 * s, label)) / 2, q.y + 3 * s, 13 * s, kText, label);
+        buttons_.push_back({q, TakeDown});
+    }
+    return h;
+}
+
+void Game::buildBaseUi(UiCanvas& ui) {
+    const float s = uiScale(), pad = 16 * s, bar = 50 * s;
+    const Colony& c = sim_.colony(kPlayer);
+    const auto& types = sim_.data().buildings;
+
+    // Labels over buildings in the world: progress, or why it stands still
+    for (const Building& b : sim_.buildings()) {
+        const BuildingType& t = sim_.typeOf(b);
+        glm::vec2 q;
+        const glm::vec3 at = sitePoint(b.pos) + glm::vec3(0, (b.done ? buildingTop_[b.type] : buildingTop_[b.type] * float(b.progress) / float(std::max(1, t.buildTicks))) + 1.2f, 0);
+        if (!cam_.visible(at, 1) || !cam_.project(at, q)) continue;
+        bool bad = false;
+        const std::string st = stateText(b, sim_, bad);
+        if (!b.done) {
+            const float w = 74 * s, k = float(b.progress) / float(std::max(1, t.buildTicks));
+            ui.rect(q.x - w / 2, q.y - 8 * s, w, 8 * s, kPanel);
+            ui.rect(q.x - w / 2 + 1.5f * s, q.y - 6.5f * s, (w - 3 * s) * k, 5 * s, kAccent);
+        } else if (bad && cam_.dist < 230) {
+            const float w = ui.textWidth(13 * s, st) + 14 * s;
+            ui.rect(q.x - w / 2, q.y - 22 * s, w, 21 * s, rgba(0x3a120b, 0.85f));
+            ui.text(q.x - w / 2 + 7 * s, q.y - 19 * s, 13 * s, kBad, st);
+        }
+    }
+
+    // Supplies
+    ui.rect(0, 0, size_.x, bar, rgba(0x120d0b, 0.86f));
+    ui.rect(0, bar - 1.5f * s, size_.x, 1.5f * s, kEdge);
+    panels_.push_back({0, 0, size_.x, bar});
+    int idle = 0;
+    for (const Unit& u : sim_.units()) idle += u.owner == kPlayer && u.state == UnitState::Idle && u.work.job == Job::None;
+    const int net = c.oxygenMake - c.oxygenUse;
+    struct Item { int icon; std::string big, small; uint32_t color; };
+    std::vector<Item> items;
+    for (size_t r = 0; r < kResources; r++) items.push_back({IIce + int(r), num(c.whole(Resource(r))), std::string(kNames[r]) + ", max " + num(c.capacity), c.whole(Resource(r)) >= c.capacity ? kWarn : kText});
+    items.push_back({IPower, num(c.powerUse) + " / " + num(c.powerMake) + " kW", c.speed < 1000 ? "Power short: " + num(c.speed / 10) + "% speed" : "Power used / made", c.speed < 1000 ? kBad : kText});
+    items.push_back({IOxygen, num(c.wholeOxygen()) + "  " + (net >= 0 ? "+" : "-") + num(std::abs(net)) + "/min", "Oxygen, max " + num(c.oxygenCapacity), c.wholeOxygen() == 0 && c.people ? kBad : net < 0 && c.wholeOxygen() * 60 < -net * 120 ? kWarn : kText});
+    items.push_back({IPeople, num(c.people) + " / " + num(c.housing), c.crew ? num(c.crew) + " working" : "People / homes", kText});
+    items.push_back({IRover, num(idle), idle == 1 ? "Idle rover" : "Idle rovers", idle ? kWarn : kText});
+    static const float wide[] = {122, 122, 122, 172, 172, 122, 112};
+    float all = 0;
+    for (float v : wide) all += v;
+    const float k = std::min(1.f, (size_.x - 2 * pad) / (all * s));
+    float x = pad;
+    for (size_t i = 0; i < items.size(); i++) {
+        const float w = wide[i] * s * k, ic = 34 * s * k, z = s * k;
+        ui.icon(items[i].icon, x, (bar - ic) / 2, ic);
+        ui.text(x + ic + 6 * z, 7 * s, 18 * z, items[i].color, items[i].big);
+        ui.text(x + ic + 6 * z, 29 * s, 11.5f * z, kDim, items[i].small);
+        if (items[i].icon == IRover) buttons_.push_back({{x, 0, w, bar}, IdleRovers});
+        x += w;
+    }
+
+    // Warnings and news, top left
+    float y = bar + 12 * s + (showStats ? 100 * s : 0);
+    const auto note = [&](const std::string& t, uint32_t color, float a) {
+        const float w = ui.textWidth(15 * s, t) + 24 * s;
+        ui.rect(pad, y, w, 27 * s, rgba(0x120d0b, 0.78f * a));
+        ui.rect(pad, y, 3 * s, 27 * s, color);
+        ui.text(pad + 12 * s, y + 5 * s, 15 * s, (color == kEdge ? rgba(0xf6ece4, a) : (color & 0xffffff) | uint32_t(a * 255) << 24), t);
+        y += 31 * s;
+    };
+    if (c.people && net < 0) {
+        const int left = c.wholeOxygen() * 60 / -net;
+        if (c.oxygen <= 0) note("No oxygen! People die unless a greenhouse runs", kBad, 1);
+        else if (left < 240) note("Oxygen lasts " + (left >= 60 ? num(left / 60) + " min " : std::string()) + num(left % 60) + " s. Build a greenhouse", left < 90 ? kBad : kWarn, 1);
+    }
+    for (const Message& m : messages_) note(m.text, m.warn ? kWarn : kEdge, std::min(1.f, (9 - m.age)));
+
+    // Build menu, bottom centre, kept clear of the panel on the left
+    const size_t n = types.size() - 1;
+    const float left = 372 * s + 2 * pad, room = size_.x - left - pad;
+    const float cw = std::min(116 * s, room / float(std::max<size_t>(n, 1))), z = cw / 116, ch = 118 * z;
+    const float mx = std::max(left, (size_.x - cw * float(n)) / 2), my = size_.y - pad - ch;
+    ui.rect(mx, my, cw * float(n), ch, kPanel);
+    ui.rect(mx, my, cw * float(n), 2 * s, kEdge);
+    panels_.push_back({mx, my, cw * float(n), ch});
+    size_t over = 0;
+    for (size_t i = 1; i <= n; i++) {
+        const BuildingType& t = types[i];
+        const Rect q{mx + float(i - 1) * cw, my, cw, ch};
+        const bool in = mouse_.x >= q.x && mouse_.x < q.x + q.w && mouse_.y >= q.y && mouse_.y < q.y + q.h;
+        if (in) over = i;
+        bool pay = true;
+        for (size_t r = 0; r < kResources; r++) pay = pay && c.whole(Resource(r)) >= t.cost[r];
+        if (placing_ == i) ui.rect(q.x + 2 * z, q.y + 2 * z, cw - 4 * z, ch - 4 * z, rgba(0x7dffd0, 0.22f));
+        else if (in) ui.rect(q.x + 2 * z, q.y + 2 * z, cw - 4 * z, ch - 4 * z, rgba(0xffffff, 0.08f));
+        ui.icon(iconOf(t), q.x + (cw - 66 * z) / 2, q.y + 5 * z, 66 * z, pay ? 1.f : 0.45f);
+        ui.text(q.x + (cw - ui.textWidth(13.5f * z, t.name)) / 2, q.y + 73 * z, 13.5f * z, pay ? kText : kDim, t.name);
+        float need = 0;
+        for (size_t r = 0; r < kResources; r++) if (t.cost[r]) need += 17 * z + ui.textWidth(12.5f * z, num(t.cost[r])) + 5 * z;
+        float qx = q.x + (cw - need + 5 * z) / 2;
+        for (size_t r = 0; r < kResources; r++) if (t.cost[r]) {
+            ui.icon(IIce + int(r), qx, q.y + 93 * z, 17 * z);
+            qx += 17 * z + ui.text(qx + 17 * z, q.y + 94 * z, 12.5f * z, c.whole(Resource(r)) >= t.cost[r] ? kDim : kBad, num(t.cost[r])) + 5 * z;
+        }
+        if (keys2_) { ui.rect(q.x + 6 * z, q.y + 7 * z, 19 * z, 19 * z, rgba(0x7dffd0, 0.95f)); ui.text(q.x + 11.5f * z, q.y + 8 * z, 15 * z, rgba(0x10201a), num(i64(i))); }
+        buttons_.push_back({q, int(i)});
+    }
+    std::string hint;
+    if (over) hint = types[over].about + (types[over].powerUse ? ". Uses " + num(types[over].powerUse) + " kW" : "");
+    else if (placing_) {
+        hint = types[placing_].name + ": click to place · R turns it · Esc cancels";
+    } else if (keys2_) hint = "Press 1-" + num(i64(n)) + " to choose a building";
+    else if (!sel_.ids().empty() && hoverDeposit_) hint = std::string("Right-click to gather ") + kLower[sim_.findDeposit(hoverDeposit_)->kind];
+    else if (!sel_.ids().empty() && hoverBuilding_ && !sim_.findBuilding(hoverBuilding_)->done) hint = "Right-click to help build";
+    else if (!sel_.ids().empty() && hoverBuilding_ && sim_.typeOf(*sim_.findBuilding(hoverBuilding_)).dropOff) {
+        for (UnitId id : sel_.ids()) if (sim_.find(id)->work.cargo) { hint = "Right-click to unload here"; break; }
+    }
+    if (ghostOn_ && check_.ok != Placing::Ok) {
+        const std::string why = reason(check_.ok, sim_, placing_);
+        const float w = ui.textWidth(14.5f * s, why) + 18 * s, hx = std::min(mouse_.x + 18 * s, size_.x - w - pad), hy = std::max(bar + 4 * s, mouse_.y - 34 * s);
+        ui.rect(hx, hy, w, 26 * s, rgba(0x3a120b, 0.9f));
+        ui.text(hx + 9 * s, hy + 4.5f * s, 14.5f * s, kBad, why);
+    }
+    if (!hint.empty()) {
+        const float w = ui.textWidth(14.5f * s, hint) + 24 * s, hx = std::clamp(mx + (cw * float(n) - w) / 2, pad, std::max(pad, size_.x - pad - w));
+        ui.rect(hx, my - 34 * s, w, 27 * s, kPanel);
+        ui.text(hx + 12 * s, my - 29 * s, 14.5f * s, kText, hint);
+    }
+}
+
+glm::vec2 Game::buttonPoint(int action) const {
+    for (const Button& b : buttons_) if (b.action == action) return glm::vec2(b.r.x + b.r.w / 2, b.r.y + b.r.h / 2) / density_;
+    return {-1, -1};
+}
+
+float Game::demoBase(int count) {
+    float longest = 0;
+    const auto type = [&](const char* id) { for (size_t i = 0; i < sim_.data().buildings.size(); i++) if (sim_.data().buildings[i].id == id) return static_cast<u8>(i); return u8(0); };
+    const auto place = [&](u8 t, Vec2i by) {
+        for (i32 r = 0; r < 26; r++) for (i32 y = -r; y <= r; y++) for (i32 x = -r; x <= r; x += std::abs(y) == r ? 1 : std::max(1, 2 * r)) {
+            const Vec2i p{by.x + x * 4 * kMetre, by.y + y * 4 * kMetre};
+            if (sim_.canPlace(kPlayer, t, p) != Placing::Ok) continue;
+            Command c; c.type = CommandType::Place; c.building = t; c.target = p; c.turn = static_cast<u8>((x + y) & 3);
+            issue(c);
+            const auto began = std::chrono::steady_clock::now();
+            sim_.step();
+            longest = std::max(longest, std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - began).count());
+            tickViews(); readEvents();
+            return;
+        }
+    };
+    const Vec2i home = sim_.buildings()[0].pos;
+    const Deposit* ice = nullptr;
+    for (const Deposit& d : sim_.deposits()) if (d.kind == Ice && (!ice || dist2(d.pos, home) < dist2(ice->pos, home))) ice = &d;
+    if (ice) {
+        const Vec2i to = ice->pos;
+        for (int i = 0; i < 5 && sim_.canPlace(kPlayer, type("extractor"), to) == Placing::TooFar; i++) {
+            const Building* from = &sim_.buildings()[0];
+            for (const Building& b : sim_.buildings()) if (dist2(b.pos, to) < dist2(from->pos, to)) from = &b;
+            const Vec2i d = normalize(to.x - from->pos.x, to.y - from->pos.y);
+            place(type("solar"), {from->pos.x + d.x * 2, from->pos.y + d.y * 2});
+        }
+        place(type("extractor"), to);
+    }
+    static const char* const order[] = {"solar", "greenhouse", "dome", "solar", "refinery", "storage", "solar", "dome"};
+    for (int i = 0; int(sim_.buildings().size()) < count && i < count * 2; i++) place(type(order[size_t(i) % std::size(order)]), home);
+    return longest;
+}
+} // namespace rf

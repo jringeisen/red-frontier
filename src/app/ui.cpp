@@ -7,9 +7,16 @@ void UiCanvas::load(const std::string& dir) {
     int n = 0;
     stbi_uc* px = stbi_load((dir + "/ui/font.png").c_str(), &aw, &ah, &n, 1);
     if (!px) fatal("Missing assets/ui/font.png");
-    atlas.assign(px, px + size_t(aw) * size_t(ah));
-    stbi_image_free(px);
-    for (int y = ah - 8; y < ah; y++) for (int x = aw - 8; x < aw; x++) atlas[size_t(y * aw + x)] = 255; // solid patch for rectangles
+    fontH_ = ah;
+    int iw = 0, ih = 0;
+    stbi_uc* ic = stbi_load((dir + "/ui/icons.png").c_str(), &iw, &ih, &n, 4);
+    if (!ic || iw != aw) fatal("Missing or wrong assets/ui/icons.png");
+    ah += ih;
+    atlas.resize(size_t(aw) * size_t(ah) * 4);
+    for (size_t i = 0; i < size_t(aw) * size_t(fontH_); i++) for (size_t k = 0; k < 4; k++) atlas[i * 4 + k] = px[i];
+    for (size_t i = 0, o = size_t(aw) * size_t(fontH_) * 4; i < size_t(iw) * size_t(ih) * 4; i++) atlas[o + i] = i % 4 == 3 ? ic[i] : uint8_t(ic[i] * ic[i | 3] / 255);
+    stbi_image_free(px); stbi_image_free(ic);
+    for (int y = fontH_ - 8; y < fontH_; y++) for (int x = aw - 8; x < aw; x++) for (int k = 0; k < 4; k++) atlas[size_t(y * aw + x) * 4 + size_t(k)] = 255; // solid patch for rectangles
     std::ifstream f(dir + "/ui/font.txt");
     std::string tag;
     f >> tag >> size_;
@@ -31,9 +38,15 @@ static uint32_t nextCp(const std::string& s, size_t& i) {
     return v;
 }
 void UiCanvas::rect(float x, float y, float w, float h, uint32_t c) {
-    const glm::vec2 uv((float(aw) - 4) / float(aw), (float(ah) - 4) / float(ah));
+    const glm::vec2 uv((float(aw) - 4) / float(aw), (float(fontH_) - 4) / float(ah));
     const UiVertex a{{x, y}, uv, c}, b{{x + w, y}, uv, c}, d{{x, y + h}, uv, c}, e{{x + w, y + h}, uv, c};
     for (const auto& v : {a, b, d, b, e, d}) verts.push_back(v);
+}
+void UiCanvas::icon(int n, float x, float y, float size, float a) {
+    constexpr float cell = 192;
+    const float u = float(n % 5) * cell, v = float(fontH_) + float(n / 5) * cell;
+    const auto P = [&](float i, float j) { return UiVertex{{x + i * size, y + j * size}, {(u + 1 + i * (cell - 2)) / float(aw), (v + 1 + j * (cell - 2)) / float(ah)}, rgba(0xffffff, a)}; };
+    for (const auto& q : {P(0, 0), P(1, 0), P(0, 1), P(1, 0), P(1, 1), P(0, 1)}) verts.push_back(q);
 }
 void UiCanvas::frame(float x, float y, float w, float h, float t, uint32_t c) {
     rect(x, y, w, t, c); rect(x, y + h - t, w, t, c); rect(x, y + t, t, h - 2 * t, c); rect(x + w - t, y + t, t, h - 2 * t, c);

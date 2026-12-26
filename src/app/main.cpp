@@ -17,13 +17,14 @@ static double msSince(Clock::time_point a) { return std::chrono::duration<double
 
 struct Options {
     u64 seed = 1; int units = 0; uint32_t w = 0, h = 0; std::string playtest, shot; bool bench = false, debug = false, hud = true;
-    float cx = -1, cz = -1, dist = 0, yaw = 0.55f; float run = 0, seconds = 0; bool noVsync = false, windowTest = false; float scale = 0; // 0: automatic
+    float cx = -1, cz = -1, dist = 0, yaw = 0.55f; float run = 0, seconds = 0; bool noVsync = false, windowTest = false; int base = 0; float scale = 0; // 0: automatic
 };
 static void usage() {
     std::puts("red_frontier [--seed N] [--units N]\n"
               "  --playtest DIR      play automatically, save pictures in DIR\n"
               "  --bench             measure speed (add --units 500 --size 3456x2234)\n"
               "  --shot FILE.png     draw one picture and quit; with --cam X,Z,DISTANCE,TURN --run SECONDS --no-hud\n"
+              "  --base N            a ready-made base of N buildings, for --shot and --bench\n"
               "  --size WxH  --gpu-debug\n"
               "  --scale 0.5..1      fix the 3D resolution (normally chosen automatically to hold 60 frames/s)\n"
               "  --seconds N         close the window after N seconds and print its frame rate (--no-vsync for no cap)\n"
@@ -51,18 +52,26 @@ static glm::vec2 openSpot(const Game& g, float away) { // drivable place roughly
 
 static int bench(Renderer& r, const Options& o) {
     const uint32_t w = o.w ? o.w : 3456, h = o.h ? o.h : 2234;
-    Game g(findDir("data"), o.seed, o.units ? o.units : 500);
+    Game g(findDir("data"), o.seed, o.units ? o.units : 500, o.base ? Game::Mode::Sandbox : Game::Mode::DrivingOnly);
     r.init(nullptr, false, findDir("assets"), g.ground());
     g.resize(w, h, 2);
     g.edgePan = false;
     g.start(r);
-    std::printf("Speed test: %zu rovers, %ux%u, 3D at %.0f%%, 4x anti-aliasing, all driving\n", g.sim().units().size(), w, h, double(r.renderScale * 100));
+    if (o.base) { g.demoBase(o.base); std::printf("%zu buildings\n", g.sim().buildings().size()); }
+    std::printf("Speed test: %zu rovers, %ux%u, 3D at %.0f%%, 4x anti-aliasing, all driving%s\n", g.sim().units().size(), w, h, double(r.renderScale * 100), o.base ? " through a base" : "");
     std::printf("%-22s %10s %10s %10s %9s %9s %8s %7s\n", "view", "avg frame", "slowest 1%", "frames/s", "CPU", "sim step", "in view", "M tris");
     for (const auto& [name, dist] : {std::pair{"close (25 m)", 25.f}, {"normal (90 m)", 90.f}, {"crowd (160 m)", 160.f}, {"whole area (340 m)", 340.f}}) {
-        crowdDrive(g, openSpot(g, 300));
+        if (o.base) { // the worst case for a colony: the whole crowd drives back and forth through the base in view
+            static float side = 1;
+            const glm::vec2 home = toMetres(g.sim().buildings()[0].pos);
+            if (side == 1) { crowdDrive(g, home); for (int i = 0; i < 2400; i++) g.update(1.f / 60); }
+            crowdDrive(g, home + glm::vec2(side * 45, side * 30));
+            side = side > 0 ? -1.f : 1.5f;
+        } else crowdDrive(g, openSpot(g, 300));
         for (int i = 0; i < 240; i++) g.update(1.f / 60); // let them spread out and raise dust
         glm::vec2 mid(0);
         for (const Unit& u : g.sim().units()) mid += toMetres(u.pos) / float(g.sim().units().size());
+        if (o.base) mid = toMetres(g.sim().buildings()[0].pos);
         g.camera().lookAt(mid, dist, 0.55f);
         for (int i = 0; i < 20; i++) { g.update(1.f / 60); g.render(r, false); }
         SDL_WaitForGPUIdle(r.gpu.dev);
@@ -86,6 +95,17 @@ static int bench(Renderer& r, const Options& o) {
         std::printf("%-22s %7.2f ms %7.2f ms %10.0f %6.2f ms %6.2f ms %8u %7.2f\n", name, avg, t[t.size() * 99 / 100], 1000 / avg, cpu / double(t.size()), sim / std::max(1, steps), r.stats().unitsDrawn, r.stats().triangles / 1e6);
         std::fflush(stdout);
     }
+    if (o.base) { // how long the game stops when a building goes up while everyone is driving
+        crowdDrive(g, toMetres(g.sim().buildings()[0].pos) + glm::vec2(60, 0));
+        for (int i = 0; i < 120; i++) g.update(1.f / 60);
+        const size_t n = g.sim().buildings().size();
+        float worst = 0; int placed = 0;
+        for (int i = 0; i < 5; i++) {
+            worst = std::max(worst, g.demoBase(int(g.sim().buildings().size()) + 1));
+        }
+        placed = int(g.sim().buildings().size() - n);
+        std::printf("%d more buildings placed while driving: longest step %.1f ms\n", placed, double(worst));
+    }
     r.shutdown();
     return 0;
 }
@@ -107,6 +127,7 @@ int main(int argc, char** argv) {
         else if (a == "--seconds") o.seconds = float(std::atof(next()));
         else if (a == "--window-test") { o.windowTest = true; o.seconds = 9; }
         else if (a == "--scale") o.scale = std::clamp(float(std::atof(next())), 0.5f, 1.f);
+        else if (a == "--base") o.base = std::clamp(std::atoi(next()), 0, 200);
         else if (a == "--no-vsync") o.noVsync = true;
         else if (a == "--gpu-debug") o.debug = true;
         else { usage(); return a == "--help" ? 0 : 2; }
@@ -125,12 +146,13 @@ int main(int argc, char** argv) {
             code = runPlaytest(r, o.seed, o.playtest, findDir("assets"), findDir("data"), o.w ? o.w : 1920, o.h ? o.h : 1200);
         } else if (o.bench) code = bench(r, o);
         else if (!o.shot.empty()) {
-            Game g(findDir("data"), o.seed, o.units);
+            Game g(findDir("data"), o.seed, o.units, o.base ? Game::Mode::Sandbox : Game::Mode::Colony);
             r.init(nullptr, o.debug, findDir("assets"), g.ground());
             g.resize(o.w ? o.w : 1920, o.h ? o.h : 1200, 2);
             g.edgePan = false; g.showHelp = o.hud;
             if (o.dist > 0) g.camera().lookAt(o.cx < 0 ? toMetres(g.sim().terrain().start()) : glm::vec2(o.cx, o.cz), o.dist, o.yaw);
             g.start(r);
+            if (o.base) { g.demoBase(o.base); for (int i = 0; i < 60; i++) g.update(1.f / 60); }
             if (o.run > 0) crowdDrive(g, openSpot(g, 260));
             for (int i = 0; i < int(o.run * 60); i++) {
                 g.update(1.f / 60);

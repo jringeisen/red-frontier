@@ -17,9 +17,7 @@ void Renderer::init(SDL_Window* window, bool debug, const std::string& dir, cons
     loadTextures(dir);
     loadModels(dir);
     ui.load(dir);
-    std::vector<uint8_t> px(ui.atlas.size() * 4);
-    for (size_t i = 0; i < ui.atlas.size(); i++) for (size_t k = 0; k < 4; k++) px[i * 4 + k] = ui.atlas[i];
-    font_ = gpu.texture2D(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, uint32_t(ui.aw), uint32_t(ui.ah), {px.data()}, 4, true);
+    font_ = gpu.texture2D(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, uint32_t(ui.aw), uint32_t(ui.ah), {ui.atlas.data()}, 4, true);
 
     SDL_GPUSamplerCreateInfo si{};
     si.min_filter = si.mag_filter = SDL_GPU_FILTER_LINEAR;
@@ -128,6 +126,9 @@ void Renderer::makePipelines() {
     pTerrainSh_ = make({"terrain.vert", "empty.frag", {0, 1}, {}, tb, ta, kHdr, false, true, true, false, true});
     pMesh_ = make({"mesh.vert", "mesh.frag", {0, 1}, {1, 1}, mb, ma, kHdr, true, true, true, false, false, true});
     pMeshSh_ = make({"mesh.vert", "empty.frag", {0, 1}, {}, mb, ma, kHdr, false, true, true, false, true});
+    pRover_ = make({"mesh.vert", "rover.frag", {0, 1}, {1, 1}, mb, ma, kHdr, true, true, true, false, false, true});
+    pModelSh_ = make({"mesh.vert", "modelshadow.frag", {0, 1}, {}, mb, ma, kHdr, false, true, true, false, true});
+    pGlass_ = make({"mesh.vert", "glass.frag", {0, 1}, {0, 1}, mb, ma, kHdr, true, true, false, true});
     pRock_ = make({"mesh.vert", "rock.frag", {0, 1}, {3, 1}, mb, ma, kHdr, true, true, true, false, false, true});
     pSky_ = make({"fullscreen.vert", "sky.frag", {}, {0, 2}, {}, {}, kHdr, true, true, false, false});
     pDecal_ = make({"decal.vert", "decal.frag", {0, 1}, {0, 1}, {{0, sizeof(DecalVertex), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0}}, {{0, 0, F3, 0}, {1, 0, F4, 12}, {2, 0, F4, 28}}, kHdr, true, true, false, true});
@@ -288,6 +289,19 @@ void Renderer::drawUnits(SDL_GPURenderPass* rp, bool sh) {
     }
 }
 
+void Renderer::drawBatches(SDL_GPURenderPass* rp, const std::vector<Batch>& all) {
+    for (const Batch& q : all) {
+        SDL_GPUBufferBinding b[2] = {{q.mesh->vb, 0}, {dUnits_.buf, 0}}, i{q.mesh->ib, 0};
+        SDL_BindGPUVertexBuffers(rp, 0, b, 2);
+        SDL_BindGPUIndexBuffer(rp, &i, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+        drawIndexed(rp, *q.mesh, q.count, q.first);
+    }
+}
+int Renderer::model(const std::string& name) const {
+    for (size_t i = 0; i < models_.size(); i++) if (models_[i].name == name) return int(i);
+    return -1;
+}
+
 SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uint32_t h, float time, bool present, bool wantFence) {
     makeTargets(std::max(w, 16u), std::max(h, 16u));
     stats_ = {};
@@ -316,6 +330,30 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
     for (int l = 0; l < 3; l++) { unitFirst_[l] = uint32_t(inst.size()); unitCount_[l] = uint32_t(lod[l].size()); inst.insert(inst.end(), lod[l].begin(), lod[l].end()); stats_.unitsDrawn += unitCount_[l]; }
     unitShadowFirst_ = uint32_t(inst.size()); unitShadowCount_ = uint32_t(shadowInst.size());
     inst.insert(inst.end(), shadowInst.begin(), shadowInst.end());
+    // The same for buildings, deposits and pipes, grouped by model
+    solid_.clear(); clear_.clear(); cast_.clear();
+    static thread_local std::vector<std::array<std::vector<MeshInstance>, 5>> groups; // near, far, glass, plan, shadow
+    groups.resize(models_.size());
+    for (auto& a : groups) for (auto& b : a) b.clear();
+    for (const ModelDraw& d : models) {
+        const Model& m = models_[size_t(d.model)];
+        const float r = m.radius * d.scale;
+        const glm::vec3 c = d.pos + glm::vec3(0, r * 0.3f, 0);
+        const MeshInstance mi{glm::vec4(d.pos, d.scale), d.rot, glm::vec4(d.color, 100 + std::min(d.top, 800.f) + (d.lit ? 1000.f : 0.f) + (d.clean ? 2000.f : 0.f) + (d.plan ? 4000.f : 0.f))};
+        auto& a = groups[size_t(d.model)];
+        if (!d.plan && inLight(f.lightVP, c, r)) a[4].push_back(mi);
+        if (!cam.visible(c, r)) continue;
+        if (d.plan) { a[3].push_back(mi); continue; }
+        a[cam.pixelsPerMetre(c) * r > 130 ? 0 : 1].push_back(mi);
+        if (m.glass.indices) a[2].push_back(mi);
+    }
+    for (size_t k = 0; k < models_.size(); k++) for (size_t j = 0; j < 5; j++) {
+        const auto& v = groups[k][j];
+        if (v.empty()) continue;
+        const Mesh* mesh = j == 2 ? &models_[k].glass : &models_[k].lod[j == 0 ? 0 : 1];
+        (j < 2 ? solid_ : j < 4 ? clear_ : cast_).push_back({mesh, uint32_t(inst.size()), uint32_t(v.size())});
+        inst.insert(inst.end(), v.begin(), v.end());
+    }
 
     SDL_GPUCopyPass* cp = SDL_BeginGPUCopyPass(cb);
     uploadDynamic(cp, dUnits_, inst.data(), inst.size() * sizeof(MeshInstance));
@@ -354,6 +392,8 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
         SDL_BindGPUGraphicsPipeline(rp, pMeshSh_);
         drawRocks(rp, cam, g, &f.lightVP);
         drawUnits(rp, true);
+        SDL_BindGPUGraphicsPipeline(rp, pModelSh_);
+        drawBatches(rp, cast_);
         SDL_EndGPURenderPass(rp);
     }
     { // World
@@ -366,9 +406,12 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
         SDL_PushGPUFragmentUniformData(cb, 0, &f, sizeof f);
         SDL_GPURenderPass* rp = SDL_BeginGPURenderPass(cb, &ct, 1, &dt);
         const SDL_GPUTextureSamplerBinding tex[3] = {{shadow_, sShadow_}, {albedo_, sAniso_}, {detail_, sAniso_}};
-        SDL_BindGPUGraphicsPipeline(rp, pMesh_);
+        SDL_BindGPUGraphicsPipeline(rp, pRover_);
         SDL_BindGPUFragmentSamplers(rp, 0, tex, 1);
         drawUnits(rp, false);
+        SDL_BindGPUGraphicsPipeline(rp, pMesh_);
+        SDL_BindGPUFragmentSamplers(rp, 0, tex, 1);
+        drawBatches(rp, solid_);
         SDL_BindGPUGraphicsPipeline(rp, pRock_);
         SDL_BindGPUFragmentSamplers(rp, 0, tex, 3);
         drawRocks(rp, cam, g, nullptr);
@@ -391,6 +434,7 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
             SDL_BindGPUVertexBuffers(rp, 0, &vb, 1);
             SDL_DrawGPUPrimitives(rp, uint32_t(decals.size()), 1, 0, 0); stats_.draws++; stats_.triangles += uint32_t(decals.size() / 3);
         }
+        if (!clear_.empty()) { SDL_BindGPUGraphicsPipeline(rp, pGlass_); drawBatches(rp, clear_); }
         if (!dust.empty()) {
             SDL_BindGPUGraphicsPipeline(rp, pDust_);
             SDL_GPUBufferBinding vb{dDust_.buf, 0};

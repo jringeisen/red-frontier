@@ -1,17 +1,23 @@
 // The whole game state. Advances only through step(), changes only through Commands.
 #pragma once
+#include "sim/colony.h"
 #include "sim/flowfield.h"
+#include <map>
+#include <utility>
 
 namespace rf {
 using UnitId = u32;
 
-enum class CommandType : u8 { Move = 1, Stop = 2 };
+enum class CommandType : u8 { Move = 1, Stop = 2, Gather = 3, Build = 4, Place = 5, Demolish = 6 };
 struct Command {
     u32 tick = 0;              // executes at the start of this tick (or as soon as possible)
     u8 player = 0;
     CommandType type = CommandType::Move;
     Vec2i target;              // world units
     std::vector<UnitId> units;
+    u32 object = 0;            // Gather: deposit id. Build, Demolish: building id. Build on finished stores: unload there
+    u8 building = 0;           // Place: building type
+    u8 turn = 0;               // Place: quarter turns, looks only
 };
 
 enum class UnitState : u8 { Idle, Moving };
@@ -32,17 +38,20 @@ struct Unit {
     i32 aimRest = 0;           // distance from aim to the slot
     u32 order = 0;             // units sent together share this; they may trade places
     std::shared_ptr<const FlowField> field;
+    Work work;                 // gathering or building; only used in colony games
 };
 
 struct SimConfig {
     u64 seed = 1;
     i32 rovers = 0;            // 0 = use world.ini
+    bool colony = false;       // lander, deposits and buildings; off = driving only
+    bool sandbox = false;      // buildings are free and finished at once (tests, pictures)
 };
 
 class Sim {
 public:
     Sim(GameData data, SimConfig cfg);
-    Sim(GameData data, Terrain terrain, i32 rovers); // tests
+    Sim(GameData data, Terrain terrain, i32 rovers, bool colony = false); // tests
 
     void queue(Command c);     // invalid parts are ignored when it executes
     void step();
@@ -53,6 +62,18 @@ public:
     const Unit* find(UnitId id) const;
     const Terrain& terrain() const { return terrain_; }
     const GameData& data() const { return data_; }
+    // Colony
+    bool hasColony() const { return !colonies_.empty(); }
+    const std::vector<Building>& buildings() const { return buildings_; }
+    const std::vector<Deposit>& deposits() const { return deposits_; }
+    const Colony& colony(u8 player) const { return colonies_[player]; }
+    const Building* findBuilding(u32 id) const;
+    const Deposit* findDeposit(u32 id) const;
+    const BuildingType& typeOf(const Building& b) const { return data_.buildings[b.type]; }
+    Vec2i snap(u8 type, Vec2i p) const;                 // where a building placed at p would stand
+    Placing canPlace(u8 player, u8 type, Vec2i p) const; // the same check the Place command makes
+    std::vector<Event> takeEvents() { return std::exchange(events_, {}); } // for messages on screen
+
     const UnitType& typeOf(const Unit& u) const { return data_.units[u.type]; }
 
 private:
@@ -68,6 +89,28 @@ private:
     void tradePlaces();
     void tryMove(Unit& u, i64 dx, i64 dy) const;
 
+    // colony.cpp
+    void foundColony(u64 seed);
+    void executeColony(const Command& c, const std::vector<size_t>& who);
+    void stepColony();
+    void stepWorker(Unit& u);
+    void stepEconomy(Colony& c, u8 player);
+    void giveGather(Unit& u, u32 deposit);
+    void giveBuild(Unit& u, u32 building);
+    void nextBuild(Unit& u);
+    void bringHome(Unit& u);
+    void backToDeposit(Unit& u);
+    void sendTo(Unit& u, u32 site);
+    bool atSite(const Unit& u) const;
+    const std::vector<Vec2i>& spots(u32 site);
+    Vec2i sitePos(u32 site, i32& reach) const;
+    void addBuilding(u8 player, u8 type, Vec2i p, u8 turn, bool done);
+    void buildingsChanged();
+    bool offRoad(const Unit& u) const { const Vec2i c = Terrain::cellOf(u.pos); return terrain_.region(Terrain::cellIndex(c.x, c.y)) != terrain_.mainRegion(); }
+    Block footprint(u8 type, Vec2i p) const { const i32 n = data_.buildings[type].size; return {p.x / kCellSize - n / 2, p.y / kCellSize - n / 2, n}; }
+    void tell(EventType t, u8 player, u32 object = 0, u8 detail = 0) { events_.push_back({t, player, object, detail}); }
+    void hashColony(Hasher& h) const;
+
     GameData data_;
     Terrain terrain_;
     FlowFieldCache fields_;
@@ -76,5 +119,13 @@ private:
     u32 tick_ = 0;
     u32 nextOrder_ = 1;
     std::vector<u32> gridStart_, gridItems_;
+
+    bool sandbox_ = false;
+    std::vector<Colony> colonies_;       // one per player
+    std::vector<Building> buildings_;    // ascending id
+    std::vector<Deposit> deposits_;      // ascending id
+    u32 nextBuilding_ = 1;
+    std::map<u32, std::vector<Vec2i>> spots_; // follows from the state above, so it is not hashed
+    std::vector<Event> events_;               // messages for the screen; never read by the rules
 };
 } // namespace rf

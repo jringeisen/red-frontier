@@ -99,6 +99,22 @@ void Renderer::loadModels(const std::string& dir) {
         rock_[v][l] = upload(m);
     }
     cgltf_free(rocks);
+    cgltf_data* base = open("buildings.glb");
+    for (size_t n = 0; n < base->nodes_count; n++) {
+        const std::string name = base->nodes[n].name ? base->nodes[n].name : "";
+        if (!name.ends_with("_lod0")) continue;
+        Model out;
+        out.name = name.substr(0, name.size() - 5);
+        for (const char* part : {"_lod0", "_lod1", "_glass"}) {
+            MeshData m;
+            for (size_t k = 0; k < base->nodes_count; k++) if (base->nodes[k].name && out.name + part == base->nodes[k].name) append(m, base->nodes[k], false);
+            if (part[1] == 'g' && m.i.empty()) continue;
+            (part[1] == 'g' ? out.glass : out.lod[part[4] - '0']) = upload(m);
+            for (const MeshVertex& v : m.v) { out.radius = std::max(out.radius, glm::length(v.pos)); out.top = std::max(out.top, v.pos.y); }
+        }
+        models_.push_back(std::move(out));
+    }
+    cgltf_free(base);
 }
 
 void Renderer::loadTextures(const std::string& dir) {

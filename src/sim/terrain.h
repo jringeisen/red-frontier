@@ -9,6 +9,7 @@ constexpr i32 kWorldSize = kCells * kCellSize;
 constexpr i32 kVerts = kCells + 1;
 
 struct Boulder { Vec2i pos; i32 radius; i32 variant; };
+struct Block { i32 x, y, size; };           // square of cells taken by a building
 struct Crater { Vec2i pos; i32 radius; i32 depth; };
 
 class Terrain {
@@ -34,6 +35,11 @@ public:
     bool lineClear(Vec2i a, Vec2i b) const;
     i32 passablePercent() const;                        // share of the map in the start region
 
+    // Buildings change where vehicles can drive.
+    void setBlocks(std::vector<Block> b) { blocks_ = std::move(b); buildNavigation(maxStep_); }
+    i32 mainRegion() const { return mainRegion_; }      // the largest connected area
+    i32 mainCells() const { return mainCells_; }
+
     Vec2i start() const { return start_; }
     const std::vector<Boulder>& boulders() const { return boulders_; }
     const std::vector<Crater>& craters() const { return craters_; }
@@ -47,6 +53,8 @@ private:
     std::vector<u16> region_;
     std::vector<Boulder> boulders_;
     std::vector<Crater> craters_;
+    std::vector<Block> blocks_;
+    i32 maxStep_ = 0, mainRegion_ = 0, mainCells_ = 0;
     Vec2i start_;
 };
 

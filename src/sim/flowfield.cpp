@@ -93,7 +93,7 @@ std::shared_ptr<const FlowField> FlowFieldCache::get(const Terrain& t, i32 goalC
             return recent_.front();
         }
     recent_.insert(recent_.begin(), std::make_shared<const FlowField>(t, goalCell));
-    if (recent_.size() > 16) recent_.pop_back();
+    if (recent_.size() > 40) recent_.pop_back();
     return recent_.front();
 }
 } // namespace rf

@@ -3,13 +3,15 @@
 #include "app/renderer.h"
 #include "client/selection.h"
 #include <glm/gtc/quaternion.hpp>
+#include <map>
 #include <memory>
 #include <set>
 
 namespace rf {
 class Game {
 public:
-    Game(const std::string& dataDir, u64 seed, i32 rovers);
+    enum class Mode { Colony, DrivingOnly, Sandbox };
+    Game(const std::string& dataDir, u64 seed, i32 rovers, Mode mode = Mode::Colony);
     void start(Renderer& r); // after the renderer has the ground
 
     void handle(const SDL_Event& e);          // window or playtest events; mouse in window points
@@ -26,6 +28,13 @@ public:
     glm::vec3 unitPoint(UnitId id) const;
     std::vector<Pickable> pickables() const;
     void issue(Command c);
+    // Colony (base.cpp)
+    float demoBase(int buildings);            // sandbox only: a ready-made base for pictures and speed tests. Returns the longest step in ms
+    glm::vec3 sitePoint(Vec2i p) const { const glm::vec2 m = toMetres(p); return {m.x, ground_.height(m.x, m.y), m.y}; }
+    glm::vec2 buttonPoint(int action) const;  // middle of a button on screen, in window points; negative if not there
+    u8 placing() const { return placing_; }
+    u32 selectedBuilding() const { return building_; }
+    const std::string& lastMessage() const { static const std::string none; return messages_.empty() ? none : messages_.back().text; }
     bool quit = false, showStats = false, showHelp = true, edgePan = true, toggleFullscreen = false;
     float simMs = 0, frameMs = 0, gpuFps = 0;
     size_t commandsSent = 0;
@@ -47,6 +56,23 @@ private:
     void ring(std::vector<DecalVertex>& out, glm::vec3 c, float radius, float width, glm::vec4 color) const;
     void buildUi(UiCanvas& ui, const RenderStats& st);
     void rightClick(glm::vec2 px);
+    // base.cpp
+    void initBase(const Renderer& r);
+    void updateBase(float dt);
+    void drawBase(Renderer& r);
+    void buildBaseUi(UiCanvas& ui);
+    float drawSiteCard(UiCanvas& ui);         // panel for a selected building or deposit; 0 if none is selected
+    void startPlacing(u8 type);
+    void placeHere(bool again);
+    void press(int action);
+    void readEvents();
+    void say(std::string text, bool warn = false) { messages_.push_back({std::move(text), 0, warn}); if (messages_.size() > 5) messages_.erase(messages_.begin()); }
+    float baseHeight(const Building& b);
+    u32 buildingUnder(glm::vec2 px) const;
+    u32 depositUnder(glm::vec2 px) const;
+    std::string workText(const Unit& u) const;
+    void outline(std::vector<DecalVertex>& out, glm::vec2 c, float half, float width, glm::vec4 color) const;
+    void strip(std::vector<DecalVertex>& out, glm::vec2 a, glm::vec2 b, float width, glm::vec4 color) const;
     void leftRelease(glm::vec2 px);
     bool mod(SDL_Keymod m) const { return (mods_ & m) != 0; }
     void toast(std::string s) { toast_ = std::move(s); toastAge_ = 0; }
@@ -74,6 +100,24 @@ private:
     struct Rect { float x, y, w, h; };
     std::vector<Rect> panels_;                // interface areas that swallow clicks
     bool overPanel(glm::vec2 p) const { for (const Rect& r : panels_) if (p.x >= r.x && p.y >= r.y && p.x < r.x + r.w && p.y < r.y + r.h) return true; return false; }
+    // Colony view
+    enum Action { TakeDown = 100, IdleRovers = 101 }; // 1..n: choose that building type
+    struct Button { Rect r; int action; };
+    struct Message { std::string text; float age; bool warn; };
+    std::vector<Button> buttons_;
+    std::vector<Message> messages_;
+    std::vector<int> buildingModel_;          // per building type
+    std::vector<float> buildingTop_;
+    int depositModel_[kResources]{}, pipeModel_ = -1;
+    std::map<u32, float> baseHeight_;
+    std::vector<ModelDraw> pipes_;
+    u64 pipesFor_ = 0;
+    u8 placing_ = 0, turn_ = 0;               // building type being placed; 0 none
+    bool keys2_ = false;                      // B pressed: number keys choose a building
+    u32 building_ = 0, deposit_ = 0;          // selected
+    u32 hoverBuilding_ = 0, hoverDeposit_ = 0;
+    struct { Vec2i at{-1, -1}; u8 type = 0; Placing ok = Placing::Ok; float age = 9; } check_;
+    bool ghostOn_ = false;
     std::string toast_; float toastAge_ = 99;
     static constexpr u8 kPlayer = 0;
 };

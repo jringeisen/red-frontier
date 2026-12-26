@@ -1,4 +1,5 @@
 #include "sim/data.h"
+#include <algorithm>
 #include <charconv>
 #include <fstream>
 #include <sstream>
@@ -44,7 +45,59 @@ static i32 getInt(const std::string& file, const std::pair<std::string, IniSecti
     return v;
 }
 
-GameData GameData::parse(const std::string& unitsIni, const std::string& worldIni) {
+static void parseColony(GameData& d, const std::string& buildingsIni, const std::string& colonyIni) {
+    static const char* const res[kResources] = {"ice", "regolith", "metals"};
+    const std::string bf = "buildings.ini", cf = "colony.ini";
+    for (const auto& s : parseIni(buildingsIni, bf)) {
+        std::vector<std::string> known{"name", "about"};
+        const auto text = [&](const char* k) { const auto it = s.second.find(k); if (it == s.second.end()) throw std::runtime_error(bf + " [" + s.first + "] " + k + " is missing"); return it->second; };
+        const auto opt = [&](const std::string& k, i32 hi) { known.push_back(k); return s.second.count(k) ? getInt(bf, s, k.c_str(), 0, hi) : 0; };
+        BuildingType b;
+        b.id = s.first; b.name = text("name"); b.about = text("about");
+        known.push_back("size_m");
+        const i32 m = getInt(bf, s, "size_m", 4, 40);
+        if (m % 4) throw std::runtime_error(bf + " [" + s.first + "] size_m must be a multiple of 4");
+        b.size = m / 2;
+        b.buildTicks = opt("build_s", 3600) * kTicksPerSecond;
+        b.powerMake = opt("power_make_kw", 100000); b.powerUse = opt("power_use_kw", 100000);
+        b.crew = opt("crew", 100); b.housing = opt("housing", 1000);
+        b.store = opt("store", 100000); b.oxygenStore = opt("oxygen_store", 100000); b.oxygenMake = opt("oxygen_make", 10000);
+        b.dropOff = opt("drop_off", 1) != 0; b.onIce = opt("on_ice", 1) != 0;
+        for (size_t r = 0; r < kResources; r++) {
+            b.cost[r] = opt(std::string("cost_") + res[r], 100000);
+            b.make[r] = opt(std::string(res[r]) + "_make", 10000);
+            b.use[r] = opt(std::string(res[r]) + "_use", 10000);
+        }
+        for (const auto& kv : s.second) if (std::find(known.begin(), known.end(), kv.first) == known.end()) throw std::runtime_error(bf + " [" + s.first + "] unknown setting " + kv.first);
+        d.buildings.push_back(b);
+    }
+    if (d.buildings.empty() || d.buildings[0].id != "lander" || d.buildings.size() > 255) throw std::runtime_error(bf + " must start with [lander]");
+    ColonyParams& c = d.colony;
+    int seen = 0;
+    for (const auto& s : parseIni(colonyIni, cf)) {
+        const auto get = [&](const char* k, i32 lo, i32 hi) { return getInt(cf, s, k, lo, hi); };
+        if (s.first == "start") {
+            seen |= 1;
+            for (size_t r = 0; r < kResources; r++) c.start[r] = get(res[r], 0, 100000);
+            c.startOxygen = get("oxygen", 0, 100000); c.startPeople = get("people", 0, 1000);
+        } else if (s.first == "gather") {
+            seen |= 2;
+            c.load = get("load", 1, 10000);
+            c.loadTicks = get("load_s", 1, 600) * kTicksPerSecond; c.unloadTicks = get("unload_s", 0, 600) * kTicksPerSecond;
+            c.nearAmount = get("near_amount", 1, 1000000); c.farAmount = get("far_amount", 1, 1000000); c.farDeposits = get("far_deposits", 0, 200);
+        } else if (s.first == "build") {
+            seen |= 4;
+            c.pipeRange = get("pipe_range_m", 10, 500) * kMetre; c.flat = cm(get("flat_cm", 10, 2000));
+        } else if (s.first == "people") {
+            seen |= 8;
+            c.oxygenUse = get("oxygen_use", 0, 1000);
+            c.arriveTicks = get("arrive_s", 1, 3600) * kTicksPerSecond; c.graceTicks = get("grace_s", 0, 3600) * kTicksPerSecond; c.lossTicks = get("loss_s", 1, 3600) * kTicksPerSecond;
+        }
+    }
+    if (seen != 15) throw std::runtime_error(cf + " needs [start], [gather], [build] and [people]");
+}
+
+GameData GameData::parse(const std::string& unitsIni, const std::string& worldIni, const std::string& buildingsIni, const std::string& colonyIni) {
     GameData d;
     for (const auto& s : parseIni(unitsIni, "units.ini")) {
         UnitType u;
@@ -83,6 +136,7 @@ GameData GameData::parse(const std::string& unitsIni, const std::string& worldIn
         }
     }
     if (!world || !start) throw std::runtime_error("world.ini needs [world] and [start]");
+    if (!buildingsIni.empty() || !colonyIni.empty()) parseColony(d, buildingsIni, colonyIni);
     return d;
 }
 
@@ -93,5 +147,5 @@ static std::string slurp(const std::string& path) {
     ss << f.rdbuf();
     return ss.str();
 }
-GameData GameData::load(const std::string& dir) { return parse(slurp(dir + "/units.ini"), slurp(dir + "/world.ini")); }
+GameData GameData::load(const std::string& dir) { return parse(slurp(dir + "/units.ini"), slurp(dir + "/world.ini"), slurp(dir + "/buildings.ini"), slurp(dir + "/colony.ini")); }
 } // namespace rf

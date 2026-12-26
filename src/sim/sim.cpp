@@ -7,8 +7,13 @@ static constexpr i32 kGrid = 128, kGridCell = kWorldSize / kGrid;
 
 Sim::Sim(GameData data, SimConfig cfg) : data_(std::move(data)), terrain_(Terrain::generate(cfg.seed, data_.world)) {
     spawnRovers(cfg.rovers > 0 ? cfg.rovers : data_.world.startRovers);
+    sandbox_ = cfg.sandbox;
+    if (cfg.colony) foundColony(cfg.seed);
 }
-Sim::Sim(GameData data, Terrain terrain, i32 rovers) : data_(std::move(data)), terrain_(std::move(terrain)) { spawnRovers(rovers); }
+Sim::Sim(GameData data, Terrain terrain, i32 rovers, bool colony) : data_(std::move(data)), terrain_(std::move(terrain)) {
+    spawnRovers(rovers);
+    if (colony) foundColony(1);
+}
 
 void Sim::spawnRovers(i32 count) {
     const Vec2i start = terrain_.start();
@@ -53,6 +58,7 @@ void Sim::execute(const Command& c) {
         const Unit* u = find(id);
         if (u && u->owner == c.player) who.push_back(static_cast<size_t>(u - units_.data()));
     }
+    if (hasColony() && c.player < colonies_.size()) executeColony(c, who);
     if (who.empty()) return;
     if (c.type == CommandType::Move) {
         orderMove(who, {std::clamp(c.target.x, 0, kWorldSize - 1), std::clamp(c.target.y, 0, kWorldSize - 1)});
@@ -90,7 +96,7 @@ std::vector<Vec2i> Sim::arrivalSlots(const FlowField& f, Vec2i target, Vec2i for
 }
 
 void Sim::orderMove(const std::vector<size_t>& all, Vec2i target) {
-    const auto regionOf = [&](size_t i) { const Vec2i c = Terrain::cellOf(units_[i].pos); return terrain_.region(Terrain::cellIndex(c.x, c.y)); };
+    const auto regionOf = [&](size_t i) { const Vec2i c = Terrain::cellOf(units_[i].pos); return hasColony() ? terrain_.mainRegion() : terrain_.region(Terrain::cellIndex(c.x, c.y)); };
     const u32 order = nextOrder_++;
     std::vector<size_t> left = all;
     while (!left.empty()) { // normally one round; one per separate area of the map otherwise
@@ -340,7 +346,15 @@ void Sim::step() {
     for (size_t i = 0; i < units_.size(); i++) {
         units_[i].heading = next[i].h;
         units_[i].speed = next[i].s;
-        if (next[i].v.x || next[i].v.y) tryMove(units_[i], next[i].v.x, next[i].v.y);
+        if (hasColony() && offRoad(units_[i])) { // a building went up here: drive straight out
+            Unit& u = units_[i];
+            const i32 out = terrain_.nearestInRegion(u.pos, terrain_.mainRegion());
+            if (out < 0) continue;
+            const Vec2i to = Terrain::cellCentre(out), d = normalize(i64(to.x) - u.pos.x, i64(to.y) - u.pos.y);
+            const i64 v = std::min<i64>(typeOf(u).speed / 2, dist(to, u.pos));
+            u.heading = d;
+            u.pos = {static_cast<i32>(u.pos.x + d.x * v / kDirOne), static_cast<i32>(u.pos.y + d.y * v / kDirOne)};
+        } else if (next[i].v.x || next[i].v.y) tryMove(units_[i], next[i].v.x, next[i].v.y);
     }
     separate();
 
@@ -360,6 +374,7 @@ void Sim::step() {
         if (arrived || closeEnough || hopeless) { u.state = UnitState::Idle; u.speed = 0; u.stuckTicks = 0; u.field.reset(); }
     }
     tradePlaces();
+    if (hasColony()) stepColony();
     tick_++;
 }
 
@@ -374,6 +389,7 @@ u64 Sim::hash() const {
         for (i32 v : {u.aim.x, u.aim.y, u.aimRest, u.trades}) h.add(v);
         h.add(u.field ? u.field->goal() : -1);
     }
+    if (hasColony()) hashColony(h);
     return h.h;
 }
 } // namespace rf
