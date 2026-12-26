@@ -2,6 +2,15 @@
 
 A real-time strategy game about settling Mars, written in C++20 without a game engine.
 
+## Download and play (Mac)
+
+1. Open the [latest release](https://github.com/jringeisen/red-frontier/releases/latest) and click the file ending in `-mac.dmg`.
+2. Open the downloaded file and drag the rover onto **Applications**.
+3. Start **Red Frontier** from Applications. macOS asks once whether you want to open it, because it came from the internet: click Open.
+
+You need a Mac with an Apple chip (M1 or newer) and macOS 13 or newer. The app is signed and checked by Apple. There is no
+Windows version yet.
+
 **Current state: step 6 of 6, version 0.2.0.** Mars terrain, camera, rovers, crews in space suits, gathering,
 building, power (solar and nuclear), the needs of people, ages that change how a colony looks, research, day and night, dust storms, meteors, computer rivals,
 fog of war, key sites, winning and losing, a small map, information cards, sound effects, menus, saved games
