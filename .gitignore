@@ -1,0 +1,4 @@
+/build*/
+screenshots/tmp/
+.DS_Store
+*.blend1

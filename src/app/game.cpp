@@ -1,0 +1,355 @@
+#include "app/game.h"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <glm/gtc/constants.hpp>
+#include <glm/gtx/quaternion.hpp>
+
+namespace rf {
+static const glm::vec3 kTeam[4] = {{0.030f, 0.125f, 0.42f}, {0.62f, 0.05f, 0.035f}, {0.75f, 0.52f, 0.04f}, {0.30f, 0.08f, 0.50f}};
+static const glm::vec4 kPick(0.25f, 1.25f, 0.80f, 0.95f);
+
+Game::Game(const std::string& dataDir, u64 seed, i32 rovers) : sim_(GameData::load(dataDir), {seed, rovers}) {
+    ground_.build(sim_.terrain(), seed);
+    views_.resize(sim_.units().size());
+    tickViews();
+    for (size_t i = 0; i < views_.size(); i++) { views_[i].prev = views_[i].cur; views_[i].prevH = views_[i].curH; }
+    updateViews(10);
+    cam_.lookAt(toMetres(sim_.terrain().start()), 62, 0.55f);
+}
+
+void Game::issue(Command c) { c.player = kPlayer; c.tick = sim_.tick(); sim_.queue(std::move(c)); commandsSent++; }
+
+std::vector<Pickable> Game::pickables() const {
+    std::vector<Pickable> v;
+    for (size_t i = 0; i < views_.size(); i++) {
+        const Unit& u = sim_.units()[i];
+        v.push_back({u.id, u.owner, u.type, views_[i].pos + glm::vec3(0, 1.3f, 0), float(sim_.typeOf(u).radius) / kMetre});
+    }
+    return v;
+}
+glm::vec3 Game::unitPoint(UnitId id) const {
+    const Unit* u = sim_.find(id);
+    return u ? views_[size_t(u - sim_.units().data())].pos + glm::vec3(0, 1.3f, 0) : glm::vec3(0);
+}
+
+// ---- input ----------------------------------------------------------------
+void Game::handle(const SDL_Event& e) {
+    switch (e.type) {
+    case SDL_EVENT_QUIT: quit = true; break;
+    case SDL_EVENT_WINDOW_FOCUS_LOST: focus_ = false; keys_.clear(); mods_ = SDL_KMOD_NONE; leftDown_ = dragging_ = middleDown_ = false; break;
+    case SDL_EVENT_WINDOW_FOCUS_GAINED: focus_ = true; break;
+    case SDL_EVENT_WINDOW_MOUSE_LEAVE: mouseIn_ = false; break;
+    case SDL_EVENT_WINDOW_MOUSE_ENTER: mouseIn_ = true; break;
+    case SDL_EVENT_MOUSE_MOTION: {
+        const glm::vec2 p = glm::vec2(e.motion.x, e.motion.y) * density_;
+        if (middleDown_) cam_.rotate((p.x - mouse_.x) / size_.x * 4.f);
+        mouse_ = p;
+        mouseIn_ = true;
+        if (leftDown_ && glm::length(mouse_ - press_) > 6 * density_) dragging_ = true;
+        break;
+    }
+    case SDL_EVENT_MOUSE_BUTTON_DOWN: {
+        mouse_ = glm::vec2(e.button.x, e.button.y) * density_;
+        if (e.button.button != SDL_BUTTON_MIDDLE && overPanel(mouse_)) break;
+        if (e.button.button == SDL_BUTTON_LEFT) { leftDown_ = true; dragging_ = false; press_ = mouse_; }
+        if (e.button.button == SDL_BUTTON_RIGHT) rightClick(mouse_);
+        if (e.button.button == SDL_BUTTON_MIDDLE) middleDown_ = true;
+        break;
+    }
+    case SDL_EVENT_MOUSE_BUTTON_UP:
+        mouse_ = glm::vec2(e.button.x, e.button.y) * density_;
+        if (e.button.button == SDL_BUTTON_LEFT && leftDown_) { leftRelease(mouse_); leftDown_ = dragging_ = false; }
+        if (e.button.button == SDL_BUTTON_MIDDLE) middleDown_ = false;
+        break;
+    case SDL_EVENT_MOUSE_WHEEL: cam_.zoom(std::clamp(e.wheel.y, -4.f, 4.f), mouse_, ground_); break;
+    case SDL_EVENT_KEY_UP: keys_.erase(e.key.scancode); mods_ = e.key.mod; break;
+    case SDL_EVENT_KEY_DOWN: {
+        mods_ = e.key.mod;
+        const SDL_Scancode k = e.key.scancode;
+        const bool cmd = mod(SDL_KMOD_CTRL) || mod(SDL_KMOD_GUI);
+        if (!cmd) keys_.insert(k);
+        if (e.key.repeat) break;
+        if (k >= SDL_SCANCODE_1 && k <= SDL_SCANCODE_0) {
+            const auto n = static_cast<size_t>((k - SDL_SCANCODE_1 + 1) % 10);
+            // Option also works: macOS can reserve Ctrl+number for switching desktops
+            if (cmd || mod(SDL_KMOD_ALT)) {
+                sel_.saveGroup(n);
+                toast("Group " + std::to_string(n) + " set: " + std::to_string(sel_.ids().size()) + (sel_.ids().size() == 1 ? " unit" : " units"));
+            } else if (sel_.recallGroup(n)) {
+                if (lastGroup_ == n && time_ - lastGroupTime_ < 0.45f) { // twice: go there
+                    glm::vec3 c(0);
+                    for (UnitId id : sel_.ids()) c += unitPoint(id);
+                    c /= float(sel_.ids().size());
+                    cam_.jumpTo({c.x, c.z});
+                }
+                lastGroup_ = n; lastGroupTime_ = time_;
+            }
+            break;
+        }
+        if (cmd && k == SDL_SCANCODE_A) { std::vector<UnitId> all; for (const Unit& u : sim_.units()) if (u.owner == kPlayer) all.push_back(u.id); sel_.set(std::move(all)); }
+        if (cmd && k == SDL_SCANCODE_Q) quit = true;
+        if (cmd) break;
+        if (k == SDL_SCANCODE_ESCAPE) sel_.clear();
+        if (k == SDL_SCANCODE_X && !sel_.ids().empty()) { Command c; c.type = CommandType::Stop; c.units = sel_.ids(); issue(c); }
+        if (k == SDL_SCANCODE_F1 || k == SDL_SCANCODE_H) showHelp = !showHelp;
+        if (k == SDL_SCANCODE_F3 || k == SDL_SCANCODE_P) showStats = !showStats;
+        if (k == SDL_SCANCODE_F11 || k == SDL_SCANCODE_F) toggleFullscreen = true;
+        if (k == SDL_SCANCODE_SPACE && !sel_.ids().empty()) {
+            glm::vec3 c(0);
+            for (UnitId id : sel_.ids()) c += unitPoint(id);
+            c /= float(sel_.ids().size());
+            cam_.jumpTo({c.x, c.z});
+        }
+        break;
+    }
+    default: break;
+    }
+}
+
+void Game::leftRelease(glm::vec2 px) {
+    const auto units = pickables();
+    const bool add = mod(SDL_KMOD_SHIFT);
+    if (dragging_) {
+        auto v = pickBox(cam_, units, press_, px, kPlayer);
+        if (add) sel_.add(v); else sel_.set(std::move(v));
+        return;
+    }
+    const UnitId id = pickUnit(cam_, units, px, 15 * density_);
+    const Unit* u = sim_.find(id);
+    if (!u || u->owner != kPlayer) { if (!add) sel_.clear(); lastClickUnit_ = 0; return; }
+    if (id == lastClickUnit_ && time_ - lastClickTime_ < 0.35f) { // double-click: all of this kind on screen
+        std::vector<UnitId> same;
+        for (UnitId o : pickBox(cam_, units, {0, 0}, size_, kPlayer)) if (sim_.find(o)->type == u->type) same.push_back(o);
+        sel_.set(std::move(same));
+    } else if (add) sel_.toggle(id);
+    else sel_.set({id});
+    lastClickUnit_ = id; lastClickTime_ = time_;
+}
+
+void Game::rightClick(glm::vec2 px) {
+    if (sel_.ids().empty()) return;
+    glm::vec3 hit;
+    if (!cam_.pickGround(px, ground_, hit)) return;
+    Command c;
+    c.units = sel_.ids();
+    const glm::vec2 p = glm::clamp(glm::vec2(hit.x, hit.z), glm::vec2(1), glm::vec2(Ground::kQuads - 1));
+    c.target = toSim(p);
+    issue(c);
+    markers_.push_back({{p.x, ground_.height(p.x, p.y), p.y}, 0});
+}
+
+// ---- per frame --------------------------------------------------------------
+void Game::tickViews() {
+    for (size_t i = 0; i < views_.size(); i++) {
+        const Unit& u = sim_.units()[i];
+        views_[i].prev = views_[i].cur; views_[i].prevH = views_[i].curH;
+        views_[i].cur = toMetres(u.pos);
+        views_[i].curH = glm::vec2(u.heading.x, u.heading.y) / float(kDirOne);
+    }
+}
+
+void Game::update(float dt) {
+    dt = std::min(dt, 0.1f);
+    time_ += dt; toastAge_ += dt;
+    glm::vec2 pan(0);
+    const auto key = [&](SDL_Scancode a, SDL_Scancode b) { return keys_.count(a) || keys_.count(b) ? 1.f : 0.f; };
+    pan.x = key(SDL_SCANCODE_D, SDL_SCANCODE_RIGHT) - key(SDL_SCANCODE_A, SDL_SCANCODE_LEFT);
+    pan.y = key(SDL_SCANCODE_W, SDL_SCANCODE_UP) - key(SDL_SCANCODE_S, SDL_SCANCODE_DOWN);
+    if (edgePan && focus_ && mouseIn_ && !middleDown_) {
+        const float m = 7 * density_;
+        if (mouse_.x < m) pan.x -= 1;
+        if (mouse_.x > size_.x - m) pan.x += 1;
+        if (mouse_.y < m) pan.y += 1;
+        if (mouse_.y > size_.y - m) pan.y -= 1;
+    }
+    cam_.pan(pan, dt);
+    cam_.rotate((key(SDL_SCANCODE_E, SDL_SCANCODE_PERIOD) - key(SDL_SCANCODE_Q, SDL_SCANCODE_COMMA)) * dt * 1.7f);
+    const float z = key(SDL_SCANCODE_EQUALS, SDL_SCANCODE_KP_PLUS) - key(SDL_SCANCODE_MINUS, SDL_SCANCODE_KP_MINUS);
+    if (z != 0) cam_.zoom(z * dt * 9, size_ * 0.5f, ground_);
+    cam_.update(dt, ground_, size_);
+
+    acc_ += dt;
+    constexpr float step = 1.f / kTicksPerSecond;
+    while (acc_ >= step) {
+        const auto a = std::chrono::steady_clock::now();
+        sim_.step();
+        simMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - a).count();
+        tickViews();
+        acc_ -= step;
+    }
+    updateViews(dt);
+    updateDust(dt);
+    for (auto& m : markers_) m.age += dt;
+    std::erase_if(markers_, [](const Marker& m) { return m.age > 0.9f; });
+    sel_.prune(sim_);
+}
+
+void Game::updateViews(float dt) {
+    const float a = acc_ * kTicksPerSecond;
+    for (size_t i = 0; i < views_.size(); i++) {
+        View& v = views_[i];
+        const glm::vec2 p = glm::mix(v.prev, v.cur, a), old(v.pos.x, v.pos.z);
+        glm::vec2 h = glm::mix(v.prevH, v.curH, a);
+        h = glm::length(h) > 1e-3f ? glm::normalize(h) : v.curH;
+        const glm::vec2 r(-h.y, h.x);
+        // Stand on the four corner wheels
+        const auto H = [&](float f, float s) { const glm::vec2 q = p + h * f + r * s; return glm::vec3(q.x, ground_.height(q.x, q.y), q.y); };
+        const glm::vec3 fl = H(1.75f, -1.3f), fr = H(1.75f, 1.3f), bl = H(-1.75f, -1.3f), br = H(-1.75f, 1.3f);
+        const glm::vec3 fwd = glm::normalize(fl + fr - bl - br), side = glm::normalize(fr + br - fl - bl), up = glm::normalize(glm::cross(side, fwd));
+        const glm::quat q = glm::quat_cast(glm::mat3(fwd, up, glm::cross(fwd, up)));
+        const float k = 1 - std::exp(-dt * 12);
+        v.rot = glm::slerp(v.rot, q, k);
+        const float y = std::max((fl.y + fr.y + bl.y + br.y) / 4, ground_.height(p.x, p.y) - 0.15f);
+        v.pos = {p.x, dt > 1 ? y : v.pos.y + (y - v.pos.y) * (1 - std::exp(-dt * 25)), p.y};
+        const float moved = dt > 1 ? 0 : glm::dot(p - old, h);
+        v.wheel = std::fmod(v.wheel + moved / 0.62f, glm::two_pi<float>());
+        // Wheel tracks: a strip that follows the ground
+        if (!v.trackOn || glm::length(p - v.trackAt) > 1.6f) {
+            const auto G = [&](float s) { const glm::vec2 c = p - h * 1.4f + r * s; return glm::vec3(c.x, ground_.height(c.x, c.y) + 0.02f, c.y); };
+            const glm::vec3 L = G(-1.6f), R = G(1.6f);
+            // No strip across a turn on the spot: it would twist into a dark bar
+            const bool straight = v.trackOn && glm::dot(glm::normalize(R - L), glm::normalize(v.trackR - v.trackL)) > 0.85f;
+            if (straight && glm::length(p - v.trackAt) < 5) {
+                const float v1 = v.trackV + glm::length(p - v.trackAt);
+                const glm::vec4 c(0.075f, 0.032f, 0.018f, 0.5f);
+                for (const DecalVertex& d : {DecalVertex{v.trackL, {0, v.trackV, 1, time_}, c}, {v.trackR, {1, v.trackV, 1, time_}, c}, {L, {0, v1, 1, time_}, c}, {R, {1, v1, 1, time_}, c}}) newTracks_.push_back(d);
+                v.trackV = std::fmod(v1, 64.f);
+            }
+            v.trackAt = p; v.trackL = L; v.trackR = R; v.trackOn = true;
+        }
+    }
+}
+
+void Game::updateDust(float dt) {
+    constexpr size_t kMax = 14000;
+    // Thin the dust as more vehicles share the view, so a big crowd stays readable.
+    int driving = 0;
+    for (const View& v : views_) driving += glm::length(v.cur - v.prev) * kTicksPerSecond > 1.5f && cam_.visible(v.pos, 5);
+    const float thin = std::clamp(std::sqrt(24.f / float(std::max(driving, 1))), 0.22f, 1.f);
+    for (size_t i = 0; i < views_.size(); i++) {
+        View& v = views_[i];
+        const float speed = glm::length(v.cur - v.prev) * kTicksPerSecond;
+        if (speed < 1.5f || puffs_.size() >= kMax || !cam_.visible(v.pos, 25)) { v.dustDebt = 0; continue; }
+        const float far = glm::length(v.pos - cam_.eye);
+        v.dustDebt += dt * speed * (far < 120 ? 2.6f : far < 260 ? 1.4f : 0.7f) * std::max(thin, 0.45f);
+        while (v.dustDebt > 1) {
+            v.dustDebt -= 1;
+            const glm::vec3 f = v.rot * glm::vec3(1, 0, 0), s = v.rot * glm::vec3(0, 0, 1);
+            Puff p;
+            p.pos = v.pos + f * (-2.0f + rnd() * 1.2f) + s * ((rnd() < 0.5f ? -1.3f : 1.3f) + (rnd() - 0.5f) * 0.5f) + glm::vec3(0, 0.25f, 0);
+            p.vel = -f * speed * (0.04f + 0.10f * rnd()) + glm::vec3(1.1f + (rnd() - .5f), 0.5f + rnd() * 1.0f, 0.5f + (rnd() - .5f)); // light wind
+            p.life = 2.0f + rnd() * 2.6f; p.age = 0; p.size = 0.45f + rnd() * 0.4f; p.rot = rnd() * 6.28f; p.spin = (rnd() - .5f) * 0.7f;
+            p.seed = rnd(); p.alpha = std::min(1.f, speed / 9) * (0.30f + 0.18f * rnd()) * (far < 120 ? 1.f : 1.5f) * thin;
+            p.ground = v.pos.y;
+            puffs_.push_back(p);
+        }
+    }
+    for (Puff& p : puffs_) {
+        p.age += dt;
+        p.vel *= std::exp(-dt * 0.9f);
+        p.pos += p.vel * dt;
+        p.size += dt * (1.15f - 0.6f * p.age / p.life);
+        p.rot += p.spin * dt;
+    }
+    std::erase_if(puffs_, [](const Puff& p) { return p.age >= p.life; });
+}
+
+void Game::ring(std::vector<DecalVertex>& out, glm::vec3 c, float radius, float width, glm::vec4 color) const {
+    constexpr int n = 36;
+    glm::vec3 pi(0), po(0);
+    for (int i = 0; i <= n; i++) {
+        const float a = float(i) / n * glm::two_pi<float>(), s = std::sin(a), k = std::cos(a);
+        const auto P = [&](float r) { const float x = c.x + k * r, z = c.z + s * r; return glm::vec3(x, ground_.height(x, z) + 0.05f, z); };
+        const glm::vec3 in = P(radius - width / 2), o = P(radius + width / 2);
+        if (i) for (const DecalVertex& v : {DecalVertex{pi, {0, 0, 0, 0}, color}, {po, {0, 1, 0, 0}, color}, {in, {0, 0, 0, 0}, color}, {po, {0, 1, 0, 0}, color}, {o, {0, 1, 0, 0}, color}, {in, {0, 0, 0, 0}, color}}) out.push_back(v);
+        pi = in; po = o;
+    }
+}
+
+void Game::start(Renderer& r) { cam_.update(0.001f, ground_, size_); render(r, false); }
+
+void Game::render(Renderer& r, bool present) {
+    r.units.clear(); r.decals.clear(); r.dust.clear();
+    for (size_t i = 0; i < views_.size(); i++) {
+        const View& v = views_[i];
+        r.units.push_back({v.pos, {v.rot.x, v.rot.y, v.rot.z, v.rot.w}, kTeam[sim_.units()[i].owner % 4], v.wheel});
+        if (sel_.has(sim_.units()[i].id) && cam_.visible(v.pos, 4))
+            ring(r.decals, v.pos, 3.05f, std::max(0.26f, 2.6f * density_ / cam_.pixelsPerMetre(v.pos)), kPick);
+    }
+    if (leftDown_ && dragging_) for (UnitId id : pickBox(cam_, pickables(), press_, mouse_, kPlayer))
+        if (!sel_.has(id)) { const glm::vec3 p = unitPoint(id) - glm::vec3(0, 1.3f, 0); ring(r.decals, p, 3.05f, std::max(0.18f, 1.8f * density_ / cam_.pixelsPerMetre(p)), {0.9f, 1.1f, 1.0f, 0.55f}); }
+    for (const Marker& m : markers_) {
+        const float t = m.age / 0.9f, w = std::max(0.3f, 3 * density_ / cam_.pixelsPerMetre(m.pos)), px = std::max(1.f, 0.02f * glm::length(m.pos - cam_.eye));
+        ring(r.decals, m.pos, (3.4f * (1 - t) + 0.5f) * px, w, glm::vec4(glm::vec3(kPick), 1 - t));
+        ring(r.decals, m.pos, 0.45f * px, w, glm::vec4(glm::vec3(kPick), 1 - t));
+    }
+    for (const Puff& p : puffs_) {
+        const float t = p.age / p.life, a = p.alpha * std::min(1.f, t * 7) * (1 - t) * (1 - t * 0.4f);
+        r.dust.push_back({glm::vec4(p.pos, p.size), {p.rot, a, p.ground, p.seed}});
+    }
+    for (size_t i = 0; i + 3 < newTracks_.size(); i += 4) r.addTrack(&newTracks_[i]);
+    newTracks_.clear();
+    const RenderStats last = r.stats();
+    r.ui.begin();
+    buildUi(r.ui, last);
+    r.draw(cam_, ground_, uint32_t(size_.x), uint32_t(size_.y), time_, present);
+}
+
+void Game::buildUi(UiCanvas& ui, const RenderStats& st) {
+    const float s = uiScale(), pad = 16 * s, line = 20 * s;
+    const uint32_t panel = rgba(0x120d0b, 0.78f), edge = rgba(0xe08a50, 0.55f), text = rgba(0xf6ece4), dim = rgba(0xcdb9ab), accent = rgba(0x7dffd0);
+    panels_.clear();
+    if (leftDown_ && dragging_) {
+        const glm::vec2 a = glm::min(press_, mouse_), b = glm::max(press_, mouse_);
+        ui.rect(a.x, a.y, b.x - a.x, b.y - a.y, rgba(0x7dffd0, 0.10f));
+        ui.frame(a.x, a.y, b.x - a.x, b.y - a.y, std::max(1.f, 1.5f * s), rgba(0x7dffd0, 0.95f));
+    }
+    // Selected units
+    const auto& ids = sel_.ids();
+    std::string title = "Nothing selected", sub = "Click a rover, or drag a box around several";
+    if (!ids.empty()) {
+        int moving = 0; float speed = 0;
+        for (UnitId id : ids) { const Unit* u = sim_.find(id); moving += u->state == UnitState::Moving; speed += float(u->speed) * kTicksPerSecond / kMetre * 3.6f; }
+        const std::string name = sim_.typeOf(*sim_.find(ids[0])).name;
+        title = ids.size() == 1 ? name + " " + std::to_string(ids[0]) : std::to_string(ids.size()) + " " + name + "s";
+        const int parked = int(ids.size()) - moving;
+        if (ids.size() == 1) sub = moving ? "Driving, " + std::to_string(int(speed + .5f)) + " km/h" : "Parked";
+        else sub = !moving ? "All parked" : !parked ? "All driving" : std::to_string(moving) + " driving · " + std::to_string(parked) + " parked";
+    }
+    const float w = std::max(300 * s, std::max(ui.textWidth(22 * s, title), ui.textWidth(15 * s, sub)) + 2 * pad), h = 78 * s;
+    ui.rect(pad, size_.y - pad - h, w, h, panel);
+    panels_.push_back({pad, size_.y - pad - h, w, h});
+    ui.rect(pad, size_.y - pad - h, 3 * s, h, ids.empty() ? edge : accent);
+    ui.text(pad * 2, size_.y - pad - h + 13 * s, 22 * s, text, title);
+    ui.text(pad * 2, size_.y - pad - h + 45 * s, 15 * s, dim, sub);
+
+    if (showHelp) {
+        static const std::pair<const char*, const char*> rows[] = {
+            {"Click / drag box", "Select rovers"}, {"Right-click", "Send them there"}, {"W A S D, arrows, edges", "Move the camera"},
+            {"Scroll or + / -", "Zoom"}, {"Q / E", "Turn the camera"}, {"Ctrl or Option + 1-9", "Save a group"},
+            {"1-9 (twice to jump)", "Pick a group"}, {"Double-click / Ctrl+A", "All on screen / all"}, {"Space / X", "Center on / stop"},
+            {"F / P / H", "Full screen / speed / help"}};
+        const float pw = 366 * s, ph = float(std::size(rows)) * line + 50 * s, x = size_.x - pad - pw, y = pad;
+        ui.rect(x, y, pw, ph, panel);
+        panels_.push_back({x, y, pw, ph});
+        ui.rect(x, y, pw, 2 * s, edge);
+        ui.text(x + pad, y + 13 * s, 16 * s, text, "Controls");
+        float yy = y + 40 * s;
+        for (const auto& [k, d] : rows) { ui.text(x + pad, yy, 13.5f * s, accent, k); ui.text(x + 196 * s, yy, 13.5f * s, dim, d); yy += line; }
+    }
+    if (showStats) {
+        char b[3][96];
+        std::snprintf(b[0], 96, "%.0f frames/s · %.1f ms", double(gpuFps), double(frameMs));
+        std::snprintf(b[1], 96, "Simulation step %.2f ms · step %u", double(simMs), sim_.tick());
+        std::snprintf(b[2], 96, "%u of %zu rovers in view · %.2f M triangles", st.unitsDrawn, views_.size(), double(st.triangles) / 1e6);
+        ui.rect(pad, pad, 390 * s, 84 * s, panel);
+        for (int i = 0; i < 3; i++) ui.text(pad * 2, pad + (10 + float(i) * 22) * s, 15 * s, i ? dim : text, b[i]);
+    }
+    if (toastAge_ < 2) {
+        const float a = std::min(1.f, (2 - toastAge_) * 2), tw = ui.textWidth(17 * s, toast_) + 2 * pad;
+        ui.rect((size_.x - tw) / 2, size_.y - 130 * s, tw, 38 * s, rgba(0x120d0b, 0.78f * a));
+        ui.text((size_.x - tw) / 2 + pad, size_.y - 121 * s, 17 * s, rgba(0xf6ece4, a), toast_);
+    }
+}
+} // namespace rf

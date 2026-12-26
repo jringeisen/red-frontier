@@ -1,0 +1,456 @@
+#include "app/renderer.h"
+#include <algorithm>
+#include <cstring>
+#include <glm/gtc/matrix_transform.hpp>
+
+namespace rf {
+static constexpr auto kHdr = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
+static constexpr auto kDepth = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
+static constexpr auto kFinal = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+static constexpr auto kMsaa = SDL_GPU_SAMPLECOUNT_4;
+static constexpr uint32_t kShadowSize = 4096;
+static constexpr int kBloomLevels = 5;
+struct MeshInstance { glm::vec4 pos, rot, tint; };
+
+void Renderer::init(SDL_Window* window, bool debug, const std::string& dir, const Ground& g) {
+    gpu.init(window, debug);
+    loadTextures(dir);
+    loadModels(dir);
+    ui.load(dir);
+    std::vector<uint8_t> px(ui.atlas.size() * 4);
+    for (size_t i = 0; i < ui.atlas.size(); i++) for (size_t k = 0; k < 4; k++) px[i * 4 + k] = ui.atlas[i];
+    font_ = gpu.texture2D(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, uint32_t(ui.aw), uint32_t(ui.ah), {px.data()}, 4, true);
+
+    SDL_GPUSamplerCreateInfo si{};
+    si.min_filter = si.mag_filter = SDL_GPU_FILTER_LINEAR;
+    si.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
+    si.max_lod = 16;
+    si.address_mode_u = si.address_mode_v = si.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+    sLinear_ = SDL_CreateGPUSampler(gpu.dev, &si);
+    SDL_GPUSamplerCreateInfo sh = si;
+    sh.enable_compare = true;
+    sh.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
+    sShadow_ = SDL_CreateGPUSampler(gpu.dev, &sh);
+    si.address_mode_u = si.address_mode_v = si.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
+    si.enable_anisotropy = true;
+    si.max_anisotropy = 8;
+    sAniso_ = SDL_CreateGPUSampler(gpu.dev, &si);
+    SDL_GPUTextureCreateInfo ti{};
+    ti.format = kDepth; ti.width = ti.height = kShadowSize; ti.layer_count_or_depth = ti.num_levels = 1;
+    ti.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    shadow_ = SDL_CreateGPUTexture(gpu.dev, &ti);
+    if (!sLinear_ || !sShadow_ || !sAniso_ || !shadow_) fatal("Shadow map");
+    makePipelines();
+
+    terrainVb_ = gpu.buffer(SDL_GPU_BUFFERUSAGE_VERTEX, g.verts.data(), g.verts.size() * sizeof(GroundVertex));
+    for (int l = 0; l < 4; l++) {
+        const auto idx = Ground::chunkIndices(1 << l);
+        terrainLod_[l] = {nullptr, gpu.buffer(SDL_GPU_BUFFERUSAGE_INDEX, idx.data(), idx.size() * 4), uint32_t(idx.size())};
+    }
+    outer_ = {gpu.buffer(SDL_GPU_BUFFERUSAGE_VERTEX, g.outerVerts.data(), g.outerVerts.size() * sizeof(GroundVertex)),
+              gpu.buffer(SDL_GPU_BUFFERUSAGE_INDEX, g.outerIndices.data(), g.outerIndices.size() * 4), uint32_t(g.outerIndices.size())};
+    const auto pack = [](const RockInstance& r) { return MeshInstance{glm::vec4(r.pos, r.scale), r.rot, r.tint}; };
+    std::vector<MeshInstance> inst;
+    for (int c = 0; c < Ground::kChunks * Ground::kChunks; c++) for (int v = 0; v < 5; v++) {
+        pebble_[c][v].first = uint32_t(inst.size());
+        for (const auto& r : g.pebbles[c]) if (r.variant == v) inst.push_back(pack(r));
+        pebble_[c][v].count = uint32_t(inst.size()) - pebble_[c][v].first;
+    }
+    pebbleVb_ = gpu.buffer(SDL_GPU_BUFFERUSAGE_VERTEX, inst.data(), inst.size() * sizeof(MeshInstance));
+    inst.clear();
+    for (int v = 0; v < 5; v++) {
+        boulder_[v].first = uint32_t(inst.size());
+        for (const auto& r : g.boulders) if (r.variant == v) inst.push_back(pack(r));
+        boulder_[v].count = uint32_t(inst.size()) - boulder_[v].first;
+    }
+    boulderVb_ = gpu.buffer(SDL_GPU_BUFFERUSAGE_VERTEX, inst.data(), inst.size() * sizeof(MeshInstance));
+    trackVb_ = gpu.buffer(SDL_GPU_BUFFERUSAGE_VERTEX, nullptr, size_t(kTracks) * 4 * sizeof(DecalVertex));
+    std::vector<uint32_t> ti2;
+    for (uint32_t i = 0; i < kTracks; i++) for (uint32_t k : {0u, 1u, 2u, 1u, 3u, 2u}) ti2.push_back(i * 4 + k);
+    trackIb_ = gpu.buffer(SDL_GPU_BUFFERUSAGE_INDEX, ti2.data(), ti2.size() * 4);
+}
+
+void Renderer::setVsync(bool on) {
+    if (!gpu.win) return;
+    auto mode = SDL_GPU_PRESENTMODE_VSYNC;
+    if (!on && SDL_WindowSupportsGPUPresentMode(gpu.dev, gpu.win, SDL_GPU_PRESENTMODE_IMMEDIATE)) mode = SDL_GPU_PRESENTMODE_IMMEDIATE;
+    SDL_SetGPUSwapchainParameters(gpu.dev, gpu.win, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, mode);
+}
+
+void Renderer::makePipelines() {
+    using A = SDL_GPUVertexAttribute;
+    const auto F3 = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, F4 = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, F2 = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, U4 = SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM;
+    struct Desc {
+        const char *vs, *fs; ShaderCounts vc, fc;
+        std::vector<SDL_GPUVertexBufferDescription> buffers; std::vector<A> attrs;
+        SDL_GPUTextureFormat color; bool msaa, depthTest, depthWrite, blend; bool shadow = false; bool cull = false;
+        SDL_GPUPrimitiveType prim = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+    };
+    const auto make = [&](const Desc& d) {
+        SDL_GPUGraphicsPipelineCreateInfo pi{};
+        pi.vertex_shader = gpu.shader(d.vs, d.vc);
+        pi.fragment_shader = gpu.shader(d.fs, d.fc);
+        pi.vertex_input_state = {d.buffers.data(), uint32_t(d.buffers.size()), d.attrs.data(), uint32_t(d.attrs.size())};
+        pi.primitive_type = d.prim;
+        pi.rasterizer_state.cull_mode = d.cull ? SDL_GPU_CULLMODE_BACK : SDL_GPU_CULLMODE_NONE;
+        pi.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
+        pi.rasterizer_state.enable_depth_clip = true;
+        if (d.shadow) { pi.rasterizer_state.enable_depth_bias = true; pi.rasterizer_state.depth_bias_slope_factor = 1.6f; pi.rasterizer_state.depth_bias_constant_factor = 1.f; }
+        pi.multisample_state.sample_count = d.msaa ? kMsaa : SDL_GPU_SAMPLECOUNT_1;
+        SDL_GPUColorTargetDescription ct{};
+        ct.format = d.color;
+        if (d.blend) {
+            auto& b = ct.blend_state;
+            b.enable_blend = true;
+            b.color_blend_op = b.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+            b.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA; b.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+            b.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE; b.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+        }
+        if (!d.shadow) { pi.target_info.color_target_descriptions = &ct; pi.target_info.num_color_targets = 1; }
+        if (d.shadow || d.msaa) {
+            pi.target_info.has_depth_stencil_target = true;
+            pi.target_info.depth_stencil_format = kDepth;
+            pi.depth_stencil_state.enable_depth_test = d.depthTest;
+            pi.depth_stencil_state.enable_depth_write = d.depthWrite;
+            pi.depth_stencil_state.compare_op = d.shadow ? SDL_GPU_COMPAREOP_LESS : SDL_GPU_COMPAREOP_GREATER_OR_EQUAL; // reversed depth in the main view
+        }
+        SDL_GPUGraphicsPipeline* p = SDL_CreateGPUGraphicsPipeline(gpu.dev, &pi);
+        if (!p) fatal(std::string("Pipeline ") + d.vs + " / " + d.fs);
+        SDL_ReleaseGPUShader(gpu.dev, pi.vertex_shader);
+        SDL_ReleaseGPUShader(gpu.dev, pi.fragment_shader);
+        return p;
+    };
+    const std::vector<SDL_GPUVertexBufferDescription> tb{{0, sizeof(GroundVertex), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0}};
+    const std::vector<A> ta{{0, 0, F3, 0}, {1, 0, F4, 12}};
+    const std::vector<SDL_GPUVertexBufferDescription> mb{{0, 48, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0}, {1, sizeof(MeshInstance), SDL_GPU_VERTEXINPUTRATE_INSTANCE, 0}};
+    const std::vector<A> ma{{0, 0, F3, 0}, {1, 0, F3, 12}, {2, 0, U4, 24}, {3, 0, U4, 28}, {4, 0, F4, 32}, {5, 1, F4, 0}, {6, 1, F4, 16}, {7, 1, F4, 32}};
+    pTerrain_ = make({"terrain.vert", "terrain.frag", {0, 1}, {3, 1}, tb, ta, kHdr, true, true, true, false});
+    pTerrainSh_ = make({"terrain.vert", "empty.frag", {0, 1}, {}, tb, ta, kHdr, false, true, true, false, true});
+    pMesh_ = make({"mesh.vert", "mesh.frag", {0, 1}, {1, 1}, mb, ma, kHdr, true, true, true, false, false, true});
+    pMeshSh_ = make({"mesh.vert", "empty.frag", {0, 1}, {}, mb, ma, kHdr, false, true, true, false, true});
+    pRock_ = make({"mesh.vert", "rock.frag", {0, 1}, {3, 1}, mb, ma, kHdr, true, true, true, false, false, true});
+    pSky_ = make({"fullscreen.vert", "sky.frag", {}, {0, 2}, {}, {}, kHdr, true, true, false, false});
+    pDecal_ = make({"decal.vert", "decal.frag", {0, 1}, {0, 1}, {{0, sizeof(DecalVertex), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0}}, {{0, 0, F3, 0}, {1, 0, F4, 12}, {2, 0, F4, 28}}, kHdr, true, true, false, true});
+    pDust_ = make({"dust.vert", "dust.frag", {0, 1}, {0, 0}, {{0, sizeof(DustSprite), SDL_GPU_VERTEXINPUTRATE_INSTANCE, 0}}, {{0, 0, F4, 0}, {1, 0, F4, 16}}, kHdr, true, true, false, true, false, false, SDL_GPU_PRIMITIVETYPE_TRIANGLESTRIP});
+    pDown_ = make({"fullscreen.vert", "bloomdown.frag", {}, {1, 1}, {}, {}, kHdr, false, false, false, false});
+    pUp_ = make({"fullscreen.vert", "bloomup.frag", {}, {1, 1}, {}, {}, kHdr, false, false, false, true});
+    pPost_ = make({"fullscreen.vert", "post.frag", {}, {2, 1}, {}, {}, kFinal, false, false, false, false});
+    pUi_ = make({"ui.vert", "ui.frag", {0, 1}, {1, 0}, {{0, sizeof(UiVertex), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0}}, {{0, 0, F2, 0}, {1, 0, F2, 8}, {2, 0, U4, 16}}, kFinal, false, false, false, true});
+}
+
+void Renderer::makeTargets(uint32_t w, uint32_t h) {
+    const uint32_t rw = std::max(16u, uint32_t(float(w) * renderScale + .5f)), rh = std::max(16u, uint32_t(float(h) * renderScale + .5f));
+    if (w == w_ && h == h_ && rw == rw_ && rh == rh_) return;
+    SDL_WaitForGPUIdle(gpu.dev);
+    for (SDL_GPUTexture* t : {msColor_, msDepth_, hdr_, final_}) if (t) SDL_ReleaseGPUTexture(gpu.dev, t);
+    for (SDL_GPUTexture* t : bloom_) SDL_ReleaseGPUTexture(gpu.dev, t);
+    bloom_.clear(); bloomSize_.clear();
+    w_ = w; h_ = h; rw_ = rw; rh_ = rh;
+    const auto make = [&](SDL_GPUTextureFormat f, SDL_GPUTextureUsageFlags u, uint32_t tw, uint32_t th, SDL_GPUSampleCount s) {
+        SDL_GPUTextureCreateInfo ti{};
+        ti.format = f; ti.usage = u; ti.width = tw; ti.height = th; ti.layer_count_or_depth = ti.num_levels = 1; ti.sample_count = s;
+        SDL_GPUTexture* t = SDL_CreateGPUTexture(gpu.dev, &ti);
+        if (!t) fatal("Render target");
+        return t;
+    };
+    const auto CT = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET, SM = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    msColor_ = make(kHdr, CT, rw, rh, kMsaa);
+    msDepth_ = make(kDepth, SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET, rw, rh, kMsaa);
+    hdr_ = make(kHdr, CT | SM, rw, rh, SDL_GPU_SAMPLECOUNT_1);
+    final_ = make(kFinal, CT | SM, w, h, SDL_GPU_SAMPLECOUNT_1);
+    for (int i = 0; i < kBloomLevels; i++) {
+        const glm::uvec2 s(std::max(1u, rw >> (i + 1)), std::max(1u, rh >> (i + 1)));
+        bloomSize_.push_back(s);
+        bloom_.push_back(make(kHdr, CT | SM, s.x, s.y, SDL_GPU_SAMPLECOUNT_1));
+    }
+}
+
+void Renderer::uploadDynamic(SDL_GPUCopyPass* cp, Dynamic& d, const void* data, size_t bytes) {
+    if (!bytes) return;
+    if (d.cap < bytes) {
+        if (d.buf) { SDL_ReleaseGPUBuffer(gpu.dev, d.buf); SDL_ReleaseGPUTransferBuffer(gpu.dev, d.tb); }
+        d.cap = uint32_t(bytes + bytes / 2 + 4096);
+        d.buf = gpu.buffer(d.usage, nullptr, d.cap);
+        SDL_GPUTransferBufferCreateInfo ti{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, d.cap, 0};
+        d.tb = SDL_CreateGPUTransferBuffer(gpu.dev, &ti);
+    }
+    void* p = SDL_MapGPUTransferBuffer(gpu.dev, d.tb, true);
+    if (!p) fatal("Map");
+    std::memcpy(p, data, bytes);
+    SDL_UnmapGPUTransferBuffer(gpu.dev, d.tb);
+    SDL_GPUTransferBufferLocation src{d.tb, 0};
+    SDL_GPUBufferRegion dst{d.buf, 0, uint32_t(bytes)};
+    SDL_UploadToGPUBuffer(cp, &src, &dst, true);
+}
+
+void Renderer::addTrack(const DecalVertex q[4]) { trackNew_.insert(trackNew_.end(), q, q + 4); }
+
+void Renderer::fitShadow(const Camera& cam, const Ground& g, FrameU& f) const {
+    // Cover the ground in view, but not all the way to the horizon.
+    const glm::vec3 sun = glm::normalize(glm::vec3(f.sunDir));
+    const float reach = cam.dist * 2.4f + 70;
+    glm::vec2 lo(1e9f), hi(-1e9f);
+    for (float y : {0.f, 0.5f, 1.f}) for (float x : {0.f, 0.5f, 1.f}) {
+        const glm::vec3 d = cam.ray({x * cam.viewport.x, y * cam.viewport.y});
+        float t = d.y < -0.01f ? (cam.eye.y - g.height(cam.focus.x, cam.focus.y) + 6) / -d.y : reach;
+        t = std::min(t, reach);
+        const glm::vec3 p = cam.eye + d * t;
+        lo = glm::min(lo, glm::vec2(p.x, p.z)); hi = glm::max(hi, glm::vec2(p.x, p.z));
+    }
+    const glm::vec2 mid = (lo + hi) * 0.5f;
+    float radius = glm::length(hi - lo) * 0.5f + 8;
+    radius = std::exp2(std::ceil(std::log2(radius) * 4) / 4);           // few distinct sizes, so edges do not crawl
+    const glm::vec3 centre(mid.x, g.height(mid.x, mid.y), mid.y);
+    const glm::mat4 look = glm::lookAt(glm::vec3(0), -sun, glm::vec3(0, 1, 0));
+    glm::vec3 c = glm::vec3(look * glm::vec4(centre, 1));
+    const float texel = 2 * radius / float(kShadowSize);
+    c.x = std::floor(c.x / texel) * texel; c.y = std::floor(c.y / texel) * texel;
+    const float depth = radius + 160;
+    f.lightVP = glm::orthoRH_ZO(c.x - radius, c.x + radius, c.y - radius, c.y + radius, -c.z - depth, -c.z + depth) * look;
+    f.sunDir.w = 1.f / float(kShadowSize);
+    f.sunColor.w = texel;
+}
+
+static bool inLight(const glm::mat4& vp, glm::vec3 c, float r) {
+    const glm::vec4 p = vp * glm::vec4(c, 1);
+    const float k = glm::length(glm::vec3(vp[0][0], vp[1][0], vp[2][0])) * r + 1;
+    return std::abs(p.x) < k && std::abs(p.y) < k;
+}
+void Renderer::drawIndexed(SDL_GPURenderPass* rp, const Mesh& m, uint32_t n, uint32_t first) {
+    SDL_DrawGPUIndexedPrimitives(rp, m.indices, n, 0, 0, first);
+    stats_.triangles += m.indices / 3 * n; stats_.draws++;
+}
+void Renderer::drawTerrain(SDL_GPUCommandBuffer*, SDL_GPURenderPass* rp, const Camera& cam, const Ground& g, const glm::mat4* light) {
+    SDL_GPUBufferBinding vb{terrainVb_, 0};
+    SDL_BindGPUVertexBuffers(rp, 0, &vb, 1);
+    for (int l = 0; l < 4; l++) {
+        bool bound = false;
+        for (int z = 0; z < Ground::kChunks; z++) for (int x = 0; x < Ground::kChunks; x++) {
+            const auto& b = g.bounds[z * Ground::kChunks + x];
+            const glm::vec3 c((float(x) + .5f) * Ground::kChunk, (b.lo + b.hi) / 2, (float(z) + .5f) * Ground::kChunk);
+            const float r = std::hypot(Ground::kChunk * 0.7072f, (b.hi - b.lo) / 2);
+            const float px = cam.pixelsPerMetre(c), d = glm::length(c - cam.eye) - r;
+            int lod = d < 60 || px > 26 ? 0 : px > 11 ? 0 : px > 5 ? 1 : px > 2.4f ? 2 : 3;
+            // Shadows use the same level as the picture; a mismatch shows up as black blocks on cliffs.
+            if (lod != l || !(light ? inLight(*light, c, r) : cam.visible(c, r))) continue;
+            if (!bound) { SDL_GPUBufferBinding ib{terrainLod_[l].ib, 0}; SDL_BindGPUIndexBuffer(rp, &ib, SDL_GPU_INDEXELEMENTSIZE_32BIT); bound = true; }
+            SDL_DrawGPUIndexedPrimitives(rp, terrainLod_[l].indices, 1, 0, (z * Ground::kSide + x) * Ground::kChunk, 0);
+            stats_.triangles += terrainLod_[l].indices / 3; stats_.draws++;
+        }
+    }
+    if (!light) {
+        SDL_GPUBufferBinding v{outer_.vb, 0}, i{outer_.ib, 0};
+        SDL_BindGPUVertexBuffers(rp, 0, &v, 1);
+        SDL_BindGPUIndexBuffer(rp, &i, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+        drawIndexed(rp, outer_, 1, 0);
+    }
+}
+void Renderer::drawRocks(SDL_GPURenderPass* rp, const Camera& cam, const Ground& g, const glm::mat4* light) {
+    const auto bind = [&](const Mesh& m, SDL_GPUBuffer* inst) {
+        SDL_GPUBufferBinding b[2] = {{m.vb, 0}, {inst, 0}}, i{m.ib, 0};
+        SDL_BindGPUVertexBuffers(rp, 0, b, 2);
+        SDL_BindGPUIndexBuffer(rp, &i, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+    };
+    // Boulders: few, so one level for all of them, chosen by zoom
+    const float bp = cam.pixelsPerMetre(cam.target);
+    const int bl = std::min(2, (bp > 30 ? 0 : bp > 7 ? 1 : 2) + (light ? 1 : 0));
+    for (int v = 0; v < 5; v++) if (boulder_[v].count) { bind(rock_[v][bl], boulderVb_); drawIndexed(rp, rock_[v][bl], boulder_[v].count, boulder_[v].first); }
+    // Small stones by map chunk; dropped where they would be smaller than a pixel or two
+    struct Pick { int chunk, lod; };
+    static thread_local std::vector<Pick> picks;
+    picks.clear();
+    for (int z = 0; z < Ground::kChunks; z++) for (int x = 0; x < Ground::kChunks; x++) {
+        const int c = z * Ground::kChunks + x;
+        const glm::vec3 p((float(x) + .5f) * Ground::kChunk, (g.bounds[c].lo + g.bounds[c].hi) / 2, (float(z) + .5f) * Ground::kChunk);
+        const float r = Ground::kChunk * 0.75f + (g.bounds[c].hi - g.bounds[c].lo) / 2;
+        const float d = std::max(1.f, glm::length(p - cam.eye) - r), px = cam.viewport.y / (2 * std::tan(Camera::kFov / 2) * d);
+        if (px < (light ? 14 : 6) || !cam.visible(p, r) || (light && !inLight(*light, p, r))) continue;
+        picks.push_back({c, std::min(2, (px > 90 ? 1 : 2) + (light ? 1 : 0))});
+    }
+    for (int v = 0; v < 5; v++) for (int l = 1; l < 3; l++) {
+        bool bound = false;
+        for (const Pick& p : picks) {
+            const Range r = pebble_[p.chunk][v];
+            if (p.lod != l || !r.count) continue;
+            if (!bound) { bind(rock_[v][l], pebbleVb_); bound = true; }
+            drawIndexed(rp, rock_[v][l], r.count, r.first);
+        }
+    }
+}
+void Renderer::drawUnits(SDL_GPURenderPass* rp, bool sh) {
+    for (int l = 0; l < 3; l++) {
+        const uint32_t n = sh ? (l == 1 ? unitShadowCount_ : 0) : unitCount_[l], first = sh ? unitShadowFirst_ : unitFirst_[l];
+        if (!n) continue;
+        SDL_GPUBufferBinding b[2] = {{rover_[l].vb, 0}, {dUnits_.buf, 0}}, i{rover_[l].ib, 0};
+        SDL_BindGPUVertexBuffers(rp, 0, b, 2);
+        SDL_BindGPUIndexBuffer(rp, &i, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+        drawIndexed(rp, rover_[l], n, first);
+    }
+}
+
+SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uint32_t h, float time, bool present, bool wantFence) {
+    makeTargets(std::max(w, 16u), std::max(h, 16u));
+    stats_ = {};
+    SDL_GPUDevice* dev = gpu.dev;
+    SDL_GPUCommandBuffer* cb = SDL_AcquireGPUCommandBuffer(dev);
+    if (!cb) fatal("Command buffer");
+
+    FrameU f{};
+    f.viewProj = cam.viewProj;
+    f.camPos = glm::vec4(cam.eye, time);
+    f.sunDir = glm::vec4(glm::normalize(glm::vec3(-0.80f, 0.47f, -0.42f)), 0);
+    f.sunColor = glm::vec4(glm::vec3(1.0f, 0.80f, 0.62f) * 5.2f, 0);
+    f.misc = {0.00085f, 1.f / float(rw_), 1.f / float(rh_), 1};
+    fitShadow(cam, g, f);
+
+    // Sort units into detail levels by size on screen; shadows need everything near the view.
+    std::vector<MeshInstance> inst, lod[3], shadowInst;
+    for (const UnitDraw& u : units) {
+        const MeshInstance m{glm::vec4(u.pos, 1), u.rot, glm::vec4(u.color, u.wheel)};
+        const glm::vec3 c = u.pos + glm::vec3(0, 1.4f, 0);
+        if (inLight(f.lightVP, c, 5)) shadowInst.push_back(m);
+        if (!cam.visible(c, 3.6f)) continue;
+        const float px = cam.pixelsPerMetre(c) * 5;
+        lod[px > 170 ? 0 : px > 45 ? 1 : 2].push_back(m);
+    }
+    for (int l = 0; l < 3; l++) { unitFirst_[l] = uint32_t(inst.size()); unitCount_[l] = uint32_t(lod[l].size()); inst.insert(inst.end(), lod[l].begin(), lod[l].end()); stats_.unitsDrawn += unitCount_[l]; }
+    unitShadowFirst_ = uint32_t(inst.size()); unitShadowCount_ = uint32_t(shadowInst.size());
+    inst.insert(inst.end(), shadowInst.begin(), shadowInst.end());
+
+    SDL_GPUCopyPass* cp = SDL_BeginGPUCopyPass(cb);
+    uploadDynamic(cp, dUnits_, inst.data(), inst.size() * sizeof(MeshInstance));
+    uploadDynamic(cp, dDecals_, decals.data(), decals.size() * sizeof(DecalVertex));
+    uploadDynamic(cp, dDust_, dust.data(), dust.size() * sizeof(DustSprite));
+    uploadDynamic(cp, dUi_, ui.verts.data(), ui.verts.size() * sizeof(UiVertex));
+    if (!trackNew_.empty()) {
+        const uint32_t n = std::min<uint32_t>(uint32_t(trackNew_.size() / 4), kTracks), bytes = n * 4 * uint32_t(sizeof(DecalVertex));
+        SDL_GPUTransferBufferCreateInfo ti{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, bytes, 0};
+        SDL_GPUTransferBuffer* tb = SDL_CreateGPUTransferBuffer(dev, &ti);
+        std::memcpy(SDL_MapGPUTransferBuffer(dev, tb, false), trackNew_.data(), bytes);
+        SDL_UnmapGPUTransferBuffer(dev, tb);
+        for (uint32_t done = 0; done < n;) { // may wrap round the ring
+            const uint32_t k = std::min(n - done, kTracks - trackNext_), q = 4 * uint32_t(sizeof(DecalVertex));
+            SDL_GPUTransferBufferLocation src{tb, done * q};
+            SDL_GPUBufferRegion dst{trackVb_, trackNext_ * q, k * q};
+            SDL_UploadToGPUBuffer(cp, &src, &dst, false);
+            trackNext_ = (trackNext_ + k) % kTracks; done += k;
+            trackUsed_ = std::min(kTracks, trackUsed_ + k);
+        }
+        SDL_ReleaseGPUTransferBuffer(dev, tb);
+        trackNew_.clear();
+    }
+    SDL_EndGPUCopyPass(cp);
+
+    { // Sun shadows
+        SDL_GPUDepthStencilTargetInfo dt{};
+        dt.texture = shadow_; dt.clear_depth = 1; dt.load_op = SDL_GPU_LOADOP_CLEAR; dt.store_op = SDL_GPU_STOREOP_STORE; dt.cycle = true;
+        dt.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE; dt.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+        FrameU s = f;
+        s.viewProj = f.lightVP;
+        SDL_PushGPUVertexUniformData(cb, 0, &s, sizeof s);
+        SDL_GPURenderPass* rp = SDL_BeginGPURenderPass(cb, nullptr, 0, &dt);
+        SDL_BindGPUGraphicsPipeline(rp, pTerrainSh_);
+        drawTerrain(cb, rp, cam, g, &f.lightVP);
+        SDL_BindGPUGraphicsPipeline(rp, pMeshSh_);
+        drawRocks(rp, cam, g, &f.lightVP);
+        drawUnits(rp, true);
+        SDL_EndGPURenderPass(rp);
+    }
+    { // World
+        SDL_GPUColorTargetInfo ct{};
+        ct.texture = msColor_; ct.load_op = SDL_GPU_LOADOP_DONT_CARE; ct.store_op = SDL_GPU_STOREOP_RESOLVE; ct.resolve_texture = hdr_; ct.cycle = true; ct.cycle_resolve_texture = true;
+        SDL_GPUDepthStencilTargetInfo dt{};
+        dt.texture = msDepth_; dt.clear_depth = 0; dt.load_op = SDL_GPU_LOADOP_CLEAR; dt.store_op = SDL_GPU_STOREOP_DONT_CARE; dt.cycle = true;
+        dt.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE; dt.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+        SDL_PushGPUVertexUniformData(cb, 0, &f, sizeof f);
+        SDL_PushGPUFragmentUniformData(cb, 0, &f, sizeof f);
+        SDL_GPURenderPass* rp = SDL_BeginGPURenderPass(cb, &ct, 1, &dt);
+        const SDL_GPUTextureSamplerBinding tex[3] = {{shadow_, sShadow_}, {albedo_, sAniso_}, {detail_, sAniso_}};
+        SDL_BindGPUGraphicsPipeline(rp, pMesh_);
+        SDL_BindGPUFragmentSamplers(rp, 0, tex, 1);
+        drawUnits(rp, false);
+        SDL_BindGPUGraphicsPipeline(rp, pRock_);
+        SDL_BindGPUFragmentSamplers(rp, 0, tex, 3);
+        drawRocks(rp, cam, g, nullptr);
+        SDL_BindGPUGraphicsPipeline(rp, pTerrain_);
+        SDL_BindGPUFragmentSamplers(rp, 0, tex, 3);
+        drawTerrain(cb, rp, cam, g, nullptr);
+        SDL_BindGPUGraphicsPipeline(rp, pSky_);
+        const glm::mat4 inv = glm::inverse(cam.viewProj);
+        SDL_PushGPUFragmentUniformData(cb, 1, &inv, sizeof inv);
+        SDL_DrawGPUPrimitives(rp, 3, 1, 0, 0);
+        SDL_BindGPUGraphicsPipeline(rp, pDecal_);
+        if (trackUsed_) {
+            SDL_GPUBufferBinding vb{trackVb_, 0}, ib{trackIb_, 0};
+            SDL_BindGPUVertexBuffers(rp, 0, &vb, 1);
+            SDL_BindGPUIndexBuffer(rp, &ib, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+            SDL_DrawGPUIndexedPrimitives(rp, trackUsed_ * 6, 1, 0, 0, 0); stats_.draws++; stats_.triangles += trackUsed_ * 2;
+        }
+        if (!decals.empty()) {
+            SDL_GPUBufferBinding vb{dDecals_.buf, 0};
+            SDL_BindGPUVertexBuffers(rp, 0, &vb, 1);
+            SDL_DrawGPUPrimitives(rp, uint32_t(decals.size()), 1, 0, 0); stats_.draws++; stats_.triangles += uint32_t(decals.size() / 3);
+        }
+        if (!dust.empty()) {
+            SDL_BindGPUGraphicsPipeline(rp, pDust_);
+            SDL_GPUBufferBinding vb{dDust_.buf, 0};
+            SDL_BindGPUVertexBuffers(rp, 0, &vb, 1);
+            SDL_DrawGPUPrimitives(rp, 4, uint32_t(dust.size()), 0, 0); stats_.draws++; stats_.triangles += uint32_t(dust.size() * 2);
+        }
+        SDL_EndGPURenderPass(rp);
+    }
+    const auto full = [&](SDL_GPUGraphicsPipeline* p, SDL_GPUTexture* dst, std::initializer_list<SDL_GPUTexture*> src, glm::vec4 u, SDL_GPULoadOp load) {
+        SDL_GPUColorTargetInfo ct{};
+        ct.texture = dst; ct.load_op = load; ct.store_op = SDL_GPU_STOREOP_STORE; ct.cycle = load != SDL_GPU_LOADOP_LOAD;
+        SDL_PushGPUFragmentUniformData(cb, 0, &u, sizeof u);
+        SDL_GPURenderPass* rp = SDL_BeginGPURenderPass(cb, &ct, 1, nullptr);
+        SDL_BindGPUGraphicsPipeline(rp, p);
+        std::vector<SDL_GPUTextureSamplerBinding> b;
+        for (SDL_GPUTexture* t : src) b.push_back({t, sLinear_});
+        SDL_BindGPUFragmentSamplers(rp, 0, b.data(), uint32_t(b.size()));
+        SDL_DrawGPUPrimitives(rp, 3, 1, 0, 0);
+        SDL_EndGPURenderPass(rp);
+    };
+    for (size_t i = 0; i < bloom_.size(); i++) {
+        const glm::vec2 s = i ? glm::vec2(bloomSize_[i - 1]) : glm::vec2(rw_, rh_);
+        full(pDown_, bloom_[i], {i ? bloom_[i - 1] : hdr_}, {1 / s.x, 1 / s.y, i ? 0 : 1, 0}, SDL_GPU_LOADOP_DONT_CARE);
+    }
+    for (size_t i = bloom_.size() - 1; i-- > 0;) { // blended half and half into the next size up
+        const glm::vec2 s(bloomSize_[i + 1]);
+        full(pUp_, bloom_[i], {bloom_[i + 1]}, {1 / s.x, 1 / s.y, 0, 0}, SDL_GPU_LOADOP_LOAD);
+    }
+    full(pPost_, final_, {hdr_, bloom_[0]}, {0.74f, 0, 0, 0}, SDL_GPU_LOADOP_DONT_CARE);
+    if (!ui.verts.empty()) {
+        SDL_GPUColorTargetInfo ct{};
+        ct.texture = final_; ct.load_op = SDL_GPU_LOADOP_LOAD; ct.store_op = SDL_GPU_STOREOP_STORE;
+        const glm::vec4 u(1.f / float(w_), 1.f / float(h_), 0, 0);
+        SDL_PushGPUVertexUniformData(cb, 0, &u, sizeof u);
+        SDL_GPURenderPass* rp = SDL_BeginGPURenderPass(cb, &ct, 1, nullptr);
+        SDL_BindGPUGraphicsPipeline(rp, pUi_);
+        SDL_GPUBufferBinding vb{dUi_.buf, 0};
+        SDL_BindGPUVertexBuffers(rp, 0, &vb, 1);
+        SDL_GPUTextureSamplerBinding t{font_, sLinear_};
+        SDL_BindGPUFragmentSamplers(rp, 0, &t, 1);
+        SDL_DrawGPUPrimitives(rp, uint32_t(ui.verts.size()), 1, 0, 0);
+        SDL_EndGPURenderPass(rp);
+    }
+    if (present && gpu.win) {
+        SDL_GPUTexture* sc = nullptr;
+        uint32_t sw = 0, sh = 0;
+        if (SDL_WaitAndAcquireGPUSwapchainTexture(cb, gpu.win, &sc, &sw, &sh) && sc) {
+            SDL_GPUBlitInfo bi{};
+            bi.source.texture = final_; bi.source.w = w_; bi.source.h = h_;
+            bi.destination.texture = sc; bi.destination.w = sw; bi.destination.h = sh;
+            bi.load_op = SDL_GPU_LOADOP_DONT_CARE; bi.filter = SDL_GPU_FILTER_LINEAR;
+            SDL_BlitGPUTexture(cb, &bi);
+        }
+    }
+    if (wantFence) return SDL_SubmitGPUCommandBufferAndAcquireFence(cb);
+    if (!SDL_SubmitGPUCommandBuffer(cb)) fatal("Submit");
+    return nullptr;
+}
+
+bool Renderer::screenshot(const std::string& path) const { return final_ && Gpu::writePng(path, gpu.readback(final_, w_, h_), w_, h_); }
+
+void Renderer::shutdown() { gpu.shutdown(); } // the device owns everything created from it
+} // namespace rf

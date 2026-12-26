@@ -1,0 +1,93 @@
+#include "check.h"
+#include "client/autoscale.h"
+#include "client/selection.h"
+#include <map>
+#include <set>
+using namespace rf;
+struct World { Sim sim; Ground g; Camera cam; World() : sim(GameData::load(RF_SOURCE_DIR "/data"), {1, 0}) { g.build(sim.terrain(), 1); } };
+static World& world() { static World w; return w; }
+int main(int argc, char** argv) {
+    return runTests({
+        {"a click on a projected ground point hits that point, at every zoom and angle", [] {
+            World& w = world(); const glm::vec2 st = toMetres(w.sim.terrain().start());
+            int tried = 0;
+            for (float d : {16.f, 60.f, 200.f, 340.f}) for (float yaw : {0.f, 1.f, 2.5f, -2.f}) {
+                w.cam.lookAt(st, d, yaw); w.cam.update(0.016f, w.g, {1728, 1117});
+                for (glm::vec2 px : {glm::vec2(864, 558), glm::vec2(200, 900), glm::vec2(1500, 700)}) {
+                    glm::vec3 hit; glm::vec2 back;
+                    if (!w.cam.pickGround(px, w.g, hit) || hit.x < 0 || hit.z < 0 || hit.x > 1024 || hit.z > 1024) continue;
+                    tried++;
+                    CHECK(w.cam.project(hit, back)); CHECK(glm::length(back - px) < 0.75f);
+                    CHECK(std::abs(hit.y - w.g.height(hit.x, hit.z)) < 0.05f);
+                }
+            }
+            CHECK(tried > 35);
+        }},
+        {"drawn ground stays close to the simulated ground", [] {
+            World& w = world(); float worst = 0;
+            for (int i = 0; i < kCells * kCells; i += 7) if (w.sim.terrain().passable(i)) {
+                const Vec2i c = Terrain::cellCentre(i); const glm::vec2 m = toMetres(c);
+                worst = std::max(worst, std::abs(w.g.height(m.x, m.y) - float(w.sim.terrain().heightAt(c)) / kMetre));
+            }
+            std::printf("  largest difference on drivable ground %.2f m\n", worst); CHECK(worst < 1.6f);
+        }},
+        {"terrain detail levels cover each chunk exactly, with matching edges", [] {
+            for (int s : {1, 2, 4, 8}) {
+                const auto idx = Ground::chunkIndices(s); double area = 0; std::set<uint32_t> edge;
+                for (size_t i = 0; i < idx.size(); i += 3) {
+                    glm::dvec2 p[3]; for (size_t k = 0; k < 3; k++) { p[k] = {idx[i + k] % Ground::kSide, idx[i + k] / Ground::kSide}; if (p[k].y == 0) edge.insert(idx[i + k]); }
+                    const double a = (p[1].x - p[0].x) * (p[2].y - p[0].y) - (p[2].x - p[0].x) * (p[1].y - p[0].y);
+                    CHECK(a < 0); area -= a / 2;                   // one winding throughout
+                }
+                CHECK(area == 64.0 * 64.0); CHECK(edge.size() == 65);
+            }
+        }},
+        {"clicking and dragging pick the right rovers", [] {
+            World& w = world(); std::vector<Pickable> p;
+            for (auto& u : w.sim.units()) { const glm::vec2 m = toMetres(u.pos); p.push_back({u.id, u.owner, u.type, {m.x, w.g.height(m.x, m.y) + 1.2f, m.y}, 2.3f}); }
+            w.cam.lookAt(toMetres(w.sim.terrain().start()), 60, 0.4f); w.cam.update(0.016f, w.g, {1600, 1000});
+            for (auto& u : p) { glm::vec2 s; CHECK(w.cam.project(u.pos, s)); CHECK(pickUnit(w.cam, p, s + glm::vec2(3, -2), 14) == u.id); }
+            CHECK(pickUnit(w.cam, p, {5, 995}, 14) == 0);
+            CHECK(pickBox(w.cam, p, {1600, 1000}, {0, 0}, 0).size() == p.size());
+            CHECK(pickBox(w.cam, p, {0, 0}, {1600, 1000}, 1).empty()); // not another player's
+        }},
+        {"control groups", [] {
+            Selection s; s.set({3, 1, 3, 2}); CHECK((s.ids() == std::vector<UnitId>{1, 2, 3}));
+            s.saveGroup(1); s.toggle(2); CHECK(!s.has(2) && s.ids().size() == 2); s.add({9}); CHECK(s.has(9));
+            CHECK(!s.recallGroup(4)); CHECK(s.recallGroup(1)); CHECK(s.ids().size() == 3);
+            s.set({1, 777}); s.prune(world().sim); CHECK((s.ids() == std::vector<UnitId>{1}));
+        }},
+        {"3D resolution settles where the game holds 60 frames/s", [] {
+            // full = milliseconds a frame takes at full resolution; a screen shows it at the next 1/60 s
+            const auto play = [](AutoScale& a, float full, float seconds) {
+                int slow = 0, n = 0;
+                for (float t = 0; t < seconds; n++) {
+                    const float ms = 2 + (full - 2) * a.scale * a.scale, shown = std::ceil(ms / 16.667f) * 16.667f;
+                    a.update(shown / 1000);
+                    t += shown / 1000;
+                    slow += t > seconds / 2 && shown > 17;
+                }
+                return float(slow) / float(n);
+            };
+            AutoScale fast, slowChip, hopeless;
+            play(fast, 8, 20);
+            CHECK(fast.scale == 1);
+            const float missed = play(slowChip, 34, 240);
+            CHECK(slowChip.scale < 0.8f && slowChip.scale > AutoScale::kMin && missed < 0.10f);
+            play(slowChip, 8, 120); // the scene gets lighter
+            CHECK(slowChip.scale == 1);
+            play(hopeless, 200, 20);
+            CHECK(hopeless.scale == AutoScale::kMin);
+            fast.update(3); // laptop was asleep
+            CHECK(fast.scale == 1);
+        }},
+        {"zoom and pan stay inside limits", [] {
+            World& w = world(); w.cam.lookAt({512, 512}, 90, 0);
+            for (int i = 0; i < 300; i++) { w.cam.zoom(1, {10, 10}, w.g); w.cam.pan({-1, 1}, 0.05f); w.cam.update(0.016f, w.g, {1600, 1000}); }
+            CHECK(w.cam.dist >= Camera::kMinDist - 0.1f); CHECK(w.cam.focus.x >= 0 && w.cam.focus.y >= 0);
+            CHECK(w.cam.eye.y > w.g.height(w.cam.eye.x, w.cam.eye.z));
+            for (int i = 0; i < 100; i++) { w.cam.zoom(-1, {10, 10}, w.g); w.cam.update(0.05f, w.g, {1600, 1000}); }
+            CHECK(w.cam.dist <= Camera::kMaxDist + 0.1f);
+        }},
+    }, argc, argv);
+}

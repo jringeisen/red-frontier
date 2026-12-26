@@ -1,0 +1,137 @@
+// Loading: .glb models and ground textures.
+#include "app/renderer.h"
+#include "stb_image.h"
+#include <algorithm>
+#include <cstring>
+#include <map>
+#include <thread>
+#include <glm/gtc/type_ptr.hpp>
+#define CGLTF_IMPLEMENTATION
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Weverything"
+#endif
+#include "cgltf.h"
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#endif
+
+namespace rf {
+struct MeshVertex { glm::vec3 pos, normal; uint8_t color[4], mat[4]; glm::vec4 pivot; };
+static_assert(sizeof(MeshVertex) == 48);
+
+struct MeshData { std::vector<MeshVertex> v; std::vector<uint32_t> i; };
+
+static uint8_t u8n(float f) { return static_cast<uint8_t>(std::clamp(f, 0.f, 1.f) * 255.f + 0.5f); }
+
+// Appends a node's mesh, with its material folded into the vertices.
+static void append(MeshData& out, const cgltf_node& node, bool wheel) {
+    float m[16];
+    cgltf_node_transform_world(&node, m);
+    const glm::mat4 M = glm::make_mat4(m);
+    const glm::vec4 pivot(m[12], m[13], m[14], wheel ? 1.f : 0.f);
+    for (size_t p = 0; p < node.mesh->primitives_count; p++) {
+        const cgltf_primitive& prim = node.mesh->primitives[p];
+        const cgltf_accessor *pos = nullptr, *nor = nullptr, *col = nullptr;
+        for (size_t a = 0; a < prim.attributes_count; a++) {
+            const auto& at = prim.attributes[a];
+            if (at.type == cgltf_attribute_type_position) pos = at.data;
+            if (at.type == cgltf_attribute_type_normal) nor = at.data;
+            if (at.type == cgltf_attribute_type_color && at.index == 0) col = at.data;
+        }
+        if (!pos || !nor || !prim.indices) continue;
+        glm::vec3 base(0.6f), glow(0);
+        float rough = 0.8f, metal = 0, strength = 1;
+        bool team = false;
+        if (const cgltf_material* mt = prim.material) {
+            base = glm::make_vec3(mt->pbr_metallic_roughness.base_color_factor);
+            rough = mt->pbr_metallic_roughness.roughness_factor; metal = mt->pbr_metallic_roughness.metallic_factor;
+            glow = glm::make_vec3(mt->emissive_factor);
+            if (mt->has_emissive_strength) strength = mt->emissive_strength.emissive_strength;
+            team = mt->name && std::strcmp(mt->name, "team") == 0;
+        }
+        const auto first = static_cast<uint32_t>(out.v.size());
+        for (size_t k = 0; k < pos->count; k++) {
+            MeshVertex v{};
+            float t[4] = {1, 1, 1, 1};
+            cgltf_accessor_read_float(pos, k, t, 3); v.pos = glm::vec3(M * glm::vec4(t[0], t[1], t[2], 1));
+            cgltf_accessor_read_float(nor, k, t, 3); v.normal = glm::normalize(glm::mat3(M) * glm::vec3(t[0], t[1], t[2]));
+            t[0] = 1;
+            if (col) cgltf_accessor_read_float(col, k, t, 4);
+            for (int c = 0; c < 3; c++) v.color[c] = u8n(std::sqrt(base[c]));
+            v.color[3] = u8n(t[0]);
+            v.mat[0] = u8n(rough); v.mat[1] = u8n(metal); v.mat[2] = u8n(std::max({glow.x, glow.y, glow.z}) * strength / 8.f); v.mat[3] = team ? 255 : 0;
+            v.pivot = pivot;
+            out.v.push_back(v);
+        }
+        for (size_t k = 0; k < prim.indices->count; k++) out.i.push_back(first + static_cast<uint32_t>(cgltf_accessor_read_index(prim.indices, k)));
+    }
+}
+
+void Renderer::loadModels(const std::string& dir) {
+    const auto open = [&](const char* file) {
+        cgltf_options opt{};
+        cgltf_data* d = nullptr;
+        const std::string path = dir + "/models/" + file;
+        if (cgltf_parse_file(&opt, path.c_str(), &d) != cgltf_result_success || cgltf_load_buffers(&opt, d, path.c_str()) != cgltf_result_success) fatal("Cannot read " + path);
+        return d;
+    };
+    const auto upload = [&](const MeshData& m) {
+        if (m.i.empty()) fatal("A model part is missing");
+        return Mesh{gpu.buffer(SDL_GPU_BUFFERUSAGE_VERTEX, m.v.data(), m.v.size() * sizeof(MeshVertex)),
+                    gpu.buffer(SDL_GPU_BUFFERUSAGE_INDEX, m.i.data(), m.i.size() * 4), static_cast<uint32_t>(m.i.size())};
+    };
+    cgltf_data* rover = open("rover.glb");
+    for (int l = 0; l < 3; l++) {
+        MeshData m;
+        for (size_t n = 0; n < rover->nodes_count; n++) {
+            const auto& node = rover->nodes[n];
+            if (node.mesh && node.name && std::string(node.name).starts_with("lod" + std::to_string(l))) append(m, node, std::strstr(node.name, "wheel") != nullptr);
+        }
+        rover_[l] = upload(m);
+    }
+    cgltf_free(rover);
+    cgltf_data* rocks = open("rocks.glb");
+    for (int v = 0; v < 5; v++) for (int l = 0; l < 3; l++) {
+        MeshData m;
+        const std::string want = "rock" + std::to_string(v) + "_lod" + std::to_string(l);
+        for (size_t n = 0; n < rocks->nodes_count; n++) if (rocks->nodes[n].name && want == rocks->nodes[n].name) append(m, rocks->nodes[n], false);
+        rock_[v][l] = upload(m);
+    }
+    cgltf_free(rocks);
+}
+
+void Renderer::loadTextures(const std::string& dir) {
+    static const char* names[4] = {"gravelly_sand", "sandy_gravel_02", "red_laterite_soil_stones", "cliff_side"};
+    std::array<std::vector<uint8_t>, 4> albedo, detail;
+    std::array<bool, 4> ok{};
+    int size = 0;
+    std::vector<std::thread> jobs;
+    std::array<int, 4> sizes{};
+    for (size_t i = 0; i < 4; i++) jobs.emplace_back([&, i] {
+        int w = 0, h = 0, n = 0, w2 = 0, h2 = 0, w3 = 0, h3 = 0;
+        const std::string base = dir + "/textures/" + names[i];
+        stbi_uc* d = stbi_load((base + "_diff_2k.jpg").c_str(), &w, &h, &n, 4);
+        stbi_uc* nr = stbi_load((base + "_nor_gl_2k.jpg").c_str(), &w2, &h2, &n, 3);
+        stbi_uc* arm = stbi_load((base + "_arm_2k.jpg").c_str(), &w3, &h3, &n, 3);
+        if (d && nr && arm && w == h && w2 == w && h2 == h && w3 == w && h3 == h) {
+            const size_t px = size_t(w) * size_t(h);
+            albedo[i].assign(d, d + px * 4);
+            detail[i].resize(px * 4);
+            for (size_t k = 0; k < px; k++) {
+                detail[i][k * 4] = nr[k * 3]; detail[i][k * 4 + 1] = nr[k * 3 + 1];
+                detail[i][k * 4 + 2] = arm[k * 3 + 1]; detail[i][k * 4 + 3] = arm[k * 3];
+            }
+            sizes[i] = w; ok[i] = true;
+        }
+        stbi_image_free(d); stbi_image_free(nr); stbi_image_free(arm);
+    });
+    for (auto& j : jobs) j.join();
+    for (size_t i = 0; i < 4; i++) if (!ok[i] || sizes[i] != sizes[0]) fatal(std::string("Cannot use textures for ") + names[i]);
+    size = sizes[0];
+    std::vector<const void*> a, d;
+    for (size_t i = 0; i < 4; i++) { a.push_back(albedo[i].data()); d.push_back(detail[i].data()); }
+    albedo_ = gpu.texture2D(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB, uint32_t(size), uint32_t(size), a, 4, true);
+    detail_ = gpu.texture2D(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, uint32_t(size), uint32_t(size), d, 4, true);
+}
+} // namespace rf

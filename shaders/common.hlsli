@@ -1,0 +1,77 @@
+// Shared by all world shaders. Define FRAG before including from a fragment shader.
+#ifdef FRAG
+cbuffer Frame : register(b0, space3)
+#else
+cbuffer Frame : register(b0, space1)
+#endif
+{
+    float4x4 viewProj;
+    float4x4 lightVP;
+    float4 camPos;    // w: time
+    float4 sunDir;    // towards the sun. w: shadow texel in uv
+    float4 sunColor;  // w: shadow texel in metres
+    float4 misc;      // x: haze per metre, y,z: 1/size, w: exposure
+};
+
+static const float PI = 3.14159265;
+
+// Late afternoon on Mars: butterscotch sky, and a cool blue glow around the low sun.
+// glow: 1 for the sky itself, less for a reflection in something rough
+float3 skyGlow(float3 d, float glow) {
+    float up = saturate(d.y);
+    float3 horizon = float3(0.80, 0.52, 0.33), zenith = float3(0.30, 0.20, 0.145);
+    float3 c = lerp(horizon, zenith, pow(up, 0.55)) * 0.95;
+    float s = saturate(dot(d, sunDir.xyz));
+    c = lerp(c, float3(0.55, 0.68, 0.86) * 1.35, pow(s, 7.0) * 0.55);
+    c += float3(0.60, 0.80, 1.05) * (pow(s, 60.0) * 0.9 + pow(s, 900.0) * 10.0) * glow;
+    return c;
+}
+float3 skyColor(float3 d) { return skyGlow(d, 1.0); }
+float3 applyHaze(float3 c, float3 wp) {
+    float3 v = wp - camPos.xyz;
+    float dist = length(v);
+    float3 d = v / max(dist, 1e-3);
+    // Dust thins out with height
+    float hm = max((wp.y + camPos.y) * 0.5, 0.0);
+    float a = 1.0 - exp(-max(dist - 20.0, 0.0) * misc.x * exp(-hm / 220.0));
+    float3 h = skyColor(normalize(float3(d.x, abs(d.y) * 0.15 + 0.02, d.z)));
+    return lerp(c, h * 0.86, a);
+}
+#ifdef FRAG
+float shadowAt(Texture2D shadowMap, SamplerComparisonState shadowSmp, float3 wp, float3 n) {
+    float3 p = wp + n * sunColor.w * 2.0 + sunDir.xyz * sunColor.w * 1.2;
+    float4 s = mul(lightVP, float4(p, 1));
+    float2 uv = s.xy * float2(0.5, -0.5) + 0.5;
+    if (any(uv < 0.002) || any(uv > 0.998) || s.z > 1.0) return 1.0;
+    float r = 0.0;
+    [unroll] for (int y = -1; y <= 1; y++) [unroll] for (int x = -1; x <= 1; x++)
+        r += shadowMap.SampleCmpLevelZero(shadowSmp, uv + float2(x, y) * sunDir.w * 1.25, s.z);
+    float2 e = saturate((0.5 - abs(uv - 0.5)) * 14.0);
+    return lerp(1.0, r / 9.0, e.x * e.y);
+}
+float3 shade(float3 wp, float3 n, float3 albedo, float rough, float metal, float ao, float shadow) {
+    float3 v = normalize(camPos.xyz - wp), l = sunDir.xyz, h = normalize(v + l);
+    float nl = saturate(dot(n, l)), nv = saturate(dot(n, v)) + 1e-3, nh = saturate(dot(n, h)), vh = saturate(dot(v, h));
+    float3 f0 = lerp(0.04, albedo, metal);
+    float a = max(rough * rough, 0.02), a2 = a * a;
+    float D = a2 / (PI * pow(nh * nh * (a2 - 1.0) + 1.0, 2.0));
+    float k = (rough + 1.0) * (rough + 1.0) / 8.0;
+    float G = 1.0 / ((nl * (1.0 - k) + k) * (nv * (1.0 - k) + k) * 4.0);
+    float3 F = f0 + (1.0 - f0) * pow(1.0 - vh, 5.0);
+    float3 direct = (albedo * (1.0 - metal) / PI + min(D * G, 30.0) * F) * nl * sunColor.rgb * shadow;
+    // Sky above, light bounced off red ground below
+    float3 sky = float3(0.50, 0.40, 0.35), ground = float3(0.30, 0.135, 0.07);
+    float3 amb = lerp(ground, sky, n.y * 0.5 + 0.5) + float3(0.10, 0.13, 0.17) * saturate(dot(n, l) * 0.5 + 0.5);
+    float3 r = reflect(-v, n);
+    float3 env = r.y > 0.0 ? skyGlow(r, saturate(1.0 - rough * 1.6)) : ground;
+    env = lerp(env, amb, rough * rough);
+    float3 Fa = f0 + (max(1.0 - rough, f0) - f0) * pow(1.0 - nv, 5.0);
+    return direct + (albedo * (1.0 - metal) * amb + env * Fa) * ao;
+}
+float hash21(float2 p) { p = frac(p * float2(123.34, 456.21)); p += dot(p, p + 45.32); return frac(p.x * p.y); }
+float vnoise(float2 p) {
+    float2 i = floor(p), f = frac(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return lerp(lerp(hash21(i), hash21(i + float2(1, 0)), f.x), lerp(hash21(i + float2(0, 1)), hash21(i + float2(1, 1)), f.x), f.y);
+}
+#endif

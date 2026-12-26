@@ -1,0 +1,204 @@
+#include "app/game.h"
+#include "client/autoscale.h"
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+using namespace rf;
+
+static std::string findDir(const char* name) { // next to the program, else the source folder
+    const char* base = SDL_GetBasePath();
+    const std::string near = std::string(base ? base : "") + name;
+    return std::filesystem::exists(near) ? near : std::string(RF_SOURCE_DIR "/") + name;
+}
+using Clock = std::chrono::steady_clock;
+static double msSince(Clock::time_point a) { return std::chrono::duration<double, std::milli>(Clock::now() - a).count(); }
+
+struct Options {
+    u64 seed = 1; int units = 0; uint32_t w = 0, h = 0; std::string playtest, shot; bool bench = false, debug = false, hud = true;
+    float cx = -1, cz = -1, dist = 0, yaw = 0.55f; float run = 0, seconds = 0; bool noVsync = false, windowTest = false; float scale = 0; // 0: automatic
+};
+static void usage() {
+    std::puts("red_frontier [--seed N] [--units N]\n"
+              "  --playtest DIR      play automatically, save pictures in DIR\n"
+              "  --bench             measure speed (add --units 500 --size 3456x2234)\n"
+              "  --shot FILE.png     draw one picture and quit; with --cam X,Z,DISTANCE,TURN --run SECONDS --no-hud\n"
+              "  --size WxH  --gpu-debug\n"
+              "  --scale 0.5..1      fix the 3D resolution (normally chosen automatically to hold 60 frames/s)\n"
+              "  --seconds N         close the window after N seconds and print its frame rate (--no-vsync for no cap)\n"
+              "  --window-test       resize, go full screen and back, change the 3D resolution, then quit");
+}
+
+// Everyone drives, so nothing is idle while we measure.
+static void crowdDrive(Game& g, glm::vec2 to) { Command c; for (const Unit& u : g.sim().units()) c.units.push_back(u.id); c.target = toSim(to); g.issue(c); }
+
+static glm::vec2 openSpot(const Game& g, float away) { // drivable place roughly this far from the start
+    const Terrain& t = g.sim().terrain();
+    const glm::vec2 s = toMetres(t.start());
+    const Vec2i sc = Terrain::cellOf(t.start());
+    const i32 region = t.region(Terrain::cellIndex(sc.x, sc.y));
+    glm::vec2 best = s; int bestScore = -1;
+    for (float a = 0; a < 6.28f; a += 0.1f) {
+        const glm::vec2 q = s + away * glm::vec2(std::cos(a), std::sin(a));
+        if (q.x < 40 || q.y < 40 || q.x > 984 || q.y > 984) continue;
+        int score = 0;
+        for (int i = -5; i <= 5; i++) for (int k = -5; k <= 5; k++) { const Vec2i c = Terrain::cellOf(toSim(q + glm::vec2(i, k) * 9.f)); score += t.region(Terrain::cellIndex(c.x, c.y)) == region; }
+        if (score > bestScore) { bestScore = score; best = q; }
+    }
+    return best;
+}
+
+static int bench(Renderer& r, const Options& o) {
+    const uint32_t w = o.w ? o.w : 3456, h = o.h ? o.h : 2234;
+    Game g(findDir("data"), o.seed, o.units ? o.units : 500);
+    r.init(nullptr, false, findDir("assets"), g.ground());
+    g.resize(w, h, 2);
+    g.edgePan = false;
+    g.start(r);
+    std::printf("Speed test: %zu rovers, %ux%u, 3D at %.0f%%, 4x anti-aliasing, all driving\n", g.sim().units().size(), w, h, double(r.renderScale * 100));
+    std::printf("%-22s %10s %10s %10s %9s %9s %8s %7s\n", "view", "avg frame", "slowest 1%", "frames/s", "CPU", "sim step", "in view", "M tris");
+    for (const auto& [name, dist] : {std::pair{"close (25 m)", 25.f}, {"normal (90 m)", 90.f}, {"crowd (160 m)", 160.f}, {"whole area (340 m)", 340.f}}) {
+        crowdDrive(g, openSpot(g, 300));
+        for (int i = 0; i < 240; i++) g.update(1.f / 60); // let them spread out and raise dust
+        glm::vec2 mid(0);
+        for (const Unit& u : g.sim().units()) mid += toMetres(u.pos) / float(g.sim().units().size());
+        g.camera().lookAt(mid, dist, 0.55f);
+        for (int i = 0; i < 20; i++) { g.update(1.f / 60); g.render(r, false); }
+        SDL_WaitForGPUIdle(r.gpu.dev);
+        // Each frame is timed from its start until the graphics chip has finished it, one at a
+        // time. Real play overlaps CPU and GPU work, so it can only be faster than this.
+        std::vector<double> t; double cpu = 0, sim = 0; int steps = 0;
+        const auto began = Clock::now();
+        while (t.size() < 300 && msSince(began) < 9000) {
+            const auto a = Clock::now();
+            const u32 tick = g.sim().tick();
+            g.update(1.f / 60);
+            if (g.sim().tick() != tick) { sim += g.simMs; steps++; }
+            g.render(r, false);
+            cpu += msSince(a);
+            SDL_WaitForGPUIdle(r.gpu.dev);
+            t.push_back(msSince(a));
+        }
+        std::sort(t.begin(), t.end());
+        double sum = 0; for (double v : t) sum += v;
+        const double avg = sum / double(t.size());
+        std::printf("%-22s %7.2f ms %7.2f ms %10.0f %6.2f ms %6.2f ms %8u %7.2f\n", name, avg, t[t.size() * 99 / 100], 1000 / avg, cpu / double(t.size()), sim / std::max(1, steps), r.stats().unitsDrawn, r.stats().triangles / 1e6);
+        std::fflush(stdout);
+    }
+    r.shutdown();
+    return 0;
+}
+
+int main(int argc, char** argv) {
+    Options o;
+    for (int i = 1; i < argc; i++) {
+        const std::string a = argv[i];
+        const auto next = [&]() -> const char* { if (i + 1 >= argc) { usage(); std::exit(2); } return argv[++i]; };
+        if (a == "--seed") o.seed = std::strtoull(next(), nullptr, 10);
+        else if (a == "--units") o.units = std::clamp(std::atoi(next()), 1, 2000);
+        else if (a == "--playtest") o.playtest = next();
+        else if (a == "--bench") o.bench = true;
+        else if (a == "--shot") o.shot = next();
+        else if (a == "--no-hud") o.hud = false;
+        else if (a == "--run") o.run = float(std::atof(next()));
+        else if (a == "--size") { if (std::sscanf(next(), "%ux%u", &o.w, &o.h) != 2) { usage(); return 2; } }
+        else if (a == "--cam") { if (std::sscanf(next(), "%f,%f,%f,%f", &o.cx, &o.cz, &o.dist, &o.yaw) < 3) { usage(); return 2; } }
+        else if (a == "--seconds") o.seconds = float(std::atof(next()));
+        else if (a == "--window-test") { o.windowTest = true; o.seconds = 9; }
+        else if (a == "--scale") o.scale = std::clamp(float(std::atof(next())), 0.5f, 1.f);
+        else if (a == "--no-vsync") o.noVsync = true;
+        else if (a == "--gpu-debug") o.debug = true;
+        else { usage(); return a == "--help" ? 0 : 2; }
+    }
+    const bool headless = o.bench || !o.playtest.empty() || !o.shot.empty();
+    if (headless) SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1");
+    SDL_SetHint(SDL_HINT_MAC_CTRL_CLICK_EMULATE_RIGHT_CLICK, "1");
+    SDL_SetAppMetadata("Red Frontier", "0.1.0", "redfrontier");
+    if (!SDL_Init(SDL_INIT_VIDEO)) fatal("SDL could not start");
+    int code = 0;
+    try {
+        Renderer r;
+        if (o.scale > 0) r.renderScale = o.scale;
+        if (!o.playtest.empty()) {
+            std::filesystem::create_directories(o.playtest);
+            code = runPlaytest(r, o.seed, o.playtest, findDir("assets"), findDir("data"), o.w ? o.w : 1920, o.h ? o.h : 1200);
+        } else if (o.bench) code = bench(r, o);
+        else if (!o.shot.empty()) {
+            Game g(findDir("data"), o.seed, o.units);
+            r.init(nullptr, o.debug, findDir("assets"), g.ground());
+            g.resize(o.w ? o.w : 1920, o.h ? o.h : 1200, 2);
+            g.edgePan = false; g.showHelp = o.hud;
+            if (o.dist > 0) g.camera().lookAt(o.cx < 0 ? toMetres(g.sim().terrain().start()) : glm::vec2(o.cx, o.cz), o.dist, o.yaw);
+            g.start(r);
+            if (o.run > 0) crowdDrive(g, openSpot(g, 260));
+            for (int i = 0; i < int(o.run * 60); i++) {
+                g.update(1.f / 60);
+                if (o.run > 0 && o.cx < 0) { glm::vec3 c = g.unitPoint(1); g.camera().jumpTo({c.x, c.z}); }
+                if (i % 10 == 9) g.render(r, false);
+            }
+            g.render(r, false);
+            if (!r.screenshot(o.shot)) { std::puts("Could not save the picture"); code = 1; }
+            r.shutdown();
+        } else {
+            SDL_Window* win = SDL_CreateWindow("Red Frontier", 1440, 900, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+            if (!win) fatal("Could not open a window");
+            Game g(findDir("data"), o.seed, o.units);
+            r.init(win, o.debug, findDir("assets"), g.ground());
+            r.setVsync(!o.noVsync);
+            const auto fit = [&] { int w = 0, h = 0; SDL_GetWindowSizeInPixels(win, &w, &h); g.resize(uint32_t(std::max(w, 16)), uint32_t(std::max(h, 16)), std::max(0.5f, SDL_GetWindowPixelDensity(win))); };
+            fit();
+            g.start(r);
+            if (o.seconds > 0) crowdDrive(g, openSpot(g, 260));
+            auto last = Clock::now();
+            const auto began = last;
+            std::vector<float> times;
+            AutoScale quality;
+            while (!g.quit) {
+                SDL_Event e;
+                while (SDL_PollEvent(&e)) g.handle(e);
+                if (g.toggleFullscreen) { g.toggleFullscreen = false; SDL_SetWindowFullscreen(win, !(SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN)); }
+                if (SDL_GetWindowFlags(win) & SDL_WINDOW_MINIMIZED) { SDL_Delay(30); last = Clock::now(); continue; }
+                if (o.windowTest) { // one change each second and a half
+                    static int stage = 0;
+                    const int due = int(msSince(began) / 1500);
+                    if (due > stage) {
+                        stage = due;
+                        int w = 0, h = 0;
+                        SDL_GetWindowSizeInPixels(win, &w, &h);
+                        std::printf("  step %d: window %dx%d, 3D at %.0f%%, full screen %s\n", stage, w, h, double(r.renderScale * 100), SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN ? "yes" : "no");
+                        if (stage == 1) SDL_SetWindowSize(win, 1000, 640);
+                        if (stage == 2 || stage == 4) SDL_SetWindowFullscreen(win, stage == 2);
+                        if (stage == 3) quality.scale = 0.6f;
+                    }
+                }
+                fit();
+                const auto now = Clock::now();
+                const float dt = std::chrono::duration<float>(now - last).count();
+                last = now;
+                if (o.seconds > 0) { if (msSince(began) > 1000) times.push_back(dt * 1000); if (msSince(began) > o.seconds * 1000) g.quit = true; }
+                if (o.scale <= 0) { quality.update(dt); r.renderScale = quality.scale; }
+                g.update(dt);
+                g.gpuFps += (1 / std::max(dt, 1e-4f) - g.gpuFps) * 0.05f;
+                g.render(r, true);
+                g.frameMs += (dt * 1000 - g.frameMs) * 0.05f;
+            }
+            if (!times.empty()) {
+                float sum = 0;
+                for (float t : times) sum += t;
+                std::sort(times.begin(), times.end());
+                int w = 0, h = 0;
+                SDL_GetWindowSizeInPixels(win, &w, &h);
+                std::printf("Window %dx%d, %zu rovers: %.0f frames/s average, slowest 1%% of frames %.1f ms, 3D resolution %.0f%%\n", w, h, g.sim().units().size(), double(1000 * float(times.size()) / sum), double(times[times.size() * 99 / 100]), double(r.renderScale * 100));
+            }
+            r.shutdown();
+            SDL_DestroyWindow(win);
+        }
+    } catch (const std::exception& e) {
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Red Frontier", e.what(), nullptr);
+        std::fprintf(stderr, "%s\n", e.what());
+        code = 1;
+    }
+    SDL_Quit();
+    return code;
+}
