@@ -80,5 +80,6 @@ struct GameData {
     static GameData parse(const std::string& unitsIni, const std::string& worldIni, const std::string& buildingsIni = "", const std::string& colonyIni = "",
                           const std::string& agesIni = "", const std::string& techIni = "", const std::string& matchIni = "");
     static GameData load(const std::string& dataDir);
+    u64 digest(bool numbers) const; // equal for equal rules. Without numbers: only the lists and the maps, which a saved game needs
 };
 } // namespace rf

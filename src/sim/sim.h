@@ -1,6 +1,7 @@
 // The whole game state. Advances only through step(), changes only through Commands.
 #pragma once
 #include "sim/colony.h"
+#include "sim/bytes.h"
 #include "sim/flowfield.h"
 #include <algorithm>
 #include <map>
@@ -10,7 +11,8 @@ namespace rf {
 using UnitId = u32;
 
 enum class CommandType : u8 { Move = 1, Stop = 2, Gather = 3, Build = 4, Place = 5, Demolish = 6,
-    Advance = 7, Research = 8, Train = 9 }; // next age; object: which research; object: which garage
+    Advance = 7, Research = 8, Train = 9, Handover = 10 }; // Handover: the computer runs this colony from now on, building: how well.
+    // next age; object: which research; object: which garage
 struct Command {
     u32 tick = 0;              // executes at the start of this tick (or as soon as possible)
     u8 player = 0;
@@ -21,6 +23,8 @@ struct Command {
     u8 building = 0;           // Place: building type
     u8 turn = 0;               // Place: quarter turns, looks only
 };
+template <class A> void archive(A& a, Command& c); // for Writer and Reader
+constexpr u32 kSaveVersion = 1;
 
 enum class UnitState : u8 { Idle, Moving };
 struct Unit {
@@ -52,6 +56,7 @@ struct SimConfig {
     i32 rivals = 0;            // computer-run colonies, 0..3
     i32 level = 1;             // their difficulty: index in match.ini
     bool watch = false;        // the computer plays colony 0 as well (tests)
+    i32 humans = 1;            // the first colonies are people's; rivals counts all but the first
 };
 
 class Sim {
@@ -61,8 +66,11 @@ public:
 
     void queue(Command c);     // invalid parts are ignored when it executes
     void step();
+    Bytes save() const;        // everything; loading it goes on exactly as if nothing had happened
+    static Sim load(GameData data, const Bytes& from); // throws std::runtime_error
 
     u32 tick() const { return tick_; }
+    u64 seed() const { return seed_; }
     u64 hash() const;          // of everything that can change
     const std::vector<Unit>& units() const { return units_; }
     const Unit* find(UnitId id) const;
@@ -106,6 +114,10 @@ public:
     const UnitType& typeOf(const Unit& u) const { return data_.units[u.type]; }
 
 private:
+    Sim() = default;
+    template <class A> void archiveAll(A& a);
+    void checkLoaded(const std::vector<i32>& goals) const;
+    void blockGround();                       // buildings and masts stand in the way
     void spawnRovers(i32 count);
     void execute(const Command& c);
     void orderMove(const std::vector<size_t>& who, Vec2i target);
@@ -158,6 +170,7 @@ private:
     Vec2i findSpot(u8 player, u8 type, Vec2i by) const; // {-1, -1} if there is none
 
     GameData data_;
+    u64 seed_ = 1;
     Terrain terrain_;
     FlowFieldCache fields_;
     std::vector<Unit> units_;  // ascending id

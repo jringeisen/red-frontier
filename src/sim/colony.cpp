@@ -151,11 +151,14 @@ void Sim::addBuilding(u8 player, u8 type, Vec2i p, u8 turn, bool done) {
 }
 
 // Routes and pipes after a building appears or goes.
-void Sim::buildingsChanged() {
+void Sim::blockGround() {
     std::vector<Block> blocks;
     for (const Building& b : buildings_) blocks.push_back(footprint(b.type, b.pos));
     for (const KeySite& k : sites_) blocks.push_back({k.pos.x / kCellSize - 1, k.pos.y / kCellSize - 1, 2}); // the mast
     terrain_.setBlocks(std::move(blocks));
+}
+void Sim::buildingsChanged() {
+    blockGround();
     fields_.clear();
     spots_.clear();
 

@@ -100,7 +100,7 @@ void Sim::foundMatch(const SimConfig& cfg) {
         if (best.x >= 0) sites_.push_back({best});
     }
     buildingsChanged(); // masts stand in the way
-    for (size_t p = cfg.watch ? 0 : 1; p < colonies_.size(); p++) {
+    for (size_t p = cfg.watch ? 0 : static_cast<size_t>(std::max(1, cfg.humans)); p < colonies_.size(); p++) {
         Brain b;
         b.player = static_cast<u8>(p);
         b.level = static_cast<u8>(std::clamp<i32>(cfg.level, 0, static_cast<i32>(data_.match.levels.size()) - 1));

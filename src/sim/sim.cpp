@@ -5,7 +5,7 @@ namespace rf {
 // Neighbour grid: cells are wider than any two touching units.
 static constexpr i32 kGrid = 128, kGridCell = kWorldSize / kGrid;
 
-Sim::Sim(GameData data, SimConfig cfg) : data_(std::move(data)), terrain_(Terrain::generate(cfg.seed, data_.world)) {
+Sim::Sim(GameData data, SimConfig cfg) : data_(std::move(data)), seed_(cfg.seed), terrain_(Terrain::generate(cfg.seed, data_.world)) {
     spawnRovers(cfg.rovers > 0 ? cfg.rovers : data_.world.startRovers);
     sandbox_ = cfg.sandbox;
     if (cfg.colony) foundColony(cfg.seed);
@@ -52,6 +52,10 @@ void Sim::queue(Command c) {
 
 void Sim::execute(const Command& c) {
     if (match_ && (c.player >= colonies_.size() || colonies_[c.player].out)) return;
+    if (c.type == CommandType::Handover) {
+        if (match_ && !computer(c.player)) brains_.push_back({c.player, static_cast<u8>(std::min<size_t>(c.building, data_.match.levels.size() - 1)), 0, 0, 0, 0, (u64(tick_) << 8 | c.player) * 0x9E3779B97F4A7C15ull});
+        return;
+    }
     std::vector<UnitId> ids = c.units;
     std::sort(ids.begin(), ids.end());
     ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
