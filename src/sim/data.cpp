@@ -49,11 +49,11 @@ static void parseColony(GameData& d, const std::string& buildingsIni, const std:
     static const char* const res[kResources] = {"ice", "regolith", "metals"};
     const std::string bf = "buildings.ini", cf = "colony.ini";
     for (const auto& s : parseIni(buildingsIni, bf)) {
-        std::vector<std::string> known{"name", "about"};
+        std::vector<std::string> known{"name", "about", "info"};
         const auto text = [&](const char* k) { const auto it = s.second.find(k); if (it == s.second.end()) throw std::runtime_error(bf + " [" + s.first + "] " + k + " is missing"); return it->second; };
         const auto opt = [&](const std::string& k, i32 hi) { known.push_back(k); return s.second.count(k) ? getInt(bf, s, k.c_str(), 0, hi) : 0; };
         BuildingType b;
-        b.id = s.first; b.name = text("name"); b.about = text("about");
+        b.id = s.first; b.name = text("name"); b.about = text("about"); if (s.second.count("info")) b.info = text("info");
         known.push_back("size_m");
         const i32 m = getInt(bf, s, "size_m", 4, 40);
         if (m % 4) throw std::runtime_error(bf + " [" + s.first + "] size_m must be a multiple of 4");
@@ -128,7 +128,7 @@ static void parseProgress(GameData& d, const std::string& agesIni, const std::st
     if (d.ages.size() != 4) throw std::runtime_error(af + " needs four ages");
     for (const auto& s : parseIni(techIni, tf)) {
         TechType t;
-        t.id = s.first; t.name = text(tf, s, "name"); t.about = text(tf, s, "about");
+        t.id = s.first; t.name = text(tf, s, "name"); t.about = text(tf, s, "about"); if (s.second.count("info")) t.info = text(tf, s, "info");
         t.age = getInt(tf, s, "age", 0, 3); t.ticks = getInt(tf, s, "time_s", 1, 3600) * kTicksPerSecond; t.percent = getInt(tf, s, "percent", 1, 100);
         for (size_t r = 0; r < kResources; r++) t.cost[r] = opt(tf, s, std::string("cost_") + res[r], 100000);
         const std::string e = text(tf, s, "effect");

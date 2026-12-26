@@ -114,7 +114,7 @@ target_link_libraries(gpu_smoke PRIVATE rf_gpu rf_flags)
 add_test(NAME gpu_smoke COMMAND gpu_smoke ${CMAKE_BINARY_DIR}/gpu_smoke.png)
 set_tests_properties(gpu_smoke PROPERTIES LABELS gpu)
 
-add_executable(red_frontier src/app/main.cpp src/app/game.cpp src/app/base.cpp src/app/match.cpp src/app/people.cpp src/app/playtest.cpp src/app/renderer.cpp src/app/assets.cpp src/app/ui.cpp)
+add_executable(red_frontier src/app/main.cpp src/app/game.cpp src/app/base.cpp src/app/info.cpp src/app/sounds.cpp src/app/audio.cpp src/app/match.cpp src/app/people.cpp src/app/playtest.cpp src/app/renderer.cpp src/app/assets.cpp src/app/ui.cpp)
 target_link_libraries(red_frontier PRIVATE rf_gpu rf_client rf_flags)
 add_test(NAME playtest COMMAND red_frontier --playtest ${CMAKE_BINARY_DIR}/playtest)
 set_tests_properties(playtest PROPERTIES LABELS gpu TIMEOUT 180)

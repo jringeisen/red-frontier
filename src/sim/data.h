@@ -28,7 +28,7 @@ struct WorldParams {
 enum Resource : u8 { Ice, Regolith, Metals, kResources };
 using Amounts = std::array<i32, kResources>;
 struct BuildingType {
-    std::string id, name, about;
+    std::string id, name, about, info;
     i32 size = 0;              // cells per side, always even
     i32 buildTicks = 0;        // for one rover
     i32 powerMake = 0, powerUse = 0, crew = 0, housing = 0, store = 0, oxygenStore = 0, oxygenMake = 0;
@@ -38,7 +38,7 @@ struct BuildingType {
 };
 enum Perk : u8 { PSolar, PBattery, PLoad, PSpeed, PFood, PBuild, POxygen, PMining, PStorm, PSeals, kPerks };
 struct TechType {
-    std::string id, name, about;
+    std::string id, name, about, info;
     i32 age = 0, ticks = 0, percent = 0, after = -1; // after: index of the research needed first
     Perk effect = PSolar;
     Amounts cost{};

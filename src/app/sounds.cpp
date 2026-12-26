@@ -1,0 +1,111 @@
+// What is heard: work, engines and weather where they happen, and a short sound for news.
+#include "app/game.h"
+#include <algorithm>
+#include <cmath>
+#include <glm/gtc/constants.hpp>
+
+namespace rf {
+// How loud something is from the camera: 1 right beside it, about half at the usual height
+float Game::nearness(glm::vec3 p) const { const float d = glm::length(p - cam_.eye) / 58; return 1 / (1 + d * d); }
+
+void Game::hear(Sound s, float volume) { if (audio && !quiet_) audio->play(s, volume); }
+void Game::hearAt(Sound s, glm::vec3 p, float volume, float pitch) {
+    if (!audio || quiet_) return;
+    const float v = nearness(p) * volume;
+    if (v < 0.02f) return;
+    glm::vec2 q;
+    const float pan = cam_.project(p, q) ? std::clamp((q.x / size_.x - 0.5f) * 1.5f, -0.85f, 0.85f) : 0;
+    audio->play(s, v, pan, pitch);
+}
+void Game::setVolume(int v) {
+    volume_ = std::clamp(v, 0, 2);
+    if (audio) audio->master(volume_ == 2 ? 0.9f : volume_ == 1 ? 0.3f : 0.f);
+}
+
+void Game::hearEvent(const Event& e) {
+    const bool me = e.player == kPlayer;
+    switch (e.type) {
+    case EventType::SiteTaken: hear(me ? Sound::Claimed : Sound::Warning, 0.6f); return;
+    case EventType::ColonyOut: if (me && sim_.result().how == Win::None) hear(Sound::Lose, 0.8f); return;
+    case EventType::GameOver: hear(me ? Sound::Win : Sound::Lose, 0.8f); return;
+    default: break;
+    }
+    if (!me) return;
+    switch (e.type) {
+    case EventType::Refused: hear(Sound::Refuse, 0.6f); break;
+    case EventType::Finished: hear(Sound::Built, 0.6f); break;
+    case EventType::Arrived: hear(Sound::Arrived, 0.6f); break;
+    case EventType::Lost: hear(Sound::Lost, 0.8f); break;
+    case EventType::DepositEmpty: case EventType::Lacking: case EventType::SiteLost: hear(Sound::Warning, 0.6f); break;
+    case EventType::AgeReached: hear(Sound::Age, 0.7f); break;
+    case EventType::TechDone: hear(Sound::Research, 0.6f); break;
+    case EventType::RoverBuilt: hear(Sound::RoverReady, 0.6f); break;
+    case EventType::StormSoon: hear(Sound::StormWarning, 0.7f); break;
+    case EventType::StormBegan: hear(Sound::Thunder, 0.8f); break;
+    case EventType::Nightfall: hear(Sound::Night, 0.6f); break;
+    default: break;
+    }
+}
+
+float Game::digPhase(size_t unit, int person) const { return std::fmod(time_ * 6.5f + float(unit) * 1.7f + (person ? 2.1f : 0.f), glm::two_pi<float>()); }
+
+void Game::updateSound(float dt) {
+    if (!audio) return;
+    const bool waiting = screen_ != Screen::None; // the game stands still behind a question
+    constexpr float strike = 4.5f;                // the pick is almost down
+    float engines = 0, speed = 0, weight = 0;
+    for (size_t i = 0; i < views_.size(); i++) {
+        View& v = views_[i];
+        const Unit& u = sim_.units()[i];
+        const i32 had = v.cargo;
+        v.cargo = u.work.cargo;
+        if (!v.seen) continue;
+        const float near = nearness(v.pos);
+        if (u.state == UnitState::Moving && u.speed > 0) {
+            const float k = std::min(1.f, float(u.speed) / float(std::max(1, sim_.typeOf(u).speed)));
+            engines += near * near * k; speed += near * k; weight += near;
+        }
+        if (waiting) continue;
+        if (had > 0 && !v.cargo && u.work.job != Job::Build) hearAt(Sound::Unload, v.pos, 0.75f, 0.92f + 0.16f * rnd());
+        if (near < 0.03f) continue;
+        for (int k = 0; k < kCrew; k++) {
+            if (v.crew[k].what != CrewPose::Working) continue;
+            const float now = digPhase(i, k), before = std::fmod(now - dt * 6.5f + glm::two_pi<float>(), glm::two_pi<float>());
+            if (!(before < strike && now >= strike)) continue;      // in time with the swing you see
+            const glm::vec3 at(v.crew[k].goal.x, v.pos.y, v.crew[k].goal.y);
+            const float pitch = 0.94f + 0.12f * rnd(), loud = 0.5f + 0.25f * rnd();
+            if (u.work.job == Job::Build) {
+                const float dice = rnd();
+                hearAt(dice < 0.62f ? Sound::Hammer : dice < 0.86f ? Sound::Wrench : Sound::Weld, at, loud, pitch);
+            } else if (const Deposit* d = sim_.findDeposit(u.work.deposit)) hearAt(d->kind == Ice ? Sound::DigIce : d->kind == Metals ? Sound::DigMetal : Sound::DigSoil, at, loud, pitch);
+        }
+    }
+    float machines = 0;
+    if (sim_.hasColony()) for (const Building& b : shown_)
+        if (b.done && b.running == Running::Working && sim_.typeOf(b).powerUse && sim_.colony(b.owner).speed > 0 && sim_.visible(kPlayer, b.pos)) { const float n = nearness(sitePoint(b.pos)); machines += n * n; }
+    const float calm = waiting ? 0.4f : 1.f;
+    audio->loop(Sound::Engine, 0.55f * std::min(1.f, std::sqrt(engines)) * (waiting ? 0.f : 1.f), 0.7f + 0.5f * (weight > 0 ? speed / weight : 0.f));
+    audio->loop(Sound::Hum, 0.30f * std::min(1.f, std::sqrt(machines)) * calm);
+    // The wind rises while a storm is on its way
+    const u32 from = sim_.weather().from, tick = sim_.tick();
+    const float coming = sim_.hasColony() && !sim_.storm() && from > tick && from - tick < u32(sim_.data().sky.warning) ? 1 - float(from - tick) / float(std::max(1, sim_.data().sky.warning)) : 0;
+    audio->loop(Sound::Wind, (0.22f + 0.5f * coming) * (1 - 0.6f * stormShown_) * calm, 1 + 0.25f * coming);
+    audio->loop(Sound::Storm, 0.85f * stormShown_ * calm, 1);
+    thunderIn_ -= dt;
+    if (stormShown_ > 0.7f && !waiting && thunderIn_ <= 0) { thunderIn_ = 6 + 9 * rnd(); audio->play(Sound::Thunder, 0.35f + 0.35f * rnd(), rnd() * 1.4f - 0.7f, 0.8f + 0.3f * rnd()); }
+    audio->advance(dt);
+}
+
+void Game::drawSpeaker(UiCanvas& ui, float x, float y, float s) { // x, y: middle
+    const bool over = std::abs(mouse_.x - x) < 15 * s && std::abs(mouse_.y - y) < 18 * s;
+    const uint32_t c = volume_ ? rgba(over ? 0x7dffd0 : 0xf6ece4) : rgba(0xffc861);
+    ui.rect(x - 10 * s, y - 3 * s, 5 * s, 6 * s, c);
+    for (int i = 0; i < 6; i++) ui.rect(x - 5 * s + float(i) * s, y - (3 + float(i)) * s, s * 1.05f, (6 + 2 * float(i)) * s, c);
+    if (!volume_) { ui.line({x + 4 * s, y - 4 * s}, {x + 11 * s, y + 4 * s}, 2 * s, c); ui.line({x + 11 * s, y - 4 * s}, {x + 4 * s, y + 4 * s}, 2 * s, c); }
+    for (int w = 0; w < volume_; w++) for (int i = 0; i < 6; i++) {
+        const float r = (6 + 4.5f * float(w)) * s, a = -0.9f + 0.3f * float(i), b = a + 0.3f;
+        ui.line({x + std::cos(a) * r, y + std::sin(a) * r}, {x + std::cos(b) * r, y + std::sin(b) * r}, 1.8f * s, c);
+    }
+    buttons_.push_back({{x - 15 * s, y - 20 * s, 30 * s, 40 * s}, Volume});
+}
+} // namespace rf

@@ -1,5 +1,6 @@
 // Joins the pieces: input -> commands -> simulation -> what gets drawn.
 #pragma once
+#include "app/audio.h"
 #include "app/renderer.h"
 #include "client/selection.h"
 #include <glm/gtc/quaternion.hpp>
@@ -43,6 +44,8 @@ public:
     int peopleOut() const;                    // crew members outside their rovers
     float demoBase(int buildings);            // sandbox only: a ready-made base for pictures and speed tests. Returns the longest step in ms
     glm::vec3 sitePoint(Vec2i p) const { const glm::vec2 m = toMetres(p); return {m.x, ground_.height(m.x, m.y), m.y}; }
+    int infoOpen() const { return info_; }
+    bool cardFits(int topic, std::string& bad); // tests: no text missing, nothing past the edge
     glm::vec2 buttonPoint(int action) const;  // middle of a button on screen, in window points; negative if not there
     u8 placing() const { return placing_; }
     u32 selectedBuilding() const { return building_; }
@@ -56,6 +59,9 @@ public:
     const std::vector<Building>& shownBuildings() const { return shown_; }
     int roversShown() const { int n = 0; for (const View& v : views_) n += v.seen; return n; }
     bool quit = false, showStats = false, showHelp = true, edgePan = true, toggleFullscreen = false;
+    Audio* audio = nullptr;                   // silent without one
+    void setVolume(int v);                    // 0 off, 1 low, 2 full
+    int volume() const { return volume_; }
     float simMs = 0, frameMs = 0, gpuFps = 0;
     size_t commandsSent = 0;
 
@@ -70,6 +76,7 @@ private:
         struct Person { float prev = 0, cur = 0, step = 0; glm::vec2 goal{}; u8 what = 0; bool carrying = false; } crew[kCrew];
         float side = 1;                       // which side they get out on
         bool seen = true;                     // yours, or in sight
+        i32 cargo = 0;                        // a frame ago, to hear it unloaded
     };
     struct Puff { glm::vec3 pos, vel; float age, life, size, rot, spin, ground, seed, alpha; };
     struct Marker { glm::vec3 pos; float age; };
@@ -103,6 +110,26 @@ private:
     void lookOnMap(glm::vec2 px);
     const Building* shown(u32 id) const { for (const Building& b : shown_) if (b.id == id) return &b; return nullptr; }
     const Building* mine(u32 id) const { const Building* b = sim_.findBuilding(id); return b && b->owner == kPlayer ? b : nullptr; }
+    // sounds.cpp
+    float nearness(glm::vec3 p) const;
+    void hear(Sound s, float volume);
+    void hearAt(Sound s, glm::vec3 p, float volume, float pitch);
+    void hearEvent(const Event& e);
+    void updateSound(float dt);
+    float digPhase(size_t unit, int person) const;
+    void drawSpeaker(UiCanvas& ui, float x, float y, float s);
+    int volume_ = 2;
+    float thunderIn_ = 3;
+    bool quiet_ = false;                      // time is being skipped
+    // info.cpp
+    struct Card { std::string title, kind, text; int icon = 0; std::vector<std::string> facts; Amounts cost{}; };
+    Card cardFor(int topic) const;
+    void infoDot(UiCanvas& ui, float x, float y, int topic, float z = 1);
+    void disc(UiCanvas& ui, glm::vec2 c, float radius, uint32_t color) const;
+    void drawInfo(UiCanvas& ui);
+    static int buildingIcon(const BuildingType& t);
+    std::vector<std::string> factsOf(const BuildingType& t) const;
+    int buttonAt(glm::vec2 p) const;          // 0: none
     // base.cpp
     void drawProgress(UiCanvas& ui);          // ages and research
     void initBase(const Renderer& r);
@@ -149,7 +176,8 @@ private:
     std::vector<Rect> panels_;                // interface areas that swallow clicks
     bool overPanel(glm::vec2 p) const { for (const Rect& r : panels_) if (p.x >= r.x && p.y >= r.y && p.x < r.x + r.w && p.y < r.y + r.h) return true; return false; }
     // Colony view
-    enum Action { TakeDown = 100, IdleRovers = 101, Progress = 102, Advance = 103, Train = 104, Rivals = 110, Level = 120, Begin = 130, KeepPlaying = 131, Again = 132, Leave = 133, Study = 200 }; // 1..n: choose that building type
+    enum Action { TakeDown = 100, IdleRovers = 101, Progress = 102, Advance = 103, Train = 104, Rivals = 110, Level = 120, Begin = 130, KeepPlaying = 131, Again = 132, Leave = 133, Volume = 134, Study = 200,
+        InfoBuilding = 300, InfoTech = 340, InfoIce = 380, InfoRegolith, InfoMetals, InfoPower, InfoOxygen, InfoFood, InfoPeople, InfoSky, InfoRover, InfoSite, CloseInfo = 399 }; // 1..n: choose that building type
     struct Button { Rect r; int action; };
     struct Message { std::string text; float age; bool warn; };
     std::vector<Button> buttons_;
@@ -167,6 +195,9 @@ private:
     struct { Vec2i at{-1, -1}; u8 type = 0; Placing ok = Placing::Ok; float age = 9; } check_;
     bool ghostOn_ = false;
     bool progress_ = false;                   // the panel of ages and research is open
+    UiCanvas* canvas_ = nullptr;
+    int info_ = 0;                            // the card that is open
+    Rect infoRect_{}; size_t infoFirst_ = 0;  // where it is, and its first button
     // Matches
     SimConfig cfg_;
     Setup setup_;

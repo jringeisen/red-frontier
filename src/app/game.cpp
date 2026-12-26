@@ -21,7 +21,11 @@ Game::Game(const std::string& dataDir, u64 seed, i32 rovers, Mode mode, const st
     cam_.lookAt(toMetres(sim_.terrain().start()), 62, 0.55f);
 }
 
-void Game::issue(Command c) { c.player = kPlayer; c.tick = sim_.tick(); sim_.queue(std::move(c)); commandsSent++; }
+void Game::issue(Command c) {
+    if (c.type == CommandType::Place) hear(Sound::Place, 0.7f);
+    else if (c.type == CommandType::Demolish) hear(Sound::Unload, 0.7f);
+    else if (!c.units.empty()) hear(Sound::Order, 0.5f);
+    c.player = kPlayer; c.tick = sim_.tick(); sim_.queue(std::move(c)); commandsSent++; }
 
 std::vector<Pickable> Game::pickables() const {
     std::vector<Pickable> v;
@@ -57,9 +61,7 @@ void Game::handle(const SDL_Event& e) {
     case SDL_EVENT_MOUSE_BUTTON_DOWN: {
         mouse_ = glm::vec2(e.button.x, e.button.y) * density_;
         if (e.button.button == SDL_BUTTON_LEFT) {
-            int hit = 0;
-            for (const Button& b : buttons_) if (mouse_.x >= b.r.x && mouse_.y >= b.r.y && mouse_.x < b.r.x + b.r.w && mouse_.y < b.r.y + b.r.h) hit = b.action;
-            if (hit) { press(hit); break; }
+            if (const int hit = buttonAt(mouse_)) { press(hit); break; }
         }
         if (const Rect m = mapRect(); m.w > 0 && !(progress_ && !mapWide()) && mouse_.x >= m.x && mouse_.y >= m.y && mouse_.x < m.x + m.w && mouse_.y < m.y + m.h) {
             if (e.button.button == SDL_BUTTON_LEFT) { mapDrag_ = true; lookOnMap(mouse_); }
@@ -120,6 +122,7 @@ void Game::handle(const SDL_Event& e) {
         if (cmd) break;
         if (k == SDL_SCANCODE_ESCAPE) {
             if (placing_ || keys2_) placing_ = 0, keys2_ = false;
+            else if (info_) info_ = 0;
             else if (progress_) progress_ = false;
             else { sel_.clear(); building_ = deposit_ = 0; }
         }
@@ -133,6 +136,7 @@ void Game::handle(const SDL_Event& e) {
         }
         if (k == SDL_SCANCODE_X && !sel_.ids().empty()) { Command c; c.type = CommandType::Stop; c.units = sel_.ids(); issue(c); }
         if (k == SDL_SCANCODE_F1 || k == SDL_SCANCODE_H) showHelp = !showHelp;
+        if (k == SDL_SCANCODE_M) press(Volume);
         if (k == SDL_SCANCODE_F3 || k == SDL_SCANCODE_P) showStats = !showStats;
         if (k == SDL_SCANCODE_F11 || k == SDL_SCANCODE_F) toggleFullscreen = true;
         if (k == SDL_SCANCODE_SPACE && !sel_.ids().empty()) {
@@ -259,6 +263,7 @@ void Game::update(float dt) {
     updateBase(dt);
     updateSky(dt);
     updateFog(dt);
+    updateSound(dt);
 }
 
 void Game::updateViews(float dt) {
@@ -409,13 +414,13 @@ void Game::render(Renderer& r, bool present) {
 }
 
 void Game::buildUi(UiCanvas& ui, const RenderStats& st) {
-    const float s = uiScale(), pad = 16 * s, line = 20 * s;
+    const float s = uiScale(), pad = 16 * s;
     const uint32_t panel = rgba(0x120d0b, 0.78f), edge = rgba(0xe08a50, 0.55f), text = rgba(0xf6ece4), dim = rgba(0xcdb9ab), accent = rgba(0x7dffd0);
     panels_.clear(); buttons_.clear();
     if (screen_ == Screen::Start) { drawScreen(ui); return; } // nothing else yet
     const float top = sim_.hasColony() ? 50 * s : 0; // height of the supplies bar
     if (sim_.hasColony()) buildBaseUi(ui);
-    if (sim_.isMatch() && !(progress_ && !mapWide())) { drawMap(ui); if (mapWide() || !showHelp) drawScores(ui); }
+    if (sim_.isMatch() && !(progress_ && !mapWide())) { drawMap(ui); if (mapWide() || (!showHelp && !info_)) drawScores(ui); }
     if (leftDown_ && dragging_) {
         const glm::vec2 a = glm::min(press_, mouse_), b = glm::max(press_, mouse_);
         ui.rect(a.x, a.y, b.x - a.x, b.y - a.y, rgba(0x7dffd0, 0.10f));
@@ -444,7 +449,7 @@ void Game::buildUi(UiCanvas& ui, const RenderStats& st) {
             if (const int rest = int(ids.size()) - gather - build) sub += " · " + std::to_string(rest) + " without work";
         }
     }
-    const float w = std::max(300 * s, std::max(ui.textWidth(22 * s, title), ui.textWidth(15 * s, sub)) + 2 * pad), h = 78 * s;
+    const float w = std::max(300 * s, std::max(ui.textWidth(22 * s, title), ui.textWidth(15 * s, sub)) + 2 * pad + (ids.empty() ? 0 : 30 * s)), h = 78 * s;
     if (card == 0) {
         ui.rect(pad, size_.y - pad - h, w, h, panel);
         panels_.push_back({pad, size_.y - pad - h, w, h});
@@ -453,13 +458,16 @@ void Game::buildUi(UiCanvas& ui, const RenderStats& st) {
         ui.text(pad * 2, size_.y - pad - h + 45 * s, 15 * s, dim, sub);
     }
 
-    if (showHelp && !progress_) {
+    if (!ids.empty() && card == 0) infoDot(ui, pad + w - 17 * s, size_.y - pad - h + 18 * s, InfoRover);
+
+    if (showHelp && !progress_ && !info_) {
         std::vector<std::pair<const char*, const char*>> rows = {
             {"Click / drag box", "Select rovers"}, {"Right-click", "Drive, gather or build there"}, {"B, then a number", "Choose a building"}, {"T", "Ages and research"}, {"R / Shift+click", "Turn it / place several"}, {"Delete / I", "Take down / idle rovers"}, {"W A S D, arrows, edges", "Move the camera"},
             {"Scroll or + / -", "Zoom"}, {"Q / E", "Turn the camera"}, {"Ctrl or Option + 1-9", "Save a group"},
             {"1-9 (twice to jump)", "Pick a group"}, {"Double-click / Ctrl+A", "All on screen / all"}, {"Space / X", "Center on / stop"},
-            {"F / P / H", "Full screen / speed / help"}};
+            {"F / P / H", "Full screen / speed / help"}, {"Small i, or a supply", "What it is and does"}, {"M, or the speaker", "Sound: full, low, off"}};
         if (sim_.isMatch()) rows.insert(rows.begin() + 2, {"Click the small map", "Look there. Right-click: drive there"});
+        const float line = std::clamp((size_.y - pad - top - 50 * s - 160 * s) / float(rows.size()), 15 * s, 20 * s); // closer together in a low window
         const float pw = 366 * s, ph = float(rows.size()) * line + 50 * s, y = pad + top, x = rightEdge(y + ph) - pw;
         ui.rect(x, y, pw, ph, panel);
         panels_.push_back({x, y, pw, ph});
@@ -481,6 +489,7 @@ void Game::buildUi(UiCanvas& ui, const RenderStats& st) {
         ui.rect((size_.x - tw) / 2, size_.y - 200 * s, tw, 38 * s, rgba(0x120d0b, 0.78f * a));
         ui.text((size_.x - tw) / 2 + pad, size_.y - 191 * s, 17 * s, rgba(0xf6ece4, a), toast_);
     }
+    drawInfo(ui);
     if (screen_ != Screen::None) drawScreen(ui);
 }
 } // namespace rf

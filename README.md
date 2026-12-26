@@ -4,7 +4,7 @@ A real-time strategy game about settling Mars, written in C++20 without a game e
 
 **Current state: step 4 of 6.** Mars terrain, camera, rovers, crews in space suits, gathering,
 building, power, the needs of people, ages, research, day and night, dust storms, computer rivals,
-fog of war, key sites, winning and losing, and a small map. There are no meteors, sound, full menus,
+fog of war, key sites, winning and losing, a small map, information cards and sound effects. There are no meteors, music, full menus,
 saving or multiplayer yet.
 
 ![A match by night](screenshots/match.png)
@@ -84,6 +84,14 @@ rovers they aim for and how hard they go for key sites. All of this is in `data/
 **Windows:** the code and build files are written for Windows too (Direct3D 12, shaders compiled
 with `dxc` from the Windows SDK), but this has never been built or run there.
 
+## Sound
+
+You hear work where it happens: picks on ice, soil and ore in time with the crew's swings, hammers, power tools
+and welding at building sites, loads being tipped out, motors, and the hum of a working base. Things far from
+the camera are quieter, and come from the side where you see them. The wind rises when a storm is on its way, a
+siren warns of it, and the storm itself roars and rumbles until it has passed. News has its own short sounds.
+Every sound is computed by `tools/make_sounds.py`, which needs only Python; nothing is recorded or downloaded.
+
 ## Controls
 
 | Input | Action |
@@ -91,6 +99,8 @@ with `dxc` from the Windows SDK), but this has never been built or run there.
 | Click, or drag a box | Select rovers (Shift adds) |
 | Double-click / Ctrl+A or Cmd+A | Select all on screen / all |
 | Right-click | Drive there; on a deposit: gather; on a building site: help build; on the lander or a storage with a load on board: unload |
+| Small round **i**, or a supply in the bar | Information card: what it is, what it does, what it costs. Esc closes it |
+| M, or the speaker in the bar | Sound: full, low, off |
 | T, the star in the bar, or a research lab | Ages and research |
 | Build menu, or B then 1-9, 0, - | Choose a building, then click to place it (Shift+click: several) |
 | R / right-click or Esc | While placing: turn it / cancel |
@@ -116,7 +126,8 @@ macOS may reserve Ctrl+number for switching desktops; Option+number does the sam
 - `src/app` - window, input, drawing (SDL3 GPU), the playtest and the speed test.
 - `data/*.ini` - rover, map, building, gathering, needs, weather, age, research and match numbers; edit and restart, no rebuild needed.
 - `shaders` - one HLSL set for Metal and Direct3D 12.
-- `tools` - Blender scripts that made the models and the font image.
+- `assets/sounds` - 16-bit mono WAV at 32 kHz. Replace a file to change a sound.
+- `tools` - Blender scripts that made the models and the font image, and the script that made the sounds.
 
 ## Tests
 
@@ -126,7 +137,7 @@ ctest --test-dir build -j 4
 
 63 tests, one to three minutes: rules and repeatability, 500 rovers through a gap, 500 rovers across
 30 random maps, crews, gathering, placing, building, power, batteries, needs, weather, ages, research,
-camera and selection, a graphics check, fog, key sites, every way to win and to lose, fair landings on
+camera and selection, a graphics check, sound files and mixing, fog, key sites, every way to win and to lose, fair landings on
 16 maps, whole matches between computer colonies at each difficulty, a whole opening of 29 minutes on three maps played by commands
 (nobody may be lost), and a playtest that plays by itself with simulated clicks and keys (from landing
 to a small colony with research, then a night and a storm, then matches with a win, a defeat and a lost colony) and saves pictures in `build/playtest`.
@@ -204,7 +215,8 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 - One deposit gets crowded: 3 rovers bring about 25 a minute each, 20 bring 20 each, 100 only 8 each.
 - Crews belong to their rover. The people counted in the bar live and work indoors and are not drawn.
 - Crews walk in a straight line: with many rovers at one deposit they can walk through each other or a rover.
-- In small windows the ages panel covers part of the messages at the top left.
+- In small windows the ages panel covers part of the messages at the top left, and a research card covers part of that panel.
+- The sound setting is not remembered between games yet.
 - When the stores are full, loaded rovers wait beside them.
 - The airlocks on the dome are decoration. Pipes lay themselves, are drawn straight and rovers drive over them.
 - In small windows the text in the build menu gets small.
@@ -217,6 +229,8 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 - How the balance feels to a person, above all whether Easy is easy enough: no person has played against the rivals.
 - Windows (the new shaders have not been compiled for Direct3D 12 either), any M1 or Intel Mac, and any other graphics chip.
 - That two different kinds of processor compute exactly the same game (multiplayer needs this).
+- How the sounds are to the ear. They were checked by number only (loudness, clean ends, no cutting off, at the right
+  moment); nobody has listened to them yet.
 - Memory and thread checks (AddressSanitizer, ThreadSanitizer) found nothing in the rules or in one playtest,
   but have not run over a whole long match.
 - Input by hand with a real mouse or trackpad; the playtest feeds in simulated input.
@@ -231,5 +245,6 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 | stb_image, stb_image_write, commit 2186693 | https://github.com/nothings/stb | MIT or public domain |
 | Ground and rock textures: `gravelly_sand`, `sandy_gravel_02`, `red_laterite_soil_stones`, `cliff_side` | https://polyhaven.com/textures | CC0 |
 | Interface font image, made from Inter | https://rsms.me/inter, copy shipped with Blender | SIL Open Font License 1.1, text in `assets/ui/OFL-1.1.txt`. Copyright The Inter Project Authors |
+| All sounds | Made for this game, `tools/make_sounds.py` | - |
 | Rover, rock and space suit models | Made for this game, `tools/make_models.py` | - |
 | Lander, buildings, deposits, carried rocks, pipes, key-site mast and menu pictures | Made for this game, `tools/make_buildings.py` | - |

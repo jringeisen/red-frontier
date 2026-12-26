@@ -9,6 +9,8 @@
 namespace rf {
 namespace {
 struct Player {
+    static Audio& ears() { static Audio a; return a; } // mixes without a loudspeaker, and counts
+    static size_t heard(Sound s) { return ears().mixer().played[size_t(s)]; }
     Game* game; Renderer& r; std::string dir; int failures = 0, checks = 0;
     void frames(int n) { for (int i = 0; i < n; i++) { game->update(1.f / 60); if (i % 6 == 5 || i == n - 1) game->render(r, false); } }
     // Game time without drawing every frame: at most `seconds`, stops when done() is true.
@@ -43,6 +45,7 @@ void colonyPart(Player& first, const std::string& data, u64 seed, uint32_t w, ui
     g.resize(w, h, density);
     g.edgePan = false;
     g.start(first.r);
+    g.audio = &Player::ears(); g.setVolume(2);
     Player p{&g, first.r, first.dir};
     const Sim& sim = g.sim();
     const glm::vec2 view(float(w) / density, float(h) / density);
@@ -103,6 +106,8 @@ void colonyPart(Player& first, const std::string& data, u64 seed, uint32_t w, ui
     p.check(p.wait(40, [&] { return digging(4) || digging(5) || digging(6); }) && g.peopleOut() >= 1, "people in suits get out and dig");
     p.frames(20);
     p.shot("07b_crew_digging");
+    const auto digs = [&] { return p.heard(Sound::DigIce) + p.heard(Sound::DigSoil) + p.heard(Sound::DigMetal); };
+    p.check(p.wait(5, [&] { return digs() >= 3; }) && p.heard(Sound::Order) > 0, "the pick strikes can be heard");
     const auto carrying = [&] { for (UnitId id : {4, 5, 6}) for (int k = 0; k < kCrew; k++) if (const CrewPose c = crewPose(sim.find(id)->work, k, sim.data().colony.loadTicks); c.carrying && c.out < 800 && c.out > 300) return true; return false; };
     p.check(p.wait(30, carrying), "and carry pieces back by hand");
     p.frames(1);
@@ -135,6 +140,7 @@ void colonyPart(Player& first, const std::string& data, u64 seed, uint32_t w, ui
     for (const Unit& u : sim.units()) for (int k = 0; k < kCrew; k++) builders += u.work.job == Job::Build && crewPose(u.work, k, sim.data().colony.loadTicks).what == CrewPose::Working;
     p.check(builders >= 1, "their crews get out to build");
     p.shot("10_building_site");
+    p.check(p.wait(12, [&] { return p.heard(Sound::Hammer) + p.heard(Sound::Wrench) + p.heard(Sound::Weld) >= 3; }) && p.heard(Sound::Place) > 0, "and building can be heard");
     p.check(p.wait(40, [&] { return sim.buildings()[1].done; }) && sim.colony(0).powerMake == 50, "it finishes and adds 30 kW");
     p.frames(4);
 
@@ -188,6 +194,25 @@ void colonyPart(Player& first, const std::string& data, u64 seed, uint32_t w, ui
     p.frames(3);
     p.check(g.selectedBuilding() == 2 && g.buttonPoint(100).x > 0, "clicking a building shows its panel");
     p.shot("11_building_panel");
+    { // information cards
+        const int solar = 300 + typeId(g, "solar"), green = 300 + typeId(g, "greenhouse");
+        p.click(g.buttonPoint(solar)); p.frames(2);
+        p.check(g.infoOpen() == solar && !g.placing() && g.selectedBuilding() == 2, "the small i opens a card and nothing else");
+        p.shot("11b_card_building");
+        p.click(g.buttonPoint(green)); p.frames(2);
+        p.check(g.infoOpen() == green, "another i changes the card");
+        p.shot("11c_card_greenhouse");
+        p.click(g.buttonPoint(399)); p.frames(2);
+        p.check(!g.infoOpen(), "the cross closes it");
+        p.click(g.buttonPoint(384)); p.frames(2);
+        p.check(g.infoOpen() == 384, "a supply in the bar has a card too");
+        p.shot("11d_card_oxygen");
+        p.tap(SDL_SCANCODE_ESCAPE); p.frames(2);
+        p.check(!g.infoOpen() && g.selectedBuilding() == 2, "Escape closes the card first");
+        std::string bad; // every card has text, and fits
+        for (int t = 300; t < 390; t++) if (!g.cardFits(t, bad)) p.check(false, "card " + bad);
+        p.check(bad.empty(), "every card has its text and fits the window");
+    }
     p.click(g.buttonPoint(100)); p.frames(8);
     p.check(sim.findBuilding(2) == nullptr && sim.colony(0).speed < 1000, "taking down the solar field leaves too little power");
     p.wait(3, [] { return false; });
@@ -232,6 +257,10 @@ void colonyPart(Player& first, const std::string& data, u64 seed, uint32_t w, ui
     p.check(sim.colony(0).tech == int(study), "a click in the panel starts research");
     p.wait(5, [] { return false; });
     p.shot("12d_research");
+    p.click(g.buttonPoint(340)); p.frames(2);
+    p.check(g.infoOpen() == 340 && g.buttonPoint(103).x > 0, "research has cards as well");
+    p.shot("12e_card_research");
+    p.tap(SDL_SCANCODE_ESCAPE); p.frames(2);
     p.tap(SDL_SCANCODE_ESCAPE); p.tap(SDL_SCANCODE_ESCAPE);
     p.check(p.wait(150, [&] { return sim.colony(0).has(study); }), "research is finished: loads are bigger now");
     p.tap(SDL_SCANCODE_ESCAPE);
@@ -252,7 +281,7 @@ void colonyPart(Player& first, const std::string& data, u64 seed, uint32_t w, ui
     }
     // Unload by hand: stop a loaded rover, then right-click the lander
     UnitId loaded = 0;
-    p.wait(60, [&] { for (const Unit& u : sim.units()) if (u.work.cargo && stock(u.work.cargoKind) + 40 < sim.colony(0).capacity) loaded = u.id; return loaded != 0; });
+    p.wait(60, [&] { for (const Unit& u : sim.units()) if (u.work.cargo && dist(u.pos, home) > 25 * kMetre && stock(u.work.cargoKind) + 40 < sim.colony(0).capacity) loaded = u.id; return loaded != 0; });
     if (!loaded) { p.check(false, "a rover with a load"); first.checks += p.checks; first.failures += p.failures; return; }
     look(sim.find(loaded)->pos, 45);
     p.click(p.at(loaded)); p.tap(SDL_SCANCODE_X); p.frames(8);
@@ -319,7 +348,7 @@ void skyPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint3
     Game g(data, seed, 0, Game::Mode::Sandbox, [](GameData& d) { SkyParams& k = d.sky; k.dayTicks = 120 * 20; k.sunTicks = 60 * 20; k.startTicks = 20 * 20; k.firstStorm = 125 * 20; k.warning = 10 * 20; k.stormMin = k.stormMax = 25 * 20; });
     g.resize(w, h, density);
     g.edgePan = false; g.showHelp = false;
-    g.start(first.r);
+    g.start(first.r); g.audio = &Player::ears(); g.setVolume(2);
     g.demoBase(12);
     Player p{&g, first.r, first.dir};
     const Sim& sim = g.sim();
@@ -340,15 +369,20 @@ void skyPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint3
     g.camera().lookAt(toMetres(sim.buildings()[0].pos), 95, 0.55f); p.frames(10);
     p.shot("16_night_base");
     p.check(p.wait(90, [&] { return !sim.night(); }), "the sun comes up again");
-    p.wait(15, [&] { return sim.weather().from > sim.tick() && sim.weather().from - sim.tick() < 100; });
+    p.wait(25, [&] { return sim.weather().from > sim.tick() && sim.weather().from - sim.tick() < 100; });
     p.shot("17_storm_warning");
+    p.check(p.heard(Sound::StormWarning) == 1 && Player::ears().mixer().loopVolume(Sound::Storm) < 0.01f, "a siren warns of it");
     p.check(p.wait(60, [&] { return sim.storm(); }), "the storm arrives");
     const i32 before = sim.colony(0).powerMake;
     p.wait(1, [] { return false; });
     p.check(sim.colony(0).powerMake < before / 2 + 12, "and dims the solar fields");
     p.wait(11, [] { return false; });
     p.shot("18_storm");
+    p.check(Player::ears().mixer().loopVolume(Sound::Storm) > 0.6f && p.heard(Sound::Thunder) >= 1, "the storm can be heard");
+    p.tap(SDL_SCANCODE_M); p.check(g.volume() == 1, "M turns the sound down"); p.tap(SDL_SCANCODE_M); p.check(g.volume() == 0, "and off");
+    p.click(g.buttonPoint(134)); p.check(g.volume() == 2, "a click on the speaker turns it on again");
     p.check(p.wait(40, [&] { return !sim.storm(); }), "it passes");
+    p.check(p.wait(12, [&] { return Player::ears().mixer().loopVolume(Sound::Storm) < 0.01f; }), "and falls silent");
     first.checks += p.checks; first.failures += p.failures;
 }
 
@@ -433,7 +467,7 @@ void matchPart(Player& first, const std::string& data, u64 seed, uint32_t w, uin
             if (end == 1) d.match.people = 6;
             if (end == 2) d.match.relief = 0, d.colony.startOxygen = 1, d.colony.grace = {20, 20, 20, 20}, d.colony.lossTicks = 10;
         }, {end == 2 ? 0 : 1, 2});
-        g.resize(w, h, density); g.edgePan = false; g.showHelp = false; g.start(first.r);
+        g.resize(w, h, density); g.edgePan = false; g.showHelp = false; g.start(first.r); g.audio = &Player::ears(); g.setVolume(2);
         Player p{&g, first.r, first.dir};
         const Sim& sim = g.sim();
         p.frames(6);
@@ -451,6 +485,7 @@ void matchPart(Player& first, const std::string& data, u64 seed, uint32_t w, uin
             p.shot("25_holding");
             p.check(p.wait(20, [&] { return g.screen() == S::End; }) && sim.result().winner == 0, "holding them long enough wins");
             p.shot("26_victory");
+            p.check(p.heard(Sound::Win) == 1, "with a fanfare");
             const u32 t = sim.tick();
             p.frames(30);
             p.check(sim.tick() == t, "the game waits behind the result");
@@ -468,6 +503,7 @@ void matchPart(Player& first, const std::string& data, u64 seed, uint32_t w, uin
         } else {
             p.check(p.wait(60, [&] { return g.screen() == S::End; }) && sim.colony(0).out, "a colony without air is lost");
             p.shot("28_lost");
+            p.check(p.heard(Sound::Lose) == 1, "and it sounds like it");
             p.click(g.buttonPoint(133));
             p.check(g.quit, "Quit quits");
         }
@@ -580,9 +616,12 @@ int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string
     p.frames(30);
     p.click(p.at(4));
     p.check(g.selection().ids() == std::vector<UnitId>{4}, "and after changing back");
+    Player::ears().load(assets + "/sounds");
     colonyPart(p, data, seed, w, h, density);
     skyPart(p, data, seed, w, h, density);
     matchPart(p, data, seed, w, h, density);
+    { const Mixer& m = Player::ears().mixer(); std::printf("Heard:"); for (size_t i = 0; i < size_t(Sound::Engine); i++) std::printf(" %s %zu", Mixer::name(Sound(i)), m.played[i]); std::printf("; loudest sample %.2f\n", double(Player::ears().peak)); }
+    p.check(Player::ears().peak > 0.2f && Player::ears().peak < 1, "the sound is neither faint nor cut off");
     std::printf("Playtest: %d checks, %d failed, %zu commands sent, final state %016llx\n", p.checks, p.failures, g.commandsSent, static_cast<unsigned long long>(g.sim().hash()));
     r.shutdown();
     return p.failures ? 1 : 0;

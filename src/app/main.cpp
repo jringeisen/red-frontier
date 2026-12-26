@@ -17,7 +17,7 @@ static double msSince(Clock::time_point a) { return std::chrono::duration<double
 
 struct Options {
     u64 seed = 1; int units = 0; uint32_t w = 0, h = 0; std::string playtest, shot; bool bench = false, debug = false, hud = true;
-    float cx = -1, cz = -1, dist = 0, yaw = 0.55f; float run = 0, seconds = 0; bool noVsync = false, windowTest = false, storm = false, crews = false; float time = -1; int base = 0; float scale = 0; /* 0: automatic */ int rivals = -1, level = -1, grow = 0;
+    float cx = -1, cz = -1, dist = 0, yaw = 0.55f; float run = 0, seconds = 0; bool mute = false, noVsync = false, windowTest = false, storm = false, crews = false; float time = -1; int base = 0; float scale = 0; /* 0: automatic */ int rivals = -1, level = -1, grow = 0;
 };
 static void usage() {
     std::puts("red_frontier [--seed N] [--units N]\n"
@@ -29,6 +29,7 @@ static void usage() {
               "  --base N            a ready-made base of N buildings, for --shot and --bench\n"
               "  --crews             with --bench --base: everyone is out gathering\n"
               "  --time T --storm    light for --shot and --bench: 0 sunrise, 1 sunset, 2 the next sunrise\n"
+              "  --mute              start with the sound off (M turns it on)\n"
               "  --size WxH  --gpu-debug\n"
               "  --scale 0.5..1      fix the 3D resolution (normally chosen automatically to hold 60 frames/s)\n"
               "  --seconds N         close the window after N seconds and print its frame rate (--no-vsync for no cap)\n"
@@ -194,6 +195,7 @@ int main(int argc, char** argv) {
         else if (a == "--rivals") o.rivals = std::clamp(std::atoi(next()), 0, 3);
         else if (a == "--grow") o.grow = std::clamp(std::atoi(next()), 0, 300);
         else if (a == "--difficulty") { const std::string l = next(); o.level = l == "easy" ? 0 : l == "normal" ? 1 : l == "hard" ? 2 : -1; if (o.level < 0) { usage(); return 2; } }
+        else if (a == "--mute") o.mute = true;
         else if (a == "--no-vsync") o.noVsync = true;
         else if (a == "--gpu-debug") o.debug = true;
         else { usage(); return a == "--help" ? 0 : 2; }
@@ -237,6 +239,11 @@ int main(int argc, char** argv) {
             Game g(findDir("data"), o.seed, o.units, Game::Mode::Match, {}, {o.rivals < 0 ? 1 : o.rivals, o.level < 0 ? 1 : o.level, o.rivals < 0 && o.level < 0 && o.seconds <= 0});
             r.init(win, o.debug, findDir("assets"), g.ground());
             r.setVsync(!o.noVsync);
+            Audio audio;
+            audio.load(findDir("assets") + "/sounds");
+            if (!audio.open()) std::fprintf(stderr, "No sound: %s\n", SDL_GetError());
+            else g.audio = &audio;
+            g.setVolume(o.mute ? 0 : 2);
             const auto fit = [&] { int w = 0, h = 0; SDL_GetWindowSizeInPixels(win, &w, &h); g.resize(uint32_t(std::max(w, 16)), uint32_t(std::max(h, 16)), std::max(0.5f, SDL_GetWindowPixelDensity(win))); };
             fit();
             g.start(r);
@@ -245,11 +252,13 @@ int main(int argc, char** argv) {
             const auto began = last;
             std::vector<float> times;
             AutoScale quality;
+            bool hidden = false;                  // minimised: silent
             while (!g.quit) {
                 SDL_Event e;
                 while (SDL_PollEvent(&e)) g.handle(e);
                 if (g.toggleFullscreen) { g.toggleFullscreen = false; SDL_SetWindowFullscreen(win, !(SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN)); }
-                if (SDL_GetWindowFlags(win) & SDL_WINDOW_MINIMIZED) { SDL_Delay(30); last = Clock::now(); continue; }
+                if (SDL_GetWindowFlags(win) & SDL_WINDOW_MINIMIZED) { if (!hidden) { hidden = true; audio.master(0); } SDL_Delay(30); last = Clock::now(); continue; }
+                if (hidden) { hidden = false; g.setVolume(g.volume()); }
                 if (o.windowTest) { // one change each second and a half
                     static int stage = 0;
                     const int due = int(msSince(began) / 1500);

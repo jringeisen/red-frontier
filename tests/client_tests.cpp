@@ -1,5 +1,6 @@
 #include "check.h"
 #include "client/autoscale.h"
+#include "client/mixer.h"
 #include "client/selection.h"
 #include <map>
 #include <set>
@@ -80,6 +81,45 @@ int main(int argc, char** argv) {
             CHECK(hopeless.scale == AutoScale::kMin);
             fast.update(3); // laptop was asleep
             CHECK(fast.scale == 1);
+        }},
+        {"sounds: every file loads, is loud enough, clean, and loops without a click", [] {
+            Mixer m; m.load(RF_SOURCE_DIR "/assets/sounds");
+            for (size_t i = 0; i < kSounds; i++) {
+                const auto& all = m.clips(Sound(i));
+                CHECK(all.size() == size_t(std::max(1, Mixer::versions(Sound(i)))));
+                for (const auto& c : all) {
+                    float peak = 0, mean = 0, step = 0; double power = 0;
+                    for (size_t k = 0; k < c.size(); k++) { peak = std::max(peak, std::abs(c[k])); mean += c[k]; power += double(c[k]) * double(c[k]); if (k) step = std::max(step, std::abs(c[k] - c[k - 1])); }
+                    CHECK(peak > 0.2f && peak < 0.95f); CHECK(std::abs(mean / float(c.size())) < 0.01f); CHECK(std::sqrt(power / double(c.size())) > 0.01);
+                    if (Sound(i) >= Sound::Engine) { CHECK(std::abs(c.front() - c.back()) <= step); CHECK(c.size() > size_t(3 * Mixer::kRate)); }
+                    else { CHECK(std::abs(c.front()) < 0.05f && std::abs(c.back()) < 0.05f); }
+                }
+            }
+        }},
+        {"sounds: a wrong file is refused with its name", [] {
+            Mixer m; std::string said;
+            try { m.load(RF_SOURCE_DIR "/data"); } catch (const std::exception& e) { said = e.what(); }
+            CHECK(said.find("click.wav") != std::string::npos);
+        }},
+        {"sounds: side, loudness, fading and a very busy moment", [] {
+            Mixer m; m.load(RF_SOURCE_DIR "/assets/sounds");
+            std::vector<float> b(size_t(Mixer::kRate) * 2);
+            const size_t second = size_t(Mixer::kRate);
+            const auto loud = [&](size_t side) { double p = 0; for (size_t i = side; i < b.size(); i += 2) p += double(b[i]) * double(b[i]); return std::sqrt(p / double(second)); };
+            m.mix(b.data(), second); CHECK(loud(0) == 0 && loud(1) == 0);              // nothing asked for: silence
+            m.play(Sound::Hammer, 1, -0.9f); m.mix(b.data(), second); CHECK(loud(0) > 5 * loud(1) && loud(0) > 0.005);
+            CHECK(m.playing() == 0);
+            m.play(Sound::Hammer, 0.5f, 0.9f); m.mix(b.data(), second); CHECK(loud(1) > 5 * loud(0));
+            m.loop(Sound::Storm, 1); m.mix(b.data(), second); const double first = loud(0); m.mix(b.data(), second); CHECK(loud(0) > first * 0.8 && loud(0) > 0.03);
+            m.loop(Sound::Storm, 0); for (int i = 0; i < 4; i++) m.mix(b.data(), second);
+            CHECK(loud(0) < 1e-3);
+            m.master(1); for (int i = 0; i < 50; i++) m.play(Sound::Built);
+            CHECK(m.played[size_t(Sound::Built)] == 3); for (int i = 0; i < 3; i++) m.mix(b.data(), second); // no pile of one kind
+            for (int i = 0; i < 500; i++) m.play(Sound(i % int(Sound::Engine)), 1, 0, 1); // far too much at once
+            for (Sound s : {Sound::Engine, Sound::Wind, Sound::Storm, Sound::Hum}) m.loop(s, 1);
+            CHECK(m.playing() == Mixer::kVoices);
+            m.mix(b.data(), second); for (float v : b) CHECK(std::abs(v) <= 1);
+            m.master(0); m.mix(b.data(), second); m.mix(b.data(), second); CHECK(loud(0) < 1e-6);
         }},
         {"zoom and pan stay inside limits", [] {
             World& w = world(); w.cam.lookAt({512, 512}, 90, 0);

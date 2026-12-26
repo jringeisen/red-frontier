@@ -16,14 +16,16 @@ void Game::begin() {
     views_.clear(); puffs_.clear(); markers_.clear(); newTracks_.clear(); sel_ = Selection{}; messages_.clear();
     shown_.clear(); depositSeen_.clear(); baseHeight_.clear(); pipes_.clear(); pipesFor_ = 0;
     building_ = deposit_ = hoverBuilding_ = hoverDeposit_ = warned_ = 0;
-    placing_ = turn_ = 0; keys2_ = progress_ = mapDrag_ = leftDown_ = dragging_ = false;
+    placing_ = turn_ = 0; info_ = 0; keys2_ = progress_ = mapDrag_ = leftDown_ = dragging_ = false;
     acc_ = stormShown_ = 0; fogSnap_ = true; screen_ = Screen::None;
     tickViews(); tickViews();
     updateViews(10);
     cam_.lookAt(toMetres(sim_.terrain().start()), 62, 0.55f);
 }
 void Game::skip(int seconds) {
+    quiet_ = true;
     for (int i = 0; i < seconds * kTicksPerSecond; i++) { sim_.step(); tickViews(); readEvents(); }
+    quiet_ = false;
     tickViews();
     for (View& v : views_) v.trackOn = false;
     updateViews(10);
@@ -122,10 +124,11 @@ void Game::drawSiteLabels(UiCanvas& ui) {
         else if (k.claimant < 4 && k.claim) { by = k.claimant; share = float(k.claim) / float(std::max(1, m.claimTicks)); t = by == kPlayer ? "You are claiming it" : std::string(kColony[by]) + " is claiming it"; }
         if (k.owner != kPlayer && sim_.colony(kPlayer).age < m.siteAge && std::any_of(sim_.units().begin(), sim_.units().end(), [&](const Unit& u) { return u.owner == kPlayer && dist(u.pos, k.pos) <= m.siteRadius; }))
             t += ". You can claim it from the " + sim_.data().ages[size_t(m.siteAge)].name + " age on";
-        const float w = ui.textWidth(13.5f * s, t) + 38 * s;
+        const float w = ui.textWidth(13.5f * s, t) + 62 * s;
         ui.rect(q.x - w / 2, q.y - 28 * s, w, 26 * s, kPanel);
         ui.icon(IFlag, q.x - w / 2 + 6 * s, q.y - 25 * s, 19 * s, 1, uiColour(by));
         ui.text(q.x - w / 2 + 29 * s, q.y - 23.5f * s, 13.5f * s, kText, t);
+        infoDot(ui, q.x + w / 2 - 14 * s, q.y - 15 * s, InfoSite, 0.85f);
         if (share > 0) ui.rect(q.x - w / 2, q.y - 4 * s, w * share, 3 * s, rgba(uiColour(by)));
     }
 }
@@ -249,9 +252,7 @@ bool Game::handleScreen(const SDL_Event& e) { // true: dealt with here
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
         mouse_ = glm::vec2(e.button.x, e.button.y) * density_;
         if (e.button.button == SDL_BUTTON_LEFT) {
-            int hit = 0;
-            for (const Button& b : buttons_) if (mouse_.x >= b.r.x && mouse_.y >= b.r.y && mouse_.x < b.r.x + b.r.w && mouse_.y < b.r.y + b.r.h) hit = b.action;
-            if (hit) press(hit);
+            if (const int hit = buttonAt(mouse_)) press(hit);
         }
         return true;
     case SDL_EVENT_MOUSE_WHEEL: return true;
@@ -261,6 +262,7 @@ bool Game::handleScreen(const SDL_Event& e) { // true: dealt with here
         if ((mod(SDL_KMOD_CTRL) || mod(SDL_KMOD_GUI)) && k == SDL_SCANCODE_Q) quit = true;
         if (e.key.repeat) return true;
         if (k == SDL_SCANCODE_F || k == SDL_SCANCODE_F11) toggleFullscreen = true;
+        if (k == SDL_SCANCODE_M) press(Volume);
         if (k == SDL_SCANCODE_RETURN && screen_ == Screen::Start) press(Begin);
         if (k == SDL_SCANCODE_ESCAPE && screen_ == Screen::End) press(KeepPlaying);
         return true;
@@ -271,7 +273,7 @@ bool Game::handleScreen(const SDL_Event& e) { // true: dealt with here
 void Game::drawScreen(UiCanvas& ui) {
     const float s = std::min(uiScale(), std::min(size_.x / 660, size_.y / 470)), w = 620 * s, in = 26 * s;
     const MatchParams& m = sim_.data().match;
-    buttons_.clear(); // only this panel answers
+    buttons_.clear(); infoRect_ = {}; // only this panel answers
     panels_.push_back({0, 0, size_.x, size_.y});
     ui.rect(0, 0, size_.x, size_.y, rgba(0x080504, 0.55f));
     const auto button = [&](float x, float y, float bw, float bh, const std::string& t, int action, bool on, float size) {
@@ -290,6 +292,7 @@ void Game::drawScreen(UiCanvas& ui) {
         const float h = 438 * s, x = (size_.x - w) / 2, y = (size_.y - h) / 2;
         ui.rect(x, y, w, h, kSolid); ui.rect(x, y, w, 3 * s, rgba(0xe08a50));
         ui.text(x + in, y + 20 * s, 32 * s, kText, "Red Frontier");
+        drawSpeaker(ui, x + w - in - 10 * s, y + 38 * s, s);
         ui.text(x + in, y + 64 * s, 15 * s, kDim, "Build a colony on Mars. The first to reach one of these goals wins:");
         goals(x + in, y + 92 * s);
         ui.text(x + in, y + 184 * s, 15 * s, kDim, "Computer rivals");

@@ -1,0 +1,173 @@
+// Information cards: what a thing is, what it does and how to use it. Opened with the small "i".
+#include "app/game.h"
+#include <algorithm>
+#include <cmath>
+#include <glm/gtc/constants.hpp>
+
+namespace rf {
+static const uint32_t kSolid = rgba(0x120d0b), kEdge = rgba(0xe08a50, 0.55f), kText = rgba(0xf6ece4), kDim = rgba(0xcdb9ab), kAccent = rgba(0x7dffd0);
+static const char* const kLower[kResources] = {"ice", "regolith", "metals"};
+enum Icon { IIce = 7, IPower = 10, IOxygen = 11, IPeople = 12, IRover = 13, IFood = 19, ISun = 20, IResearch = 24, IFlag = 27 };
+static std::string num(i64 v) { return std::to_string(v); }
+
+void Game::disc(UiCanvas& ui, glm::vec2 c, float radius, uint32_t color) const {
+    const uint32_t clear = color & 0xffffff;
+    constexpr int n = 24;
+    const float edge = std::max(1.f, 0.75f * density_);
+    const size_t from = ui.verts.size();
+    ui.rect(0, 0, 1, 1, color); // for the corner of the texture that is plain white
+    const glm::vec2 uv = ui.verts[from].uv;
+    ui.verts.resize(from);
+    for (int i = 0; i < n; i++) {
+        const float a = float(i) * glm::two_pi<float>() / n, b = float(i + 1) * glm::two_pi<float>() / n;
+        const glm::vec2 p(std::cos(a), std::sin(a)), q(std::cos(b), std::sin(b));
+        const UiVertex o{c, uv, color}, p0{c + p * (radius - edge), uv, color}, q0{c + q * (radius - edge), uv, color}, p1{c + p * radius, uv, clear}, q1{c + q * radius, uv, clear};
+        for (const UiVertex& v : {o, p0, q0, p0, p1, q0, q0, p1, q1}) ui.verts.push_back(v);
+    }
+}
+// The small round button. (x, y) is its middle; it answers to clicks a little outside it too.
+void Game::infoDot(UiCanvas& ui, float x, float y, int topic, float z) {
+    const float s = uiScale() * z, r = 8.5f * s, reach = 11 * s;
+    const bool over = std::abs(mouse_.x - x) < reach && std::abs(mouse_.y - y) < reach, open = info_ == topic;
+    disc(ui, {x, y}, r + 1.2f * s, over || open ? kAccent : rgba(0x7dffd0, 0.65f));
+    disc(ui, {x, y}, r, open || over ? rgba(0x1f7a62) : rgba(0x14332b));
+    ui.rect(x - 1.1f * s, y - 1.6f * s, 2.2f * s, 6.2f * s, kText);
+    disc(ui, {x, y - 4.2f * s}, 1.7f * s, kText);
+    buttons_.push_back({{x - reach, y - reach, 2 * reach, 2 * reach}, topic});
+}
+std::vector<std::string> Game::factsOf(const BuildingType& t) const {
+    std::vector<std::string> f;
+    for (size_t r = 0; r < kResources; r++) if (t.use[r]) f.push_back("uses " + num(t.use[r]) + " " + kLower[r] + "/min");
+    for (size_t r = 0; r < kResources; r++) if (t.make[r]) f.push_back("makes " + num(t.make[r]) + " " + kLower[r] + "/min");
+    if (t.oxygenMake) f.push_back("makes " + num(t.oxygenMake) + " oxygen/min");
+    if (t.foodMake) f.push_back(num(t.foodMake) + " food/min");
+    if (t.solar) f.push_back(num(t.solar) + " kW in sunlight");
+    if (t.battery) f.push_back("holds " + num(t.battery) + " kW for a minute");
+    if (t.arrivePct) f.push_back("arrivals " + num(t.arrivePct) + "% faster");
+    if (t.heat) f.push_back("+" + num(t.heat) + " kW at night");
+    if (t.powerMake) f.push_back("makes " + num(t.powerMake) + " kW");
+    if (t.powerUse) f.push_back("uses " + num(t.powerUse) + " kW");
+    if (t.housing) f.push_back("homes for " + num(t.housing));
+    if (t.store) f.push_back("stores " + num(t.store));
+    return f;
+}
+
+Game::Card Game::cardFor(int topic) const {
+    const GameData& d = sim_.data();
+    const ColonyParams& c = d.colony;
+    Card k;
+    const auto per = [](i32 ticks) { return num(ticks / kTicksPerSecond) + " s"; };
+    if (topic >= InfoBuilding && topic < InfoBuilding + int(d.buildings.size())) {
+        const BuildingType& t = d.buildings[size_t(topic - InfoBuilding)];
+        k = {t.name, "Building, " + d.ages[size_t(t.age)].name + " age", t.info.empty() ? t.about + "." : t.info, buildingIcon(t), {}, t.cost};
+        for (std::string f : factsOf(t)) { f[0] = char(std::toupper(static_cast<unsigned char>(f[0]))); k.facts.push_back(f); }
+        if (t.oxygenStore) k.facts.push_back("Stores " + num(t.oxygenStore) + " oxygen");
+        if (t.foodStore) k.facts.push_back("Stores " + num(t.foodStore) + " food");
+        if (t.crew) k.facts.push_back("Needs " + num(t.crew) + " people to work");
+        if (t.dropOff) k.facts.push_back("Rovers can unload here");
+        if (t.buildTicks && topic > InfoBuilding) k.facts.push_back("One rover builds it in " + per(t.buildTicks));
+        if (t.garage) for (size_t r = 0; r < kResources; r++) if (c.roverCost[r]) k.facts.push_back("A rover costs " + num(c.roverCost[r]) + " " + kLower[r]);
+        return k;
+    }
+    if (topic >= InfoTech && topic < InfoTech + int(d.techs.size())) {
+        const TechType& t = d.techs[size_t(topic - InfoTech)];
+        k = {t.name, "Research, " + d.ages[size_t(t.age)].name + " age", t.info.empty() ? t.about + "." : t.info, IResearch, {t.about}, t.cost};
+        k.facts.push_back("Takes " + per(t.ticks) + " in a lab at full power");
+        if (t.after >= 0) k.facts.push_back("Study " + d.techs[size_t(t.after)].name + " first");
+        k.facts.push_back("Works for the whole colony, for good");
+        return k;
+    }
+    switch (topic) {
+    case InfoIce: return {"Ice", "Supply", "Frozen water from under the dust. People drink it once it is melted, and greenhouses split it into oxygen. It is the supply a colony dies without.", IIce,
+        {"Gather it with rovers, or build an ice extractor on a deposit", "Used by people, greenhouses and atmosphere plants, and to build domes and labs"}, {}};
+    case InfoRegolith: return {"Regolith", "Supply", "The loose soil of Mars. Pressed and baked it makes walls and foundations, so nearly every building needs some.", IIce + 1,
+        {"Gather it from the brown heaps", "A refinery turns it into metals"}, {}};
+    case InfoMetals: return {"Metals", "Supply", "Iron and nickel, partly from old meteorites. Needed for machines, solar fields and rovers. Deposits run out, so plan a refinery in time.", IIce + 2,
+        {"Gather them from the dark rocks", "Or make them from regolith in a refinery"}, {}};
+    case InfoPower: return {"Power", "Colony need", "The first number is what your buildings use, the second what you make. With too little, everything that needs power slows down by the same share.", IPower,
+        {"Solar fields work by day only", "Batteries carry you through nights and storms", "Homes need extra heat at night"}, {}};
+    case InfoOxygen: return {"Oxygen", "Colony need", "People breathe it all the time. The number with a sign shows how fast your tanks fill or empty.", IOxygen,
+        {"Greenhouses make it from ice", "Domes and greenhouses add room to store it", "Without it people start to die after " + per(c.grace[NOxygen])}, {}};
+    case InfoFood: return {"Food", "Colony need", "Grown in greenhouses. It runs down slowly, so a shortage is easy to miss until it is close.", IFood,
+        {"Greenhouses grow it and store some", "Without it people start to die after " + per(c.grace[NFood])}, {}};
+    case InfoPeople: return {"People", "Colony", "The first number is how many live here, the second how many homes you have. They run greenhouses, refineries and labs. New people come by themselves when there is a free home and oxygen to spare.", IPeople,
+        {"Habitat domes add homes", "A landing pad brings people faster", sim_.isMatch() ? "First to " + num(d.match.people) + " people wins" : "More people open the next age"}, {}};
+    case InfoSky: return {"Day, night and storms", "Weather", "The sun drives your solar fields, so everything changes at sunset. Dust storms come now and then, and you are warned before one arrives.", ISun,
+        {"Night: no solar power, and homes need heat", "Storm: solar power falls to " + num(d.sky.solarPct) + "%, and rovers are slower", "Warning: " + per(d.sky.warning) + " ahead"}, {}};
+    case InfoRover: return {"Rover", "Vehicle with a crew of " + num(kCrew), "Drives your crew to work. At a deposit the crew gets out, digs by hand and carries the pieces back, then drives home when the rover is full. They go on by themselves until you stop them.", IRover,
+        {"Right-click a deposit to gather", "Right-click a building site to help build: more rovers, faster work", "Carries " + num(c.load) + " at a time", "Build more in a rover garage, up to " + num(c.roverMost)}, {}};
+    case InfoSite: return {"Key site", "Goal", "An old relay mast. Whoever has the most rovers close by claims it. Hold every one of them long enough and you win.", IFlag,
+        {"Park rovers inside the ring for " + per(d.match.claimTicks), "Claiming starts in the " + d.ages[size_t(d.match.siteAge)].name + " age", "Hold all " + num(i64(sim_.sites().size())) + " for " + num(d.match.holdTicks / (60 * kTicksPerSecond)) + " min to win", "Anyone can break a hold by bringing more rovers"}, {}};
+    default: return {};
+    }
+}
+
+bool Game::cardFits(int topic, std::string& bad) {
+    const Card k = cardFor(topic);
+    if (k.title.empty()) return true; // no such thing
+    if (!canvas_) return false;
+    const int was = info_;
+    info_ = topic;
+    const size_t verts = canvas_->verts.size(), had = buttons_.size(), panels = panels_.size();
+    drawInfo(*canvas_);
+    const bool ok = k.text.size() > 40 && !k.kind.empty() && k.facts.size() >= 2 && infoRect_.y + infoRect_.h < size_.y - 8 && infoRect_.x + infoRect_.w <= size_.x;
+    if (!ok) bad += k.title + " ";
+    canvas_->verts.resize(verts); buttons_.resize(had); panels_.resize(panels);
+    info_ = was; infoRect_ = {};
+    return ok;
+}
+void Game::drawInfo(UiCanvas& ui) {
+    canvas_ = &ui;
+    infoRect_ = {};
+    if (!info_) return;
+    const Card k = cardFor(info_);
+    if (k.title.empty()) { info_ = 0; return; }
+    const float s = std::min(uiScale(), size_.y / 560), pad = 16 * s, in = 16 * s, w = std::min(392 * s, size_.x - 2 * pad), top = (sim_.hasColony() ? 62 : 16) * uiScale();
+    const auto wrap = [&](const std::string& t, float size, float width) {
+        std::vector<std::string> out;
+        std::string line;
+        for (size_t i = 0; i < t.size();) {
+            const size_t e = std::min(t.find(' ', i), t.size());
+            const std::string word = t.substr(i, e - i), next = line.empty() ? word : line + " " + word;
+            if (!line.empty() && ui.textWidth(size, next) > width) { out.push_back(line); line = word; } else line = next;
+            i = e + 1;
+        }
+        if (!line.empty()) out.push_back(line);
+        return out;
+    };
+    const auto text = wrap(k.text, 14.5f * s, w - 2 * in);
+    std::vector<std::vector<std::string>> facts;
+    size_t rows = 0;
+    for (const std::string& f : k.facts) { facts.push_back(wrap(f, 13.5f * s, w - 2 * in - 14 * s)); rows += facts.back().size(); }
+    bool costs = false;
+    for (i32 c : k.cost) costs = costs || c;
+    const float h = 92 * s + float(text.size()) * 19 * s + (rows ? 14 * s + float(rows) * 18 * s + float(facts.size()) * 3 * s : 0) + (costs ? 32 * s : 0) + 10 * s;
+    const float x = progress_ ? pad : std::max(pad, rightEdge(top + h) - w), y = top; // the ages panel is on the right
+    ui.rect(x, y, w, h, kSolid);
+    ui.rect(x, y, w, 2 * s, kAccent);
+    panels_.push_back({x, y, w, h});
+    infoRect_ = {x, y, w, h};
+    infoFirst_ = buttons_.size();
+    ui.icon(k.icon, x + in - 4 * s, y + 13 * s, 66 * s);
+    ui.text(x + in + 72 * s, y + 22 * s, 22 * s, kText, k.title);
+    ui.text(x + in + 72 * s, y + 51 * s, 13.5f * s, kAccent, k.kind);
+    const Rect q{x + w - 34 * s, y + 8 * s, 26 * s, 26 * s}; // close
+    const bool over = mouse_.x >= q.x && mouse_.x < q.x + q.w && mouse_.y >= q.y && mouse_.y < q.y + q.h;
+    if (over) ui.rect(q.x, q.y, q.w, q.h, rgba(0xffffff, 0.14f));
+    ui.line({q.x + 8 * s, q.y + 8 * s}, {q.x + 18 * s, q.y + 18 * s}, 2 * s, kText);
+    ui.line({q.x + 18 * s, q.y + 8 * s}, {q.x + 8 * s, q.y + 18 * s}, 2 * s, kText);
+    buttons_.push_back({q, CloseInfo});
+    float ty = y + 88 * s;
+    for (const std::string& l : text) { ui.text(x + in, ty, 14.5f * s, kText, l); ty += 19 * s; }
+    if (rows) { ui.rect(x + in, ty + 5 * s, w - 2 * in, std::max(1.f, s), kEdge); ty += 14 * s; }
+    for (const auto& f : facts) {
+        disc(ui, {x + in + 4 * s, ty + 9 * s}, 2.6f * s, kAccent);
+        for (const std::string& l : f) { ui.text(x + in + 14 * s, ty, 13.5f * s, kDim, l); ty += 18 * s; }
+        ty += 3 * s;
+    }
+    if (costs) {
+        float cx = x + in + ui.text(x + in, ty + 6 * s, 13.5f * s, kDim, "Costs") + 10 * s;
+        for (size_t r = 0; r < kResources; r++) if (k.cost[r]) { ui.icon(IIce + int(r), cx, ty + 3 * s, 21 * s); cx += 24 * s; cx += ui.text(cx, ty + 6 * s, 13.5f * s, kText, num(k.cost[r])) + 12 * s; }
+    }
+}
+} // namespace rf

@@ -82,7 +82,7 @@ void Game::drawCrews(Renderer& r) {
             crewSpot(v, c, p, face);
             const bool dig = c.what == CrewPose::Working;
             const float walked = glm::mix(c.prev, c.cur, std::clamp(acc_ * kTicksPerSecond, 0.f, 1.f)) * glm::length(c.goal - glm::vec2(v.pos.x, v.pos.z));
-            const float t = std::fmod((dig ? time_ * 6.5f : walked * 2.6f) + float(i) * 1.7f + (&c == &v.crew[1] ? 2.1f : 0.f), glm::two_pi<float>());
+            const float t = dig ? digPhase(i, &c == &v.crew[1]) : std::fmod(walked * 2.6f + float(i) * 1.7f + (&c == &v.crew[1] ? 2.1f : 0.f), glm::two_pi<float>());
             const float yaw = -std::atan2(face.y, face.x);
             const glm::vec4 rot(0, std::sin(yaw / 2), 0, std::cos(yaw / 2));
             const int pose = dig ? 2 : c.carrying ? 3 : 1;
