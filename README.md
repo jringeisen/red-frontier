@@ -360,7 +360,7 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 - Whether the landing is fun, and how hard it is for a person. Imitation players with slow reactions landed 200 times out of 200
   when careful (a third cleanly) and crashed 85 times out of 200 when hasty.
 - The Mac app on any other Mac, or on a macOS older than 27.2 (it is built for 13 and newer, and the compiler checks that).
-- Starting the signed app on somebody else's Mac. Version 0.2.0 is signed and passed Apple's check, and macOS accepts
+- Starting the signed app on somebody else's Mac. Versions 0.2.0 and 0.3.0 are signed and passed Apple's check, and macOS accepts
   a copy marked as downloaded on the Mac that made it.
 - Automatic resolution on a machine slow enough to need it. The switching itself is tested.
 - The playtest with clicks builds its colony under a calm afternoon sky; it sees night and a storm on a
