@@ -1,7 +1,11 @@
 #include "check.h"
 #include "client/voyage.h"
 #include <cmath>
+#include <cstdio>
 #include <deque>
+#include <functional>
+#include <stdexcept>
+#include <string>
 using namespace rf;
 using End = Launch::End;
 using Part = Launch::Part;

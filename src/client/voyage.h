@@ -2,6 +2,9 @@
 // Floating point is fine here; the match has not begun.
 #pragma once
 #include "client/landing.h"
+#include <cmath>
+#include <glm/glm.hpp>
+#include <string>
 
 namespace rf {
 struct LaunchRules {

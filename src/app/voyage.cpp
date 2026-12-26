@@ -20,6 +20,7 @@ static float ease(float x) { x = std::clamp(x, 0.f, 1.f); return x * x * (3 - 2 
 static glm::vec4 packed(const glm::quat& q) { return {q.x, q.y, q.z, q.w}; }
 
 void Game::startVoyage(int part) {
+    if (sim_.buildings().empty()) return; // nowhere to land
     flight_.reset();
     voyage_ = std::make_unique<Voyage>(Voyage{VoyagePart(part), 0, Launch(voyageRules_.launch, u64(rnd() * 1e6f) + 1), Trip(voyageRules_.trip)});
     screen_ = Screen::Landing; behind_.clear(); keys_.clear();
