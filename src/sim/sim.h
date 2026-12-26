@@ -8,7 +8,8 @@
 namespace rf {
 using UnitId = u32;
 
-enum class CommandType : u8 { Move = 1, Stop = 2, Gather = 3, Build = 4, Place = 5, Demolish = 6 };
+enum class CommandType : u8 { Move = 1, Stop = 2, Gather = 3, Build = 4, Place = 5, Demolish = 6,
+    Advance = 7, Research = 8, Train = 9 }; // next age; object: which research; object: which garage
 struct Command {
     u32 tick = 0;              // executes at the start of this tick (or as soon as possible)
     u8 player = 0;
@@ -70,6 +71,15 @@ public:
     const Building* findBuilding(u32 id) const;
     const Deposit* findDeposit(u32 id) const;
     const BuildingType& typeOf(const Building& b) const { return data_.buildings[b.type]; }
+    // Sky: the same for everyone
+    i32 timeOfDay() const { return data_.sky.dayTicks ? static_cast<i32>((tick_ + static_cast<u32>(data_.sky.startTicks)) % static_cast<u32>(data_.sky.dayTicks)) : 0; }
+    i32 sunlight() const;                               // 0..1000 for solar fields, before storms
+    bool night() const { return data_.sky.dayTicks && timeOfDay() >= data_.sky.sunTicks; }
+    bool storm() const { return data_.sky.dayTicks && tick_ >= weather_.from && tick_ < weather_.to; }
+    const Weather& weather() const { return weather_; }
+    enum class Blocked : u8 { No, Last, Busy, Supplies, Buildings, People, Techs, Age, Known, After, NoLab };
+    Blocked canAdvance(u8 player) const;
+    Blocked canResearch(u8 player, size_t tech) const;
     Vec2i snap(u8 type, Vec2i p) const;                 // where a building placed at p would stand
     Placing canPlace(u8 player, u8 type, Vec2i p) const; // the same check the Place command makes
     std::vector<Event> takeEvents() { return std::exchange(events_, {}); } // for messages on screen
@@ -98,6 +108,15 @@ private:
     void giveGather(Unit& u, u32 deposit);
     void giveBuild(Unit& u, u32 building);
     void nextBuild(Unit& u);
+    void recall(Unit& u);                     // crew back to the rover
+    void stepWeather();
+    void stepProgress(Colony& c, u8 player);
+    void spawnRover(const Building& garage);
+    i32 topSpeed(const Unit& u) const;
+    i32 loadSize(const Unit& u) const;
+    bool slowed(const Unit& u) const;         // storms: outside work goes at half speed
+    bool affords(u8 player, const Amounts& cost) const;
+    void pay(u8 player, const Amounts& cost);
     void bringHome(Unit& u);
     void backToDeposit(Unit& u);
     void sendTo(Unit& u, u32 site);
@@ -125,6 +144,7 @@ private:
     std::vector<Building> buildings_;    // ascending id
     std::vector<Deposit> deposits_;      // ascending id
     u32 nextBuilding_ = 1;
+    Weather weather_;
     std::map<u32, std::vector<Vec2i>> spots_; // follows from the state above, so it is not hashed
     std::vector<Event> events_;               // messages for the screen; never read by the rules
 };

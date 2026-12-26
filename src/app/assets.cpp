@@ -25,11 +25,11 @@ struct MeshData { std::vector<MeshVertex> v; std::vector<uint32_t> i; };
 static uint8_t u8n(float f) { return static_cast<uint8_t>(std::clamp(f, 0.f, 1.f) * 255.f + 0.5f); }
 
 // Appends a node's mesh, with its material folded into the vertices.
-static void append(MeshData& out, const cgltf_node& node, bool wheel) {
+static void append(MeshData& out, const cgltf_node& node, float joint) {
     float m[16];
     cgltf_node_transform_world(&node, m);
     const glm::mat4 M = glm::make_mat4(m);
-    const glm::vec4 pivot(m[12], m[13], m[14], wheel ? 1.f : 0.f);
+    const glm::vec4 pivot(m[12], m[13], m[14], joint);
     for (size_t p = 0; p < node.mesh->primitives_count; p++) {
         const cgltf_primitive& prim = node.mesh->primitives[p];
         const cgltf_accessor *pos = nullptr, *nor = nullptr, *col = nullptr;
@@ -86,16 +86,25 @@ void Renderer::loadModels(const std::string& dir) {
         MeshData m;
         for (size_t n = 0; n < rover->nodes_count; n++) {
             const auto& node = rover->nodes[n];
-            if (node.mesh && node.name && std::string(node.name).starts_with("lod" + std::to_string(l))) append(m, node, std::strstr(node.name, "wheel") != nullptr);
+            if (node.mesh && node.name && std::string(node.name).starts_with("lod" + std::to_string(l))) append(m, node, std::strstr(node.name, "wheel") ? 1.f : 0.f);
         }
         rover_[l] = upload(m);
     }
     cgltf_free(rover);
+    cgltf_data* suit = open("suit.glb");
+    for (int l = 0; l < 2; l++) {
+        MeshData m;
+        static const std::pair<const char*, float> parts[] = {{"_body", 0.f}, {"_legL", 2.f}, {"_legR", 3.f}, {"_armL", 4.f}, {"_armR", 5.f}, {"_tool", 6.f}};
+        for (const auto& [part, joint] : parts) for (size_t n = 0; n < suit->nodes_count; n++)
+            if (suit->nodes[n].mesh && suit->nodes[n].name && "lod" + std::to_string(l) + part == suit->nodes[n].name) append(m, suit->nodes[n], joint);
+        suit_[l] = upload(m);
+    }
+    cgltf_free(suit);
     cgltf_data* rocks = open("rocks.glb");
     for (int v = 0; v < 5; v++) for (int l = 0; l < 3; l++) {
         MeshData m;
         const std::string want = "rock" + std::to_string(v) + "_lod" + std::to_string(l);
-        for (size_t n = 0; n < rocks->nodes_count; n++) if (rocks->nodes[n].name && want == rocks->nodes[n].name) append(m, rocks->nodes[n], false);
+        for (size_t n = 0; n < rocks->nodes_count; n++) if (rocks->nodes[n].name && want == rocks->nodes[n].name) append(m, rocks->nodes[n], 0);
         rock_[v][l] = upload(m);
     }
     cgltf_free(rocks);
@@ -107,7 +116,7 @@ void Renderer::loadModels(const std::string& dir) {
         out.name = name.substr(0, name.size() - 5);
         for (const char* part : {"_lod0", "_lod1", "_glass"}) {
             MeshData m;
-            for (size_t k = 0; k < base->nodes_count; k++) if (base->nodes[k].name && out.name + part == base->nodes[k].name) append(m, base->nodes[k], false);
+            for (size_t k = 0; k < base->nodes_count; k++) if (base->nodes[k].name && out.name + part == base->nodes[k].name) append(m, base->nodes[k], 0);
             if (part[1] == 'g' && m.i.empty()) continue;
             (part[1] == 'g' ? out.glass : out.lod[part[4] - '0']) = upload(m);
             for (const MeshVertex& v : m.v) { out.radius = std::max(out.radius, glm::length(v.pos)); out.top = std::max(out.top, v.pos.y); }

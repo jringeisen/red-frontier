@@ -17,7 +17,7 @@ static double msSince(Clock::time_point a) { return std::chrono::duration<double
 
 struct Options {
     u64 seed = 1; int units = 0; uint32_t w = 0, h = 0; std::string playtest, shot; bool bench = false, debug = false, hud = true;
-    float cx = -1, cz = -1, dist = 0, yaw = 0.55f; float run = 0, seconds = 0; bool noVsync = false, windowTest = false; int base = 0; float scale = 0; // 0: automatic
+    float cx = -1, cz = -1, dist = 0, yaw = 0.55f; float run = 0, seconds = 0; bool noVsync = false, windowTest = false, storm = false, crews = false; float time = -1; int base = 0; float scale = 0; // 0: automatic
 };
 static void usage() {
     std::puts("red_frontier [--seed N] [--units N]\n"
@@ -25,6 +25,8 @@ static void usage() {
               "  --bench             measure speed (add --units 500 --size 3456x2234)\n"
               "  --shot FILE.png     draw one picture and quit; with --cam X,Z,DISTANCE,TURN --run SECONDS --no-hud\n"
               "  --base N            a ready-made base of N buildings, for --shot and --bench\n"
+              "  --crews             with --bench --base: everyone is out gathering\n"
+              "  --time T --storm    light for --shot and --bench: 0 sunrise, 1 sunset, 2 the next sunrise\n"
               "  --size WxH  --gpu-debug\n"
               "  --scale 0.5..1      fix the 3D resolution (normally chosen automatically to hold 60 frames/s)\n"
               "  --seconds N         close the window after N seconds and print its frame rate (--no-vsync for no cap)\n"
@@ -33,6 +35,21 @@ static void usage() {
 
 // Everyone drives, so nothing is idle while we measure.
 static void crowdDrive(Game& g, glm::vec2 to) { Command c; for (const Unit& u : g.sim().units()) c.units.push_back(u.id); c.target = toSim(to); g.issue(c); }
+
+// Everyone digs at the four deposits nearest to the lander. Returns the place in the middle of them.
+static glm::vec2 crowdGather(Game& g, bool order) {
+    std::vector<const Deposit*> near;
+    const glm::vec2 home = toMetres(g.sim().buildings()[0].pos);
+    for (const Deposit& d : g.sim().deposits()) near.push_back(&d);
+    std::sort(near.begin(), near.end(), [&](auto* a, auto* b) { return glm::length(toMetres(a->pos) - home) < glm::length(toMetres(b->pos) - home); });
+    near.resize(std::min<size_t>(near.size(), 4));
+    if (order) for (size_t k = 0; k < near.size(); k++) {
+        Command c; c.type = CommandType::Gather; c.object = near[k]->id;
+        for (size_t i = k; i < g.sim().units().size(); i += near.size()) c.units.push_back(g.sim().units()[i].id);
+        g.issue(c);
+    }
+    return toMetres(near[0]->pos);
+}
 
 static glm::vec2 openSpot(const Game& g, float away) { // drivable place roughly this far from the start
     const Terrain& t = g.sim().terrain();
@@ -52,7 +69,8 @@ static glm::vec2 openSpot(const Game& g, float away) { // drivable place roughly
 
 static int bench(Renderer& r, const Options& o) {
     const uint32_t w = o.w ? o.w : 3456, h = o.h ? o.h : 2234;
-    Game g(findDir("data"), o.seed, o.units ? o.units : 500, o.base ? Game::Mode::Sandbox : Game::Mode::DrivingOnly);
+    Game g(findDir("data"), o.seed, o.units ? o.units : 500, o.base ? Game::Mode::Sandbox : Game::Mode::DrivingOnly, [&](GameData& d) { d.sky.dayTicks = 0; if (o.crews) d.buildings[0].store = 100000, d.colony.nearAmount = 30000; });
+    if (o.time >= 0 || o.storm) g.setSky(o.time >= 0 ? o.time : 0.6f, o.storm);
     r.init(nullptr, false, findDir("assets"), g.ground());
     g.resize(w, h, 2);
     g.edgePan = false;
@@ -61,7 +79,9 @@ static int bench(Renderer& r, const Options& o) {
     std::printf("Speed test: %zu rovers, %ux%u, 3D at %.0f%%, 4x anti-aliasing, all driving%s\n", g.sim().units().size(), w, h, double(r.renderScale * 100), o.base ? " through a base" : "");
     std::printf("%-22s %10s %10s %10s %9s %9s %8s %7s\n", "view", "avg frame", "slowest 1%", "frames/s", "CPU", "sim step", "in view", "M tris");
     for (const auto& [name, dist] : {std::pair{"close (25 m)", 25.f}, {"normal (90 m)", 90.f}, {"crowd (160 m)", 160.f}, {"whole area (340 m)", 340.f}}) {
-        if (o.base) { // the worst case for a colony: the whole crowd drives back and forth through the base in view
+        if (o.base && o.crews) {
+            if (dist == 25.f) { crowdGather(g, true); for (int i = 0; i < 3000; i++) g.update(1.f / 60); }
+        } else if (o.base) { // the worst case for a colony: the whole crowd drives back and forth through the base in view
             static float side = 1;
             const glm::vec2 home = toMetres(g.sim().buildings()[0].pos);
             if (side == 1) { crowdDrive(g, home); for (int i = 0; i < 2400; i++) g.update(1.f / 60); }
@@ -72,6 +92,7 @@ static int bench(Renderer& r, const Options& o) {
         glm::vec2 mid(0);
         for (const Unit& u : g.sim().units()) mid += toMetres(u.pos) / float(g.sim().units().size());
         if (o.base) mid = toMetres(g.sim().buildings()[0].pos);
+        if (o.base && o.crews) mid = crowdGather(g, false);
         g.camera().lookAt(mid, dist, 0.55f);
         for (int i = 0; i < 20; i++) { g.update(1.f / 60); g.render(r, false); }
         SDL_WaitForGPUIdle(r.gpu.dev);
@@ -93,6 +114,10 @@ static int bench(Renderer& r, const Options& o) {
         double sum = 0; for (double v : t) sum += v;
         const double avg = sum / double(t.size());
         std::printf("%-22s %7.2f ms %7.2f ms %10.0f %6.2f ms %6.2f ms %8u %7.2f\n", name, avg, t[t.size() * 99 / 100], 1000 / avg, cpu / double(t.size()), sim / std::max(1, steps), r.stats().unitsDrawn, r.stats().triangles / 1e6);
+        if (o.crews) {
+            int going = 0, load = 0, home = 0; for (const Unit& u : g.sim().units()) { going += u.work.phase == Phase::Go; load += u.work.phase == Phase::Load; home += u.work.phase == Phase::Home || u.work.phase == Phase::Unload; }
+            std::printf("  %d people outside, %u drawn; rovers: %d on the way, %d loading, %d unloading\n", g.peopleOut(), r.stats().people, going, load, home);
+        }
         std::fflush(stdout);
     }
     if (o.base) { // how long the game stops when a building goes up while everyone is driving
@@ -128,6 +153,9 @@ int main(int argc, char** argv) {
         else if (a == "--window-test") { o.windowTest = true; o.seconds = 9; }
         else if (a == "--scale") o.scale = std::clamp(float(std::atof(next())), 0.5f, 1.f);
         else if (a == "--base") o.base = std::clamp(std::atoi(next()), 0, 200);
+        else if (a == "--time") o.time = std::clamp(float(std::atof(next())), 0.f, 2.f);
+        else if (a == "--storm") o.storm = true;
+        else if (a == "--crews") o.crews = true;
         else if (a == "--no-vsync") o.noVsync = true;
         else if (a == "--gpu-debug") o.debug = true;
         else { usage(); return a == "--help" ? 0 : 2; }
@@ -147,6 +175,7 @@ int main(int argc, char** argv) {
         } else if (o.bench) code = bench(r, o);
         else if (!o.shot.empty()) {
             Game g(findDir("data"), o.seed, o.units, o.base ? Game::Mode::Sandbox : Game::Mode::Colony);
+            if (o.time >= 0 || o.storm) g.setSky(o.time >= 0 ? o.time : 0.6f, o.storm);
             r.init(nullptr, o.debug, findDir("assets"), g.ground());
             g.resize(o.w ? o.w : 1920, o.h ? o.h : 1200, 2);
             g.edgePan = false; g.showHelp = o.hud;

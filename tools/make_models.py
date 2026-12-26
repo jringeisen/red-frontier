@@ -1,4 +1,4 @@
-# Builds assets/models/*.glb. Run:  Blender -b --factory-startup -P tools/make_models.py -- <repo dir> [rover|rocks]
+# Builds assets/models/*.glb. Run:  Blender -b --factory-startup -P tools/make_models.py -- <repo dir> [rover|rocks|suit]
 import bpy, bmesh, math, random, sys
 from mathutils import Vector, noise, Matrix
 
@@ -220,5 +220,41 @@ def rocks():
         print("ROCK", v)
     export(OUT + "rocks.glb")
 
+def ball(r, loc, mat, seg=20, scale=(1, 1, 1)):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=seg, ring_count=seg // 2, radius=r, location=loc); o = bpy.context.object; o.scale = scale
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True); return finish(o, mat)
+
+def suit(): # one person, 1.95 m. Limbs are separate parts whose origin is the joint they swing about
+    reset(); M = mats()
+    M["visor"] = material("visor", (0.75, 0.42, 0.10), 0.12, 0.9)
+    M["cloth"] = material("cloth", (0.70, 0.68, 0.64), 0.8)
+    M["sole"] = material("sole", (0.10, 0.09, 0.085), 0.9)
+    hip, sh = 0.92, 1.46
+    body = [box((0.34, 0.50, 0.62), (0, 0, 1.24), M["cloth"], 0.11, 3), box((0.30, 0.44, 0.22), (0, 0, 0.94), M["cloth"], 0.08, 2), box((0.35, 0.51, 0.06), (0, 0, 1.02), M["dark"], 0.02, 1),
+            box((0.26, 0.46, 0.66), (-0.28, 0, 1.28), M["hull"], 0.07, 3), box((0.02, 0.30, 0.10), (-0.415, 0, 1.44), M["team"], 0.005, 1), cyl(0.045, 0.10, (-0.28, 0.14, 1.65), M["lamp"], "Z", 10),
+            box((0.10, 0.28, 0.17), (0.19, 0, 1.26), M["dark"], 0.03, 2), box((0.02, 0.05, 0.05), (0.245, 0.07, 1.28), M["red"], 0.005, 1), box((0.36, 0.52, 0.09), (0, 0, 1.43), M["team"], 0.03, 1),
+            cyl(0.17, 0.08, (0, 0, 1.57), M["metal"], "Z", 20, 0.02), ball(0.215, (0.0, 0, 1.75), M["hull"], 24), ball(0.19, (0.045, 0, 1.755), M["visor"], 22, (1, 0.93, 0.80)),
+            box((0.05, 0.05, 0.05), (0.09, 0.215, 1.83), M["lamp"], 0.01, 1), box((0.05, 0.05, 0.05), (0.09, -0.215, 1.83), M["lamp"], 0.01, 1)]
+    parts = [("body", join(body, "body"))]
+    for n, y in (("legL", 0.13), ("legR", -0.13)):
+        p = [cyl(0.105, 0.46, (0, y, 0.70), M["cloth"], "Z", 14, 0.02, 0.125), cyl(0.095, 0.42, (0, y, 0.33), M["cloth"], "Z", 14, 0.02, 0.105), ball(0.115, (0.02, y, 0.50), M["hull"], 14),
+             box((0.32, 0.17, 0.14), (0.05, y, 0.10), M["hull"], 0.05, 2), box((0.34, 0.18, 0.05), (0.05, y, 0.025), M["sole"], 0.015, 1), cyl(0.112, 0.05, (0, y, 0.20), M["team"], "Z", 14)]
+        parts.append((n, join(p, n, (0, y, hip))))
+    for n, y in (("armL", 0.33), ("armR", -0.33)):
+        p = [ball(0.125, (0, y, sh), M["cloth"], 14), cyl(0.075, 0.34, (0, y, 1.29), M["cloth"], "Z", 12, 0.015, 0.09), cyl(0.066, 0.30, (0.02, y, 0.99), M["cloth"], "Z", 12, 0.015, 0.078),
+             cyl(0.092, 0.06, (0, y, 1.24), M["team"], "Z", 12), box((0.12, 0.09, 0.15), (0.03, y, 0.79), M["dark"], 0.035, 2), cyl(0.078, 0.03, (0.02, y, 0.88), M["metal"], "Z", 12)]
+        parts.append((n, join(p, n, (0, y, sh))))
+    p = [rod((-0.12, -0.33, 0.79), (0.72, -0.33, 0.79), 0.022, M["foil"], 8), box((0.07, 0.05, 0.10), (0.70, -0.33, 0.79), M["dark"], 0.01, 1),
+         rod((0.70, -0.33, 0.55), (0.70, -0.33, 1.02), 0.026, M["metal"], 6)]
+    parts.append(("tool", join(p, "tool", (0, -0.33, sh))))
+    for n, o in parts: o.name = o.data.name = "lod0_" + n
+    bake_ao([o for _, o in parts])
+    for n, o in parts:
+        q = o.copy(); q.data = o.data.copy(); q.name = q.data.name = "lod1_" + n; bpy.context.scene.collection.objects.link(q); bpy.context.view_layer.objects.active = q
+        m = q.modifiers.new("d", "DECIMATE"); m.ratio = 0.22; bpy.ops.object.modifier_apply(modifier="d")
+    print("SUIT", sum(tris(o) for _, o in parts), sum(tris(o) for o in bpy.data.objects if o.type == "MESH" and o.name.startswith("lod1")))
+    export(OUT + "suit.glb")
+
 if WHAT in ("all", "rover"): rover()
 if WHAT in ("all", "rocks"): rocks()
+if WHAT in ("all", "suit"): suit()

@@ -1,6 +1,7 @@
 #define FRAG
 #include "common.hlsli"
 Texture2D shadowMap : register(t0, space2); SamplerComparisonState shadowSmp : register(s0, space2);
+Texture2D lamps : register(t1, space2); SamplerState lampSmp : register(s1, space2);
 // color: rgb base, a ambient occlusion. mat: roughness, metal, glow / 8, team flag
 float4 main(float4 sp : SV_Position, float3 wp : TEXCOORD0, float3 n : TEXCOORD1, float4 color : TEXCOORD2, float4 mat : TEXCOORD3, float3 tint : TEXCOORD4, float3 lp : TEXCOORD5, float3 ln : TEXCOORD6, float4 ex : TEXCOORD7) : SV_Target0 {
 #ifndef ROVER
@@ -17,6 +18,7 @@ float4 main(float4 sp : SV_Position, float3 wp : TEXCOORD0, float3 n : TEXCOORD1
     float rough = lerp(mat.r, 0.95, d), metal = mat.g * (1.0 - d);
     float s = shadowAt(shadowMap, shadowSmp, wp, n);
     float3 c = shade(wp, n, base, rough, metal, color.a, s) + base * mat.b * 8.0 * lerp(0.05, 1.0, max(ex.y, ex.z));
+    c += base * (1.0 - metal * 0.6) * lampLight(lamps, lampSmp, wp, n) * color.a;
     c += float3(2.6, 1.1, 0.25) * smoothstep(0.14, 0.0, ex.x - lp.y); // work edge
     return float4(applyHaze(c, wp), 1);
 }

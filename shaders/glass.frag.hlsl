@@ -9,7 +9,7 @@ float4 main(float4 sp : SV_Position, float3 wp : TEXCOORD0, float3 n : TEXCOORD1
     float f = pow(1.0 - saturate(dot(n, v)), 4.0);
     if (ex.w > 0.5) {
         float band = 0.85 + 0.15 * sin(lp.y * 9.0 - camPos.w * 3.0);
-        return float4(tint * (0.7 + 1.1 * f + 0.4 * saturate(n.y)) * band, 0.30 + 0.45 * f);
+        return float4(tint * (0.7 + 1.1 * f + 0.4 * saturate(n.y)) * band / misc.w, 0.30 + 0.45 * f);
     }
     float3 r = reflect(-v, n);
     float3 sun = sunColor.rgb * pow(saturate(dot(r, sunDir.xyz)), 700.0) * 5.0;

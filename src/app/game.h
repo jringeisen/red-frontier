@@ -3,6 +3,7 @@
 #include "app/renderer.h"
 #include "client/selection.h"
 #include <glm/gtc/quaternion.hpp>
+#include <functional>
 #include <map>
 #include <memory>
 #include <set>
@@ -11,7 +12,7 @@ namespace rf {
 class Game {
 public:
     enum class Mode { Colony, DrivingOnly, Sandbox };
-    Game(const std::string& dataDir, u64 seed, i32 rovers, Mode mode = Mode::Colony);
+    Game(const std::string& dataDir, u64 seed, i32 rovers, Mode mode = Mode::Colony, const std::function<void(GameData&)>& tune = {});
     void start(Renderer& r); // after the renderer has the ground
 
     void handle(const SDL_Event& e);          // window or playtest events; mouse in window points
@@ -29,6 +30,8 @@ public:
     std::vector<Pickable> pickables() const;
     void issue(Command c);
     // Colony (base.cpp)
+    void setSky(float time, bool storm) { skyTime_ = time; skyStorm_ = storm; } // pictures: fixes the drawn sky. 0..1 day, 1..2 night
+    int peopleOut() const;                    // crew members outside their rovers
     float demoBase(int buildings);            // sandbox only: a ready-made base for pictures and speed tests. Returns the longest step in ms
     glm::vec3 sitePoint(Vec2i p) const { const glm::vec2 m = toMetres(p); return {m.x, ground_.height(m.x, m.y), m.y}; }
     glm::vec2 buttonPoint(int action) const;  // middle of a button on screen, in window points; negative if not there
@@ -47,6 +50,8 @@ private:
         float wheel = 0, dustDebt = 0;
         glm::vec2 trackAt{}; glm::vec3 trackL{}, trackR{}; bool trackOn = false;
         float trackV = 0;
+        struct Person { float prev = 0, cur = 0, step = 0; glm::vec2 goal{}; u8 what = 0; bool carrying = false; } crew[kCrew];
+        float side = 1;                       // which side they get out on
     };
     struct Puff { glm::vec3 pos, vel; float age, life, size, rot, spin, ground, seed, alpha; };
     struct Marker { glm::vec3 pos; float age; };
@@ -56,13 +61,22 @@ private:
     void ring(std::vector<DecalVertex>& out, glm::vec3 c, float radius, float width, glm::vec4 color) const;
     void buildUi(UiCanvas& ui, const RenderStats& st);
     void rightClick(glm::vec2 px);
+    // people.cpp
+    void tickCrew(size_t i);
+    bool taken(glm::vec2 spot, const View::Person* self) const;
+    void drawCrews(Renderer& r);
+    void updateSky(float dt);
+    void drawLamps(Renderer& r);
+    void crewSpot(const View& v, const View::Person& c, glm::vec3& pos, glm::vec2& face) const;
     // base.cpp
+    void drawProgress(UiCanvas& ui);          // ages and research
     void initBase(const Renderer& r);
     void updateBase(float dt);
     void drawBase(Renderer& r);
     void buildBaseUi(UiCanvas& ui);
     float drawSiteCard(UiCanvas& ui);         // panel for a selected building or deposit; 0 if none is selected
     void startPlacing(u8 type);
+    void chooseBuilding(size_t n) { if (n < sim_.data().buildings.size() && sim_.data().buildings[n].age <= sim_.colony(kPlayer).age) startPlacing(static_cast<u8>(n)); }
     void placeHere(bool again);
     void press(int action);
     void readEvents();
@@ -101,14 +115,14 @@ private:
     std::vector<Rect> panels_;                // interface areas that swallow clicks
     bool overPanel(glm::vec2 p) const { for (const Rect& r : panels_) if (p.x >= r.x && p.y >= r.y && p.x < r.x + r.w && p.y < r.y + r.h) return true; return false; }
     // Colony view
-    enum Action { TakeDown = 100, IdleRovers = 101 }; // 1..n: choose that building type
+    enum Action { TakeDown = 100, IdleRovers = 101, Progress = 102, Advance = 103, Train = 104, Study = 200 }; // 1..n: choose that building type
     struct Button { Rect r; int action; };
     struct Message { std::string text; float age; bool warn; };
     std::vector<Button> buttons_;
     std::vector<Message> messages_;
     std::vector<int> buildingModel_;          // per building type
     std::vector<float> buildingTop_;
-    int depositModel_[kResources]{}, pipeModel_ = -1;
+    int depositModel_[kResources]{}, loadModel_[kResources]{}, pipeModel_ = -1;
     std::map<u32, float> baseHeight_;
     std::vector<ModelDraw> pipes_;
     u64 pipesFor_ = 0;
@@ -118,6 +132,9 @@ private:
     u32 hoverBuilding_ = 0, hoverDeposit_ = 0;
     struct { Vec2i at{-1, -1}; u8 type = 0; Placing ok = Placing::Ok; float age = 9; } check_;
     bool ghostOn_ = false;
+    bool progress_ = false;                   // the panel of ages and research is open
+    Atmosphere air_;
+    float skyTime_ = -1, stormShown_ = 0; bool skyStorm_ = false;
     std::string toast_; float toastAge_ = 99;
     static constexpr u8 kPlayer = 0;
 };

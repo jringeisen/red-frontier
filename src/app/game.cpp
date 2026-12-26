@@ -9,7 +9,8 @@ namespace rf {
 static const glm::vec3 kTeam[4] = {{0.030f, 0.125f, 0.42f}, {0.62f, 0.05f, 0.035f}, {0.75f, 0.52f, 0.04f}, {0.30f, 0.08f, 0.50f}};
 static const glm::vec4 kPick(0.25f, 1.25f, 0.80f, 0.95f);
 
-Game::Game(const std::string& dataDir, u64 seed, i32 rovers, Mode mode) : sim_(GameData::load(dataDir), {seed, rovers, mode != Mode::DrivingOnly, mode == Mode::Sandbox}) {
+static GameData tuned(const std::string& dir, const std::function<void(GameData&)>& f) { GameData d = GameData::load(dir); if (f) f(d); return d; }
+Game::Game(const std::string& dataDir, u64 seed, i32 rovers, Mode mode, const std::function<void(GameData&)>& tune) : sim_(tuned(dataDir, tune), {seed, rovers, mode != Mode::DrivingOnly, mode == Mode::Sandbox}) {
     ground_.build(sim_.terrain(), seed);
     views_.resize(sim_.units().size());
     tickViews();
@@ -81,7 +82,7 @@ void Game::handle(const SDL_Event& e) {
         if (e.key.repeat) break;
         if (k >= SDL_SCANCODE_1 && k <= SDL_SCANCODE_0) {
             const auto n = static_cast<size_t>((k - SDL_SCANCODE_1 + 1) % 10);
-            if (!cmd && !mod(SDL_KMOD_ALT) && keys2_ && n > 0 && n < sim_.data().buildings.size()) { startPlacing(static_cast<u8>(n)); break; }
+            if (!cmd && !mod(SDL_KMOD_ALT) && keys2_) { chooseBuilding(n ? n : 10); break; }
             // Option also works: macOS can reserve Ctrl+number for switching desktops
             if (cmd || mod(SDL_KMOD_ALT)) {
                 sel_.saveGroup(n);
@@ -103,6 +104,7 @@ void Game::handle(const SDL_Event& e) {
         if (cmd) break;
         if (k == SDL_SCANCODE_ESCAPE) {
             if (placing_ || keys2_) placing_ = 0, keys2_ = false;
+            else if (progress_) progress_ = false;
             else { sel_.clear(); building_ = deposit_ = 0; }
         }
         if (sim_.hasColony()) {
@@ -110,6 +112,8 @@ void Game::handle(const SDL_Event& e) {
             if (k == SDL_SCANCODE_R && placing_) turn_ = (turn_ + 1) & 3;
             if ((k == SDL_SCANCODE_DELETE || k == SDL_SCANCODE_BACKSPACE) && building_) press(TakeDown);
             if (k == SDL_SCANCODE_I) press(IdleRovers);
+            if (k == SDL_SCANCODE_T) press(Progress);
+            if (k == SDL_SCANCODE_MINUS && keys2_) { keys_.erase(k); chooseBuilding(11); }
         }
         if (k == SDL_SCANCODE_X && !sel_.ids().empty()) { Command c; c.type = CommandType::Stop; c.units = sel_.ids(); issue(c); }
         if (k == SDL_SCANCODE_F1 || k == SDL_SCANCODE_H) showHelp = !showHelp;
@@ -181,11 +185,20 @@ void Game::rightClick(glm::vec2 px) {
 
 // ---- per frame --------------------------------------------------------------
 void Game::tickViews() {
+    while (views_.size() < sim_.units().size()) { // fresh from the garage
+        const Unit& u = sim_.units()[views_.size()];
+        View v;
+        v.cur = toMetres(u.pos); v.curH = glm::vec2(u.heading.x, u.heading.y) / float(kDirOne);
+        v.pos = {v.cur.x, ground_.height(v.cur.x, v.cur.y), v.cur.y};
+        v.rot = glm::angleAxis(-std::atan2(v.curH.y, v.curH.x), glm::vec3(0, 1, 0));
+        views_.push_back(v);
+    }
     for (size_t i = 0; i < views_.size(); i++) {
         const Unit& u = sim_.units()[i];
         views_[i].prev = views_[i].cur; views_[i].prevH = views_[i].curH;
         views_[i].cur = toMetres(u.pos);
         views_[i].curH = glm::vec2(u.heading.x, u.heading.y) / float(kDirOne);
+        if (sim_.hasColony()) tickCrew(i);
     }
 }
 
@@ -225,6 +238,7 @@ void Game::update(float dt) {
     std::erase_if(markers_, [](const Marker& m) { return m.age > 0.9f; });
     sel_.prune(sim_);
     updateBase(dt);
+    updateSky(dt);
 }
 
 void Game::updateViews(float dt) {
@@ -287,14 +301,30 @@ void Game::updateDust(float dt) {
             puffs_.push_back(p);
         }
     }
-    // Digging and building kick up a little dust too
-    if (sim_.hasColony()) for (size_t i = 0; i < views_.size(); i++) {
-        const Unit& u = sim_.units()[i];
+    // A storm carries whole clouds through the view
+    if (stormShown_ > 0.05f && puffs_.size() < kMax) {
+        static float debt = 0;
+        debt += dt * 26 * stormShown_;
+        for (; debt > 1; debt -= 1) {
+            const float reach = std::min(cam_.dist, 260.f) * 0.95f + 15;
+            const glm::vec2 q = glm::vec2(cam_.focus) + glm::vec2(rnd() * 2 - 1.5f, rnd() * 2 - 1.2f) * reach;
+            Puff p;
+            const float y = ground_.height(std::clamp(q.x, 1.f, 1022.f), std::clamp(q.y, 1.f, 1022.f));
+            p.size = reach * (0.05f + 0.07f * rnd());
+            p.pos = {q.x, y + p.size * 0.35f, q.y}; p.vel = glm::vec3(19, 0.3f, 8.5f) * (0.8f + rnd() * 0.7f);
+            p.life = 2.2f + rnd() * 2.2f; p.age = 0; p.rot = rnd() * 6.28f; p.spin = (rnd() - .5f) * 0.9f;
+            p.seed = rnd(); p.alpha = 0.30f * stormShown_; p.ground = y;
+            puffs_.push_back(p);
+        }
+    }
+    // Every blow of a pick kicks up a little dust too
+    if (sim_.hasColony()) for (size_t i = 0; i < views_.size(); i++) for (const View::Person& c : views_[i].crew) {
         const View& v = views_[i];
-        if (u.work.job == Job::None || u.work.phase != Phase::Load || puffs_.size() >= kMax || !cam_.visible(v.pos, 6) || rnd() > dt * 7) continue;
-        const glm::vec3 f = v.rot * glm::vec3(1, 0, 0);
+        if (c.what != CrewPose::Working || puffs_.size() >= kMax || !cam_.visible(v.pos, 20) || rnd() > dt * 3.5f) continue;
+        glm::vec3 at; glm::vec2 face;
+        crewSpot(v, c, at, face);
         Puff p;
-        p.pos = v.pos + f * (2.6f + rnd()) + glm::vec3(rnd() - .5f, 0.2f, rnd() - .5f);
+        p.pos = at + glm::vec3(face.x, 0, face.y) * 0.9f + glm::vec3(rnd() - .5f, 0.2f, rnd() - .5f);
         p.vel = glm::vec3(1.0f + rnd() * .6f, 0.7f + rnd() * 0.8f, 0.4f + rnd() * .4f);
         p.life = 1.6f + rnd() * 1.6f; p.age = 0; p.size = 0.35f + rnd() * 0.3f; p.rot = rnd() * 6.28f; p.spin = (rnd() - .5f) * 0.7f;
         p.seed = rnd(); p.alpha = 0.26f; p.ground = v.pos.y;
@@ -302,7 +332,7 @@ void Game::updateDust(float dt) {
     }
     for (Puff& p : puffs_) {
         p.age += dt;
-        p.vel *= std::exp(-dt * 0.9f);
+        if (glm::length(p.vel) < 12) p.vel *= std::exp(-dt * 0.9f); // storm clouds keep going
         p.pos += p.vel * dt;
         p.size += dt * (1.15f - 0.6f * p.age / p.life);
         p.rot += p.spin * dt;
@@ -325,8 +355,10 @@ void Game::ring(std::vector<DecalVertex>& out, glm::vec3 c, float radius, float 
 void Game::start(Renderer& r) { initBase(r); cam_.update(0.001f, ground_, size_); render(r, false); }
 
 void Game::render(Renderer& r, bool present) {
-    r.units.clear(); r.decals.clear(); r.dust.clear(); r.models.clear();
-    if (sim_.hasColony()) drawBase(r);
+    r.units.clear(); r.decals.clear(); r.dust.clear(); r.models.clear(); r.people.clear(); r.lamps.clear();
+    r.air = air_;
+    if (sim_.hasColony()) { drawBase(r); drawCrews(r); }
+    if (air_.lamps > 0) drawLamps(r);
     for (size_t i = 0; i < views_.size(); i++) {
         const View& v = views_[i];
         r.units.push_back({v.pos, {v.rot.x, v.rot.y, v.rot.z, v.rot.w}, kTeam[sim_.units()[i].owner % 4], v.wheel});
@@ -364,7 +396,9 @@ void Game::buildUi(UiCanvas& ui, const RenderStats& st) {
         ui.frame(a.x, a.y, b.x - a.x, b.y - a.y, std::max(1.f, 1.5f * s), rgba(0x7dffd0, 0.95f));
     }
     // Selected units
-    const float card = sim_.hasColony() ? drawSiteCard(ui) : 0;
+    // In a small window the ages panel needs this corner too
+    const bool covered = progress_ && size_.x - pad - 640 * s < pad + 372 * s && 440 * s > size_.y - pad - 130 * s;
+    const float card = covered ? 1 : sim_.hasColony() ? drawSiteCard(ui) : 0;
     const auto& ids = sel_.ids();
     std::string title = "Nothing selected", sub = "Click a rover, or drag a box around several";
     if (!ids.empty()) {
@@ -393,9 +427,9 @@ void Game::buildUi(UiCanvas& ui, const RenderStats& st) {
         ui.text(pad * 2, size_.y - pad - h + 45 * s, 15 * s, dim, sub);
     }
 
-    if (showHelp) {
+    if (showHelp && !progress_) {
         static const std::pair<const char*, const char*> rows[] = {
-            {"Click / drag box", "Select rovers"}, {"Right-click", "Drive, gather or build there"}, {"B, then 1-6", "Choose a building"}, {"R / Shift+click", "Turn it / place several"}, {"Delete / I", "Take down / idle rovers"}, {"W A S D, arrows, edges", "Move the camera"},
+            {"Click / drag box", "Select rovers"}, {"Right-click", "Drive, gather or build there"}, {"B, then a number", "Choose a building"}, {"T", "Ages and research"}, {"R / Shift+click", "Turn it / place several"}, {"Delete / I", "Take down / idle rovers"}, {"W A S D, arrows, edges", "Move the camera"},
             {"Scroll or + / -", "Zoom"}, {"Q / E", "Turn the camera"}, {"Ctrl or Option + 1-9", "Save a group"},
             {"1-9 (twice to jump)", "Pick a group"}, {"Double-click / Ctrl+A", "All on screen / all"}, {"Space / X", "Center on / stop"},
             {"F / P / H", "Full screen / speed / help"}};

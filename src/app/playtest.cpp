@@ -39,7 +39,7 @@ u8 typeId(const Game& g, const char* id) { const auto& b = g.sim().data().buildi
 // Plays a colony from the landing on, using only clicks and keys.
 void colonyPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
     std::printf("Colony\n");
-    Game g(data, seed, 0);
+    Game g(data, seed, 0, Game::Mode::Colony, [](GameData& d) { d.sky.dayTicks = 0; }); // calm: night and storms have their own part
     g.resize(w, h, density);
     g.edgePan = false;
     g.start(first.r);
@@ -97,6 +97,16 @@ void colonyPart(Player& first, const std::string& data, u64 seed, uint32_t w, ui
     send({4, 5, 6}, Metals);
     p.wait(9, [] { return false; });
     p.shot("07_gathering");
+    // The crew gets out, digs and carries
+    look(nearest(Metals)->pos, 26);
+    const auto digging = [&](UnitId id) { const Work& k = sim.find(id)->work; return k.phase == Phase::Load && k.job == Job::Gather && crewPose(k, 0, sim.data().colony.loadTicks).what == CrewPose::Working; };
+    p.check(p.wait(40, [&] { return digging(4) || digging(5) || digging(6); }) && g.peopleOut() >= 1, "people in suits get out and dig");
+    p.frames(20);
+    p.shot("07b_crew_digging");
+    const auto carrying = [&] { for (UnitId id : {4, 5, 6}) for (int k = 0; k < kCrew; k++) if (const CrewPose c = crewPose(sim.find(id)->work, k, sim.data().colony.loadTicks); c.carrying && c.out < 800 && c.out > 300) return true; return false; };
+    p.check(p.wait(30, carrying), "and carry pieces back by hand");
+    p.frames(1);
+    p.shot("07c_crew_carrying");
     p.check(p.wait(60, [&] { return stock(Regolith) >= reg0 + 30 && stock(Metals) >= met0 + 30; }), "supplies rise as they bring loads home");
     look(nearest(Metals)->pos, 60);
     p.click({view.x * 0.5f, 100}); p.tap(SDL_SCANCODE_ESCAPE);
@@ -116,10 +126,11 @@ void colonyPart(Player& first, const std::string& data, u64 seed, uint32_t w, ui
     p.check(!g.placing(), "Escape cancels placing");
     p.click(g.buttonPoint(typeId(g, "solar"))); p.click({view.x * 0.5f, view.y * 0.4f}, SDL_BUTTON_RIGHT);
     p.check(!g.placing() && sim.buildings().size() == 1, "right-click cancels placing too");
-    const i32 before = stock(Metals);
+    const auto metals = [&] { i32 n = stock(Metals); for (const Deposit& d : sim.deposits()) if (d.kind == Metals) n += d.amount; for (const Unit& u : sim.units()) if (u.work.cargoKind == Metals) n += u.work.cargo; return n; };
+    const i32 before = metals();
     p.check(place("solar", true, "09_can_place"), "a click on a good spot places it");
-    p.check(stock(Metals) <= before - 20, "and it is paid for");
-    p.check(p.wait(40, [&] { return sim.buildings()[1].progress * 2 > sim.data().buildings[1].buildTicks; }), "rovers drive over and build");
+    p.check(metals() == before - 30, "and it is paid for");
+    p.check(p.wait(40, [&] { return sim.buildings()[1].progress > sim.data().buildings[1].buildTicks * 50; }), "rovers drive over and build");
     p.shot("10_building_site");
     p.check(p.wait(40, [&] { return sim.buildings()[1].done; }) && sim.colony(0).powerMake == 50, "it finishes and adds 30 kW");
     p.frames(4);
@@ -128,9 +139,20 @@ void colonyPart(Player& first, const std::string& data, u64 seed, uint32_t w, ui
     p.check(sim.colony(0).oxygenMake < sim.colony(0).oxygenUse, "without a greenhouse oxygen goes down");
     const auto afford = [&](const char* id) { const auto& c = sim.data().buildings[typeId(g, id)].cost; for (size_t k = 0; k < kResources; k++) if (stock(Resource(k)) < c[k]) return false; return true; };
     const auto built = [&](const char* id) { int n = 0; for (const Building& b : sim.buildings()) n += b.done && b.type == typeId(g, id); return n; };
+    // What a player does when something is missing: send three rovers for it
+    const auto collect = [&](const Amounts& cost) {
+        const auto lacking = [&] { size_t r = 0; while (r < kResources && stock(Resource(r)) >= cost[r]) r++; return r; };
+        for (int i = 0; i < 6; i++) {
+            if (p.wait(25, [&] { return lacking() == kResources; })) return true;
+            const Resource r = Resource(lacking());
+            const Deposit* d = sim.findDeposit(sim.find(4)->work.deposit);
+            if (nearest(r) && (!d || d->kind != r)) { p.tap(SDL_SCANCODE_ESCAPE); p.tap(SDL_SCANCODE_ESCAPE); send({4, 5, 6}, r); p.tap(SDL_SCANCODE_ESCAPE); }
+        }
+        return p.wait(60, [&] { return lacking() == kResources; });
+    };
     const auto raise = [&](const char* id, const char* picture = nullptr) {
         const int n = built(id);
-        return p.wait(150, [&] { return afford(id); }) && place(id, false, picture) && p.wait(150, [&] { return built(id) > n; });
+        return collect(sim.data().buildings[typeId(g, id)].cost) && place(id, false, picture) && p.wait(150, [&] { return built(id) > n; });
     };
     p.check(raise("greenhouse"), "a greenhouse is chosen from the menu and built");
     p.frames(6);
@@ -170,17 +192,65 @@ void colonyPart(Player& first, const std::string& data, u64 seed, uint32_t w, ui
     p.check(raise("solar") && sim.colony(0).speed == 1000, "a new solar field brings full power back");
 
     // Grow
+    // The next age, from its panel
+    p.check(g.buttonPoint(typeId(g, "dome")).x < 0, "the dome is not on offer in the first age");
+    p.tap(SDL_SCANCODE_T); p.frames(3);
+    p.check(g.buttonPoint(103).x > 0, "T opens ages and research");
+    p.shot("12b_ages");
+    p.click(g.buttonPoint(200)); p.frames(4);
+    p.check(sim.colony(0).tech < 0, "nothing can be studied without a lab");
+    p.check(p.wait(200, [&] { return sim.canAdvance(0) == Sim::Blocked::No; }), "the needs of the Outpost age are met");
+    p.click(g.buttonPoint(103)); p.frames(6);
+    p.check(sim.colony(0).advancing > 0, "a click starts the next age");
+    p.tap(SDL_SCANCODE_T);
+    p.check(p.wait(60, [&] { return sim.colony(0).age == 1; }), "the Outpost age begins");
+    p.frames(3);
     p.check(raise("solar") && raise("dome"), "another solar field and a habitat dome are built");
     p.check(p.wait(200, [&] { return sim.colony(0).people >= 6; }), "new people arrive to live in it");
     p.check(raise("refinery"), "a refinery is built");
     p.wait(10, [] { return false; });
-    p.check(sim.colony(0).powerUse > 60, "and it runs");
+    p.check(p.wait(60, [&] { for (const Building& b : sim.buildings()) if (b.type == typeId(g, "refinery")) return b.running == Running::Working; return false; }), "and it runs");
+
+    // A garage and a lab, used through their panels
+    const auto open = [&](const char* id) { p.tap(SDL_SCANCODE_ESCAPE); for (const Building& b : sim.buildings()) if (b.type == typeId(g, id)) { look(b.pos, 60); p.click(g.screenPoint(g.sitePoint(b.pos) + glm::vec3(0, 1, 0))); p.frames(3); return; } };
+    p.check(raise("garage"), "a rover garage is built");
+    collect(sim.data().colony.roverCost);
+    open("garage");
+    p.click(g.buttonPoint(104)); p.frames(6);
+    p.shot("12c_garage");
+    p.check(p.wait(90, [&] { return sim.units().size() == 7; }), "its button builds a seventh rover");
+    p.frames(3);
+    p.check(raise("solar") && raise("lab"), "a research lab is built");
+    open("lab");
+    p.click(g.buttonPoint(102)); p.frames(3);
+    size_t study = 0; for (size_t i = 0; i < sim.data().techs.size(); i++) if (sim.data().techs[i].id == "carts") study = i;
+    if (sim.canResearch(0, study) != Sim::Blocked::No) { p.tap(SDL_SCANCODE_T); collect(sim.data().techs[study].cost); p.tap(SDL_SCANCODE_T); p.frames(3); }
+    p.click(g.buttonPoint(200 + int(study))); p.frames(6);
+    p.check(sim.colony(0).tech == int(study), "a click in the panel starts research");
+    p.wait(5, [] { return false; });
+    p.shot("12d_research");
+    p.tap(SDL_SCANCODE_ESCAPE); p.tap(SDL_SCANCODE_ESCAPE);
+    p.check(p.wait(150, [&] { return sim.colony(0).has(study); }), "research is finished: loads are bigger now");
     p.tap(SDL_SCANCODE_ESCAPE);
     look(home, 105);
     p.shot("13_colony");
+    // Called away in the middle of the work, the crew runs back in first
+    p.tap(SDL_SCANCODE_ESCAPE); p.tap(SDL_SCANCODE_ESCAPE);
+    { Resource low = Ice; for (Resource r : {Regolith, Metals}) if (stock(r) < stock(low) && nearest(r)) low = r; send({1, 2, 3}, low); p.tap(SDL_SCANCODE_ESCAPE); }
+    UnitId busy = 0;
+    p.wait(90, [&] { for (const Unit& u : sim.units()) if (u.work.job == Job::Gather && u.work.phase == Phase::Load && crewPose(u.work, 0, sim.data().colony.loadTicks).what == CrewPose::Working) busy = u.id; return busy != 0; });
+    p.check(busy != 0, "someone is out digging");
+    if (busy) {
+        look(sim.find(busy)->pos, 40);
+        p.click(p.at(busy));
+        p.click({view.x * 0.62f, view.y * 0.30f}, SDL_BUTTON_RIGHT); p.frames(5);
+        const bool waits = sim.find(busy)->work.boarding > 0 || sim.find(busy)->work.phase != Phase::Load;
+        p.check(waits && p.wait(3, [&] { return sim.find(busy)->speed > 0; }), "a rover called away lets its crew in, then drives");
+    }
     // Unload by hand: stop a loaded rover, then right-click the lander
     UnitId loaded = 0;
-    p.wait(60, [&] { for (const Unit& u : sim.units()) if (u.work.cargo) loaded = u.id; return loaded != 0; });
+    p.wait(60, [&] { for (const Unit& u : sim.units()) if (u.work.cargo && stock(u.work.cargoKind) + 40 < sim.colony(0).capacity) loaded = u.id; return loaded != 0; });
+    if (!loaded) { p.check(false, "a rover with a load"); first.checks += p.checks; first.failures += p.failures; return; }
     look(sim.find(loaded)->pos, 45);
     p.click(p.at(loaded)); p.tap(SDL_SCANCODE_X); p.frames(8);
     const bool held = sim.find(loaded)->work.cargo > 0 && sim.find(loaded)->work.job == Job::None;
@@ -194,7 +264,7 @@ void colonyPart(Player& first, const std::string& data, u64 seed, uint32_t w, ui
     for (const Building& b : sim.buildings()) if (b.type == typeId(g, "refinery")) { p.click(g.screenPoint(g.sitePoint(b.pos) + glm::vec3(0, 1, 0))); break; }
     p.tap(SDL_SCANCODE_DELETE); p.frames(8); // it eats the regolith needed next
     p.check(sim.buildings().size() == before2 - 1, "Delete takes the selected building down");
-    p.check(p.wait(200, [&] { return stock(Regolith) >= 125 && stock(Metals) >= 65; }), "supplies build up again");
+    p.check(collect({0, 125, 65}), "supplies build up again");
     const u8 st = typeId(g, "storage");
     std::vector<Vec2i> two;
     look(home, 100);
@@ -215,7 +285,7 @@ void colonyPart(Player& first, const std::string& data, u64 seed, uint32_t w, ui
     // How much the placing preview costs while the mouse moves
     p.click(g.buttonPoint(st));
     float slowest = 0, sum = 0; int slow = 0, free = 0;
-    p.wait(120, [&] { return afford("storage"); });
+    p.tap(SDL_SCANCODE_ESCAPE); collect(sim.data().buildings[st].cost); look(home, 100); p.click(g.buttonPoint(st));
     for (int i = 0; i < 240; i++) {
         const glm::vec2 m(view.x * (0.15f + 0.7f * float(i % 48) / 48), view.y * (0.15f + 0.12f * float(i / 48)));
         glm::vec3 on(0);
@@ -233,10 +303,49 @@ void colonyPart(Player& first, const std::string& data, u64 seed, uint32_t w, ui
     p.tap(SDL_SCANCODE_A, SDL_KMOD_LCTRL); p.tap(SDL_SCANCODE_X); p.tap(SDL_SCANCODE_ESCAPE);
     p.wait(3, [] { return false; });
     p.click(g.buttonPoint(101));
-    p.check(g.selection().ids().size() == 6, "clicking the idle counter selects the idle rovers");
+    p.check(g.selection().ids().size() == sim.units().size(), "clicking the idle counter selects the idle rovers");
     p.tap(SDL_SCANCODE_ESCAPE); p.tap(SDL_SCANCODE_I);
-    p.check(g.selection().ids().size() == 6, "and so does I");
+    p.check(g.selection().ids().size() == sim.units().size(), "and so does I");
     std::printf("  after %u s: %d people, oxygen %d (%+d a minute), ice %d, regolith %d, metals %d, %zu buildings\n", sim.tick() / 20, sim.colony(0).people, sim.colony(0).wholeOxygen(), sim.colony(0).oxygenMake - sim.colony(0).oxygenUse, stock(Ice), stock(Regolith), stock(Metals), sim.buildings().size());
+    first.checks += p.checks; first.failures += p.failures;
+}
+
+// A short day, night and storm over a ready-made base.
+void skyPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
+    std::printf("Day, night and storm\n");
+    Game g(data, seed, 0, Game::Mode::Sandbox, [](GameData& d) { SkyParams& k = d.sky; k.dayTicks = 120 * 20; k.sunTicks = 60 * 20; k.startTicks = 20 * 20; k.firstStorm = 125 * 20; k.warning = 10 * 20; k.stormMin = k.stormMax = 25 * 20; });
+    g.resize(w, h, density);
+    g.edgePan = false; g.showHelp = false;
+    g.start(first.r);
+    g.demoBase(12);
+    Player p{&g, first.r, first.dir};
+    const Sim& sim = g.sim();
+    const Deposit* near = nullptr;
+    for (const Deposit& d : sim.deposits()) if (d.kind != Ice && d.amount > 0 && (!near || dist2(d.pos, sim.buildings()[0].pos) < dist2(near->pos, sim.buildings()[0].pos))) near = &d;
+    g.camera().lookAt(toMetres(near->pos), 60, 0.55f); p.frames(10);
+    p.tap(SDL_SCANCODE_A, SDL_KMOD_LCTRL);
+    p.click(g.screenPoint(g.sitePoint(near->pos)), SDL_BUTTON_RIGHT);
+    p.tap(SDL_SCANCODE_ESCAPE);
+    const i32 day = sim.colony(0).powerMake;
+    p.check(day > 60 && !sim.night(), "solar fields work by day");
+    p.wait(33, [] { return false; });
+    p.shot("14_evening");
+    p.check(p.wait(60, [&] { return sim.night(); }), "night falls");
+    p.wait(18, [] { return false; });
+    p.check(sim.colony(0).powerMake == 20, "at night only the lander makes power");
+    p.shot("15_night_digging");
+    g.camera().lookAt(toMetres(sim.buildings()[0].pos), 95, 0.55f); p.frames(10);
+    p.shot("16_night_base");
+    p.check(p.wait(90, [&] { return !sim.night(); }), "the sun comes up again");
+    p.wait(15, [&] { return sim.weather().from > sim.tick() && sim.weather().from - sim.tick() < 100; });
+    p.shot("17_storm_warning");
+    p.check(p.wait(60, [&] { return sim.storm(); }), "the storm arrives");
+    const i32 before = sim.colony(0).powerMake;
+    p.wait(1, [] { return false; });
+    p.check(sim.colony(0).powerMake < before / 2 + 12, "and dims the solar fields");
+    p.wait(11, [] { return false; });
+    p.shot("18_storm");
+    p.check(p.wait(40, [&] { return !sim.storm(); }), "it passes");
     first.checks += p.checks; first.failures += p.failures;
 }
 } // namespace
@@ -346,6 +455,7 @@ int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string
     p.click(p.at(4));
     p.check(g.selection().ids() == std::vector<UnitId>{4}, "and after changing back");
     colonyPart(p, data, seed, w, h, density);
+    skyPart(p, data, seed, w, h, density);
     std::printf("Playtest: %d checks, %d failed, %zu commands sent, final state %016llx\n", p.checks, p.failures, g.commandsSent, static_cast<unsigned long long>(g.sim().hash()));
     r.shutdown();
     return p.failures ? 1 : 0;

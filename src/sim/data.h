@@ -31,22 +31,43 @@ struct BuildingType {
     i32 size = 0;              // cells per side, always even
     i32 buildTicks = 0;        // for one rover
     i32 powerMake = 0, powerUse = 0, crew = 0, housing = 0, store = 0, oxygenStore = 0, oxygenMake = 0;
+    i32 age = 0, solar = 0, heat = 0, battery = 0, foodMake = 0, foodStore = 0, arrivePct = 0; // battery in kW minutes
     Amounts cost{}, make{}, use{}; // make and use per minute
-    bool dropOff = false, onIce = false;
+    bool dropOff = false, onIce = false, garage = false, lab = false;
+};
+enum Perk : u8 { PSolar, PBattery, PLoad, PSpeed, PFood, PBuild, POxygen, PMining, PStorm, PSeals, kPerks };
+struct TechType {
+    std::string id, name, about;
+    i32 age = 0, ticks = 0, percent = 0, after = -1; // after: index of the research needed first
+    Perk effect = PSolar;
+    Amounts cost{};
+};
+struct AgeType { std::string id, name; Amounts cost{}; i32 ticks = 0, buildings = 0, people = 0, techs = 0; };
+enum Need : u8 { NOxygen, NWater, NFood, NWarmth, kNeeds };
+struct SkyParams { // dayTicks 0: always afternoon, never a storm
+    i32 dayTicks = 0, sunTicks = 0, startTicks = 0, firstStorm = 0, gapMin = 0, gapMax = 0, stormMin = 0, stormMax = 0, warning = 0, solarPct = 100, speedPct = 100;
 };
 struct ColonyParams {
     Amounts start{};
     i32 startOxygen = 0, startPeople = 0;
     i32 load = 0, loadTicks = 0, unloadTicks = 0, nearAmount = 0, farAmount = 0, farDeposits = 0;
     i32 pipeRange = 0, flat = 0;
-    i32 oxygenUse = 0, arriveTicks = 0, graceTicks = 0, lossTicks = 0;
+    i32 startFood = 0;
+    i32 oxygenUse = 0, saveIce = 0, saveRegolith = 0, waterUse = 0, foodUse = 0, arriveTicks = 0, lossTicks = 0;
+    std::array<i32, kNeeds> grace{};
+    Amounts roverCost{};
+    i32 roverTicks = 0, roverMost = 0;
 };
 struct GameData {
     std::vector<UnitType> units;
     WorldParams world;
     std::vector<BuildingType> buildings; // [0] is the lander
     ColonyParams colony;
-    static GameData parse(const std::string& unitsIni, const std::string& worldIni, const std::string& buildingsIni = "", const std::string& colonyIni = "");
+    SkyParams sky;
+    std::vector<AgeType> ages;   // [0] is where everyone starts
+    std::vector<TechType> techs; // at most 32
+    static GameData parse(const std::string& unitsIni, const std::string& worldIni, const std::string& buildingsIni = "", const std::string& colonyIni = "",
+                          const std::string& agesIni = "", const std::string& techIni = "");
     static GameData load(const std::string& dataDir);
 };
 } // namespace rf

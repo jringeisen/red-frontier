@@ -53,7 +53,8 @@ if(SIM_SRC)
   target_link_libraries(colony_tests PRIVATE rf_sim rf_flags)
   target_compile_definitions(colony_tests PRIVATE RF_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
   foreach(t "bad building data" "every map starts" "rovers gather" "used-up deposit" "100 rovers on one" "placing" "seal off" "building: rovers pay"
-            "in the path" "power" "buildings stop" "taking down" "oxygen: runs out" "oxygen: a greenhouse" "colony: same commands" "colony golden" "whole opening")
+            "in the path" "power" "buildings stop" "taking down" "oxygen: runs out" "oxygen: a greenhouse" "colony: same commands" "colony golden" "whole opening"
+            "crews: get out" "crews: a rover" "sky: day" "sky: storms" "batteries" "needs: each" "needs: greenhouses never" "needs: greenhouses save" "ages" "research" "garages")
     string(MAKE_C_IDENTIFIER "colony_${t}" id)
     add_test(NAME ${id} COMMAND colony_tests "${t}")
     set_tests_properties(${id} PROPERTIES LABELS sim TIMEOUT 120)
@@ -100,7 +101,7 @@ target_link_libraries(gpu_smoke PRIVATE rf_gpu rf_flags)
 add_test(NAME gpu_smoke COMMAND gpu_smoke ${CMAKE_BINARY_DIR}/gpu_smoke.png)
 set_tests_properties(gpu_smoke PROPERTIES LABELS gpu)
 
-add_executable(red_frontier src/app/main.cpp src/app/game.cpp src/app/base.cpp src/app/playtest.cpp src/app/renderer.cpp src/app/assets.cpp src/app/ui.cpp)
+add_executable(red_frontier src/app/main.cpp src/app/game.cpp src/app/base.cpp src/app/people.cpp src/app/playtest.cpp src/app/renderer.cpp src/app/assets.cpp src/app/ui.cpp)
 target_link_libraries(red_frontier PRIVATE rf_gpu rf_client rf_flags)
 add_test(NAME playtest COMMAND red_frontier --playtest ${CMAKE_BINARY_DIR}/playtest)
 set_tests_properties(playtest PROPERTIES LABELS gpu TIMEOUT 180)

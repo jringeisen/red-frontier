@@ -206,11 +206,82 @@ def dep_metals(l):
         for _ in range(3):
             d = Vector((R.gauss(0, 1), R.gauss(0, 1), abs(R.gauss(0.5, 0.8)))).normalized() * r * 0.82; p.append(shard(r * 0.20, r * 0.55, (x + d.x, y + d.y, r * 0.25 + d.z * 0.85), M["vein"], 1.4))
     return p, []
+# An armful, as carried by one person: about half a metre
+def load_ice(l): return [lump(0.20, (0, 0, 0.16), M["ice"], 0.8, 2, 0.5)] + [shard(0.09, 0.34, (x, y, 0.24), M["ice"], 0.7) for x, y in ((0.07, 0.08), (-0.08, 0.02), (0.02, -0.12))], []
+def load_regolith(l): return [lump(0.27, (0, 0, 0.17), M["regolith"], 0.72, 2, 0.45), lump(0.13, (0.10, 0.16, 0.26), M["regolith"], 0.8, 1, 0.4)], []
+def load_metals(l): return [lump(0.26, (0, 0, 0.19), M["ore"], 0.85, 2, 0.6)] + [shard(0.06, 0.17, (x, y, z), M["vein"], 1.2) for x, y, z in ((0.15, 0.12, 0.28), (-0.12, 0.16, 0.24), (0.02, -0.2, 0.28), (-0.05, 0.02, 0.38))], []
 def pipe(l): # 2 m of pipe along X
     p = [cyl(0.17, 2.02, (0, 0.24, 0.34), M["pipe"], "X", 12), cyl(0.12, 2.02, (0, -0.22, 0.30), M["foil"], "X", 10), box((0.16, 1.0, 0.24), (0, 0, 0.08), M["dark"], 0.02), cyl(0.21, 0.12, (0.0, 0.24, 0.34), M["metal"], "X", 12)]
     return p, []
 
-names = [lander, solar, extractor, greenhouse, refinery, storage, dome, dep_ice, dep_regolith, dep_metals, pipe]
+def battery(l):
+    p = pad(8, 0.15)
+    for x in (-2.0, 0, 2.0):
+        for y in (-1.7, 1.3):
+            p += [box((1.5, 2.5, 1.9), (x, y, 1.15), M["hull"], 0.08), box((1.52, 2.52, 0.14), (x, y, 1.75), M["team"], 0.02, 1), box((1.1, 1.9, 0.12), (x, y, 2.14), M["dark"], 0.03)]
+            for k in range(6): p.append(box((1.54, 0.05, 0.9), (x, y - 1.0 + k * 0.4, 1.0), M["dark"], 0, 1))
+            for k in range(3): p.append(box((0.05, 0.14, 0.34), (x + 0.76, y - 0.5 + k * 0.5, 1.25), M["charge"], 0.01, 1))
+        p.append(rod((x, -0.4, 2.0), (x, 0.0, 2.0), 0.12, M["foil"], 10))
+    p += [rod((-2.6, 2.95, 0.55), (2.6, 2.95, 0.55), 0.14, M["foil"], 10), box((1.0, 0.6, 1.3), (3.0, 3.0, 0.8), M["stripe"], 0.05)]
+    return p + edge_lamps(8, 0.15), []
+
+def garage(l):
+    p = pad(12, 0.25)
+    p += [vault(4.3, 7.6, (-1.0, 0, 0.6), M["hull"], n=40), box((7.7, 8.7, 0.7), (-1.0, 0, 0.55), M["hull"], 0.1)]
+    for k in range(5): p.append(vault(4.42, 0.22, (-4.6 + k * 1.8, 0, 0.6), M["team"] if k == 4 else M["metal"], n=40))
+    p += [cyl(4.25, 0.12, (-4.75, 0, 0.6), M["hull"], "X", 40), box((0.16, 5.6, 3.4), (2.72, 0, 1.95), M["dark"], 0.04)]
+    face = vault(4.28, 0.10, (2.70, 0, 0.6), M["hull"], n=40); bpy.context.view_layer.objects.active = face; bpy.ops.object.mode_set(mode="EDIT"); bpy.ops.mesh.select_all(action="SELECT"); bpy.ops.mesh.edge_face_add(); bpy.ops.object.mode_set(mode="OBJECT"); p.append(face)
+    for k in range(6): p.append(box((0.10, 5.4, 0.42), (2.84, 0, 0.55 + k * 0.52), M["metal"], 0.03, 1))
+    for y in (-2.95, 2.95): p.append(box((0.35, 0.25, 3.7), (2.85, y, 2.0), M["stripe"], 0.03, 1))
+    p += [box((0.12, 3.4, 0.22), (2.9, 0, 4.0), M["warm"], 0.03), box((2.6, 5.2, 0.05), (4.1, 0, 0.27), M["dark"], 0)]
+    for y in (-2.2, 2.2): p.append(box((2.5, 0.14, 0.06), (4.1, y, 0.30), M["stripe"], 0))
+    p += [cyl(0.5, 0.9, (-2.2, 0, 5.2), M["metal"], "Z", 18, 0.05), cyl(0.5, 0.9, (-0.4, 0, 5.2), M["metal"], "Z", 18, 0.05), cyl(0.1, 0.14, (1.8, 0, 5.05), M["red"], "Z", 8)]
+    for i in range(3): p.append(cyl(0.62, 0.5, (4.6, -4.4 + 0.0, 0.5 + i * 0.5), M["tyre"], "Z", 20, 0.05))
+    p += [box((1.3, 0.9, 0.9), (3.2, 4.6, 0.7), M["foil"], 0.05), box((0.9, 0.9, 0.6), (4.6, 4.6, 0.55), M["stripe"], 0.05)]
+    return p + edge_lamps(12), []
+
+def lab(l):
+    p = pad(12, 0.25); g = []
+    p += [cyl(3.6, 2.6, (-0.9, 0, 1.55), M["hull"], "Z", 8, 0.12), cyl(3.64, 0.25, (-0.9, 0, 2.35), M["team"], "Z", 8), cyl(2.7, 0.35, (-0.9, 0, 3.0), M["metal"], "Z", 24, 0.05)]
+    for i in range(8):
+        a = i * math.pi / 4 + math.pi / 8; ap = 3.6 * math.cos(math.pi / 8)
+        p.append(box((0.08, 1.7, 0.6), (-0.9 + math.cos(a) * ap, math.sin(a) * ap, 1.55), M["screen"], 0.03, 1, (0, 0, a)))
+    g.append(sphere(2.3, (-0.9, 0, 3.15), M["pane"], 40, 0.0, 0.8))
+    for i in range(6):
+        a = i * math.pi / 3; q = [(math.cos(t) * 2.34, math.sin(t) * 2.34 * 0.8) for t in [k * math.pi / 2 / 6 for k in range(7)]]
+        for (x0, h0), (x1, h1) in zip(q, q[1:]): p.append(rod((-0.9 + x0 * math.cos(a), x0 * math.sin(a), 3.15 + h0), (-0.9 + x1 * math.cos(a), x1 * math.sin(a), 3.15 + h1), 0.05, M["hull"], 6))
+    p += [cyl(0.55, 0.5, (-0.9, 0, 3.4), M["dark"], "Z", 16, 0.04), cyl(0.32, 1.0, (-0.9, 0, 4.0), M["screen"], "Z", 16, 0.05)] # glowing core
+    p += [cyl(0.22, 2.6, (3.9, 3.6, 1.55), M["metal"], "Z", 14), cyl(0.18, 0.75, (3.9, 3.6, 3.2), M["hull"], "Z", 36, 0, 1.7), rod((3.9, 3.6, 3.3), (3.9, 3.6, 4.5), 0.04, M["metal"], 6), cyl(0.09, 0.14, (3.9, 3.6, 4.5), M["red"], "Z", 8)]
+    p += [box((2.2, 3.4, 1.7), (3.8, -2.8, 1.1), M["hull"], 0.2, 3), box((2.22, 3.42, 0.14), (3.8, -2.8, 1.6), M["team"], 0.02), box((0.06, 1.5, 0.5), (4.92, -2.8, 1.25), M["warm"], 0.03), rod((2.3, -1.6, 1.3), (2.9, -2.0, 1.3), 0.6, M["hull"], 18)]
+    return p + tank(0.5, 1.7, (-4.4, 4.3, 0.25)) + tank(0.5, 1.7, (-4.4, -4.3, 0.25), "foil") + edge_lamps(12), g
+
+def pad_(l):
+    p = pad(16, 0.3)
+    p += [cyl(6.4, 0.22, (0, 0, 0.38), M["dark"], "Z", 48, 0.04), cyl(5.6, 0.02, (0, 0, 0.50), M["stripe"], "Z", 48), cyl(5.25, 0.024, (0, 0, 0.502), M["dark"], "Z", 48)]
+    p += [box((0.55, 3.6, 0.02), (x, 0, 0.522), M["cloth2"], 0) for x in (-1.2, 1.2)] + [box((2.4, 0.55, 0.02), (0, 0, 0.523), M["cloth2"], 0)]
+    for i in range(16):
+        a = i * math.pi / 8; p.append(cyl(0.13, 0.14, (6.05 * math.cos(a), 6.05 * math.sin(a), 0.55), M["warm"] if i % 2 else M["red"], "Z", 10))
+    for sx, sy in ((1, 1), (-1, -1)):
+        x, y = sx * 6.6, sy * 6.6
+        p += [rod((x - 0.35, y - 0.35, 0.3), (x, y, 6.0), 0.06, M["metal"], 6), rod((x + 0.35, y - 0.35, 0.3), (x, y, 6.0), 0.06, M["metal"], 6), rod((x, y + 0.4, 0.3), (x, y, 6.0), 0.06, M["metal"], 6), box((0.9, 0.5, 0.3), (x, y, 6.0), M["dark"], 0.03), box((0.7, 0.52, 0.18), (x, y, 5.96), M["lamp"], 0.02)]
+    p += [box((2.4, 1.7, 2.0), (6.1, -6.2, 1.3), M["hull"], 0.15, 3), box((2.42, 1.72, 0.16), (6.1, -6.2, 1.9), M["team"], 0.02), box((1.6, 0.06, 0.5), (6.1, -5.34, 1.5), M["warm"], 0.02)]
+    return p + tank(0.75, 2.6, (-6.4, 6.3, 0.3)) + tank(0.75, 2.6, (-4.6, 6.6, 0.3), "foil"), []
+pad_.__name__ = "pad"
+
+def atmosphere(l):
+    p = pad(16, 0.3)
+    p += [cyl(5.0, 1.6, (0, 0, 1.1), M["hull"], "Z", 40, 0.12), cyl(5.05, 0.25, (0, 0, 1.55), M["team"], "Z", 40)]
+    for i in range(4):
+        a = i * math.pi / 2 + math.pi / 4; x, y = 2.55 * math.cos(a), 2.55 * math.sin(a)
+        p += [cyl(1.75, 4.6, (x, y, 4.0), M["hull"], "Z", 32, 0.05, 1.15), cyl(1.15, 1.6, (x, y, 7.1), M["hull"], "Z", 32, 0.05, 1.5), cyl(1.32, 0.10, (x, y, 7.88), M["dark"], "Z", 28), cyl(1.0, 0.12, (x, y, 7.95), M["charge"], "Z", 24), cyl(1.24, 0.3, (x, y, 6.2), M["stripe"], "Z", 32)]
+        for k in range(4): p.append(box((0.06, 0.5, 0.5), (x + 1.55 * math.cos(a) , y + 1.55 * math.sin(a), 2.6 + k * 0.85), M["warm"], 0.03, 1, (0, 0, a)))
+        b = i * math.pi / 2; p += [rod((5.0 * math.cos(b), 5.0 * math.sin(b), 1.0), (7.0 * math.cos(b), 7.0 * math.sin(b), 0.8), 0.35, M["pipe"], 14)]
+        p += tank(0.8, 3.0, (6.3 * math.cos(a) , 6.3 * math.sin(a), 0.3), "foil" if i % 2 else "hull")
+    p += [cyl(0.7, 8.2, (0, 0, 5.2), M["metal"], "Z", 20, 0.05), cyl(0.12, 0.2, (0, 0, 9.4), M["red"], "Z", 8)]
+    return p + edge_lamps(16, 0.3), []
+
+M.update(charge=material("charge", (0.15, 1.0, 0.45), 0.4, 0, 2.4), screen=material("screen", (0.25, 0.70, 1.0), 0.35, 0, 2.2), cloth2=material("cloth2", (0.75, 0.73, 0.70), 0.7))
+names = [lander, solar, extractor, greenhouse, refinery, storage, dome, dep_ice, dep_regolith, dep_metals, pipe, battery, garage, lab, pad_, atmosphere, load_ice, load_regolith, load_metals]
 made = []
 for f in names:
     a, g = f(0)
@@ -250,8 +321,9 @@ sc.render.film_transparent = True; sc.cycles.samples = 48; sc.view_settings.view
 sc.render.resolution_x = sc.render.resolution_y = 192; sc.render.image_settings.color_mode = "RGBA"
 bpy.ops.object.camera_add(); cam = bpy.context.object; cam.data.type = "ORTHO"; sc.camera = cam
 bpy.ops.mesh.primitive_plane_add(size=200); hold = bpy.context.object; hold.name = 'hold'; hold.is_holdout = True # hides foundations below the ground
-size = dict(lander=15, solar=10.8, extractor=12, greenhouse=16, refinery=16, storage=11.4, dome=22.5, dep_ice=11, dep_regolith=11, dep_metals=11, pipe=3)
+size = dict(lander=15, solar=10.8, extractor=12, greenhouse=16, refinery=16, storage=11.4, dome=22.5, dep_ice=11, dep_regolith=11, dep_metals=11, pipe=3, battery=11, garage=16.5, lab=16, pad=22.5, atmosphere=22.5)
 for n, o, g in made:
+    if n not in size: continue
     for q in bpy.data.objects:
         if q.type == "MESH": q.hide_render = q not in (o, g, hold)
     cam.data.ortho_scale = size[n]; t = Vector((0, 0, 3.5 if n == "lander" else 2.8 if n == "extractor" else 1.6 if not n.startswith("dep") and n != "pipe" else 0.3))
@@ -260,9 +332,10 @@ for n, o, g in made:
 
 # One sheet of 192 px cells, five to a row: the models, then drawn symbols
 import numpy as np
-C = 192; sheet = np.zeros((C * 3, 1024, 4), np.float32)
+C = 192; sheet = np.zeros((C * 6, 1024, 4), np.float32)
 def put(k, a): sheet[(k // 5) * C:(k // 5 + 1) * C, (k % 5) * C:(k % 5 + 1) * C] = a
-for k, n in enumerate(["lander", "solar", "extractor", "greenhouse", "refinery", "storage", "dome", "dep_ice", "dep_regolith", "dep_metals"]):
+for k, n in enumerate(["lander", "solar", "extractor", "greenhouse", "refinery", "storage", "dome", "dep_ice", "dep_regolith", "dep_metals", None, None, None, None, "battery", "garage", "lab", "pad", "atmosphere"]):
+    if not n: continue
     im = bpy.data.images.load(f"{PRE}/icon_{n}.png"); a = np.array(im.pixels[:], np.float32).reshape(C, C, 4)[::-1]; put(k, a)
 q = 4; yy, xx = np.mgrid[0:C * q, 0:C * q].astype(np.float32); xx = (xx + 0.5) / (C * q); yy = (yy + 0.5) / (C * q)
 def poly(pts):
@@ -277,5 +350,19 @@ sym(10, poly([(0.60, 0.06), (0.22, 0.56), (0.46, 0.56), (0.38, 0.94), (0.78, 0.4
 sym(11, (disc(0.42, 0.46, 0.33) & ~disc(0.42, 0.46, 0.20)) | disc(0.80, 0.78, 0.14), (0.52, 0.86, 1.0))
 sym(12, disc(0.5, 0.30, 0.19) | (((xx - 0.5) / 0.36) ** 2 + ((yy - 0.92) / 0.38) ** 2 < 1) & (yy < 0.92), (0.96, 0.92, 0.88))
 sym(13, poly([(0.10, 0.30), (0.60, 0.30), (0.76, 0.46), (0.92, 0.50), (0.92, 0.68), (0.10, 0.68)]) & ~disc(0.28, 0.72, 0.16) & ~disc(0.72, 0.72, 0.16) | disc(0.28, 0.72, 0.12) | disc(0.72, 0.72, 0.12), (0.96, 0.92, 0.88))
-out = bpy.data.images.new("icons", 1024, C * 3, alpha=True); out.pixels = sheet[::-1].ravel().tolist()
+ell = lambda x, y, a, b: ((xx - x) / a) ** 2 + ((yy - y) / b) ** 2 < 1
+sym(19, (ell(0.36, 0.40, 0.20, 0.30) & ~disc(0.60, 0.22, 0.10)) | ell(0.66, 0.52, 0.17, 0.26) | poly([(0.47, 0.50), (0.55, 0.50), (0.55, 0.94), (0.47, 0.94)]), (0.62, 0.90, 0.38)) # leaves: food
+ray = np.zeros_like(xx, bool)
+for i in range(8):
+    a = i * math.pi / 4; u = (xx - 0.5) * math.cos(a) + (yy - 0.5) * math.sin(a); v = -(xx - 0.5) * math.sin(a) + (yy - 0.5) * math.cos(a); ray |= (u > 0.29) & (u < 0.44) & (abs(v) < 0.045)
+sym(20, disc(0.5, 0.5, 0.22) | ray, (1.0, 0.84, 0.42))
+sym(21, disc(0.46, 0.5, 0.36) & ~disc(0.62, 0.40, 0.31), (0.72, 0.82, 1.0))
+def gust(y, x1, r): # a line that curls up at its end
+    d = np.hypot(xx - x1, yy - (y - r)); return ((abs(yy - y) < 0.04) & (xx > 0.08) & (xx < x1)) | ((abs(d - r) < 0.04) & ((xx > x1) | (yy < y - r)))
+sym(22, gust(0.44, 0.60, 0.14) | gust(0.62, 0.76, 0.12) | ((abs(yy - 0.80) < 0.04) & (xx > 0.08) & (xx < 0.62)), (1.0, 0.66, 0.38))
+sym(23, poly([(0.24, 0.46), (0.76, 0.46), (0.76, 0.90), (0.24, 0.90)]) | (disc(0.5, 0.44, 0.23) & ~disc(0.5, 0.44, 0.145) & (yy < 0.47)), (0.80, 0.73, 0.68))
+sym(24, (poly([(0.41, 0.10), (0.59, 0.10), (0.59, 0.42), (0.88, 0.88), (0.12, 0.88), (0.41, 0.42)])), (0.45, 0.86, 1.0)) # flask: research
+sym(25, poly([(0.5, 0.05), (0.62, 0.36), (0.95, 0.38), (0.69, 0.58), (0.78, 0.90), (0.5, 0.72), (0.22, 0.90), (0.31, 0.58), (0.05, 0.38), (0.38, 0.36)]), (1.0, 0.84, 0.42)) # star: age
+sym(26, disc(0.5, 0.40, 0.29) & ~(ell(0.5, 0.41, 0.21, 0.15)) | poly([(0.22, 0.72), (0.78, 0.72), (0.88, 0.95), (0.12, 0.95)]), (0.96, 0.92, 0.88)) # helmet: crew
+out = bpy.data.images.new("icons", 1024, C * 6, alpha=True); out.pixels = sheet[::-1].ravel().tolist()
 out.filepath_raw = os.path.join(args[0], "assets/ui/icons.png"); out.file_format = "PNG"; out.save()

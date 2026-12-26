@@ -3,6 +3,7 @@
 Texture2D shadowMap : register(t0, space2); SamplerComparisonState shadowSmp : register(s0, space2);
 Texture2DArray albedoT : register(t1, space2); SamplerState albedoS : register(s1, space2);
 Texture2DArray detailT : register(t2, space2); SamplerState detailS : register(s2, space2); // normal.xy, roughness, ao
+Texture2D lamps : register(t3, space2); SamplerState lampSmp : register(s3, space2);
 
 struct Layer { float3 c; float3 n; float rough; float ao; };
 Layer layer(float2 uv, float i) {
@@ -57,5 +58,11 @@ float4 main(float4 sp : SV_Position, float3 wp : TEXCOORD0, float4 nao : TEXCOOR
     float s = shadowAt(shadowMap, shadowSmp, wp, n);
     float ao = nao.w * lerp(1.0, g.ao, 0.8);
     float3 col = shade(wp, gn, g.c, clamp(g.rough, 0.88, 1.0), 0.0, ao, s * lerp(0.6, 1.0, nao.w));
+    col += g.c * lampLight(lamps, lampSmp, wp, gn) * ao;
+    if (ambient.w > 0.0) { // storm: sheets of dust racing over the ground
+        float2 w = float2(0.91, 0.41), q = float2(dot(xz, w), dot(xz, float2(-w.y, w.x)));
+        float a = vnoise(float2(q.x * 0.022 - camPos.w * 0.42, q.y * 0.11)) * 0.6 + vnoise(float2(q.x * 0.05 - camPos.w * 1.15, q.y * 0.30 + 7.0)) * 0.4;
+        col = lerp(col, (skyLow.rgb * 0.62 + sunColor.rgb * 0.02), ambient.w * smoothstep(0.42, 0.80, a) * 0.55);
+    }
     return float4(applyHaze(col, wp), 1);
 }

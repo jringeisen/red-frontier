@@ -195,7 +195,8 @@ void Sim::steer(size_t i, Vec2i& velocity, Vec2i& heading, i32& speed) const {
     velocity = {};
     heading = u.heading;
     speed = std::max(0, u.speed - 2 * t.accel);
-    if (u.state != UnitState::Moving) { speed = 0; return; }
+    if (u.state != UnitState::Moving || u.work.boarding) { speed = 0; return; }
+    const i32 top = hasColony() ? topSpeed(u) : t.speed;
 
     const i32 toSlot = dist(u.pos, u.slot);
     Vec2i want;
@@ -206,7 +207,7 @@ void Sim::steer(size_t i, Vec2i& velocity, Vec2i& heading, i32& speed) const {
 
     // Keep a little distance to others; steer round those ahead on a consistent side.
     i64 ax = 0, ay = 0;
-    i64 limit = t.speed;
+    i64 limit = top;
     if (toSlot > 3 * kMetre) nearby(u.pos, [&](size_t k) {
         if (k == i) return;
         const Unit& o = units_[k];
@@ -224,7 +225,7 @@ void Sim::steer(size_t i, Vec2i& velocity, Vec2i& heading, i32& speed) const {
         if (front > kDirOne * 3 / 4) {
             // Only brake for something slower: a moving queue keeps its speed.
             const i64 along = std::max<i64>(0, (i64(o.heading.x) * want.x + i64(o.heading.y) * want.y) >> 14);
-            if (d - touch < kMetre / 2) limit = std::min<i64>(limit, o.speed * along / kDirOne + t.speed / 3);
+            if (d - touch < kMetre / 2) limit = std::min<i64>(limit, o.speed * along / kDirOne + top / 3);
             const i64 cross = i64(want.x) * -away.y - i64(want.y) * -away.x; // >0: obstacle is to the left
             const i64 s = cross > 0 ? 1 : -1;
             ax += s * want.y * w >> 13;
@@ -248,9 +249,9 @@ void Sim::steer(size_t i, Vec2i& velocity, Vec2i& heading, i32& speed) const {
     }
     // Slow down in turns, before stopping and when boxed in.
     const i64 align = std::max<i64>(0, (i64(heading.x) * dir.x + i64(heading.y) * dir.y) >> 14);
-    i64 target = t.speed * align / kDirOne * align / kDirOne;
+    i64 target = i64(top) * align / kDirOne * align / kDirOne;
     const i32 brake = static_cast<i32>(isqrt64(static_cast<u64>(2 * i64(t.accel) * toSlot)));
-    target = std::min<i64>(target, std::max(brake, t.speed / 8));
+    target = std::min<i64>(target, std::max(brake, top / 8));
     target = std::min(target, limit);
     // Wedged in a crowd: take turns easing off, which breaks the jam.
     if (u.stuckTicks > 30 && toSlot > 3 * kMetre && (u.id * 7 + tick_ / 24) % 3 == 0) target = 0;
@@ -259,7 +260,7 @@ void Sim::steer(size_t i, Vec2i& velocity, Vec2i& heading, i32& speed) const {
     speed = std::min(speed, toSlot);
     // For the last couple of metres roll straight in, instead of circling the spot.
     const Vec2i go = toSlot < 2 * kMetre + kMetre / 2 ? want : heading;
-    if (toSlot < 2 * kMetre + kMetre / 2) speed = std::min(toSlot, std::max(speed, t.speed / 6));
+    if (toSlot < 2 * kMetre + kMetre / 2) speed = std::min(toSlot, std::max(speed, top / 6));
     velocity = {static_cast<i32>(i64(go.x) * speed / kDirOne), static_cast<i32>(i64(go.y) * speed / kDirOne)};
 }
 
@@ -359,7 +360,7 @@ void Sim::step() {
     separate();
 
     for (Unit& u : units_) {
-        if (u.state != UnitState::Moving) continue;
+        if (u.state != UnitState::Moving || u.work.boarding) continue;
         const i32 d = dist(u.pos, u.slot);
         const Vec2i c = Terrain::cellOf(u.pos);
         // Remaining trip: path cost while on the way, then the traced distance to the place

@@ -11,19 +11,22 @@ cbuffer Frame : register(b0, space1)
     float4 sunDir;    // towards the sun. w: shadow texel in uv
     float4 sunColor;  // w: shadow texel in metres
     float4 misc;      // x: haze per metre, y,z: 1/size, w: exposure
+    float4 skyLow;    // sky at the horizon. w: strength of the glow round the sun
+    float4 skyHigh;   // sky overhead. w: stars
+    float4 ambient;   // light from all around, 1 in daylight. w: storm
+    float4 lightArea; // map of lamp light: centre x,z, 1/half size, strength (0 by day)
 };
 
 static const float PI = 3.14159265;
 
-// Late afternoon on Mars: butterscotch sky, and a cool blue glow around the low sun.
+// Mars by day: butterscotch sky, and a cool blue glow around the low sun.
 // glow: 1 for the sky itself, less for a reflection in something rough
 float3 skyGlow(float3 d, float glow) {
     float up = saturate(d.y);
-    float3 horizon = float3(0.80, 0.52, 0.33), zenith = float3(0.30, 0.20, 0.145);
-    float3 c = lerp(horizon, zenith, pow(up, 0.55)) * 0.95;
+    float3 c = lerp(skyLow.rgb, skyHigh.rgb, pow(up, 0.55)) * 0.95;
     float s = saturate(dot(d, sunDir.xyz));
-    c = lerp(c, float3(0.55, 0.68, 0.86) * 1.35, pow(s, 7.0) * 0.55);
-    c += float3(0.60, 0.80, 1.05) * (pow(s, 60.0) * 0.9 + pow(s, 900.0) * 10.0) * glow;
+    c = lerp(c, float3(0.55, 0.68, 0.86) * 1.35, pow(s, 7.0) * 0.55 * skyLow.w);
+    c += float3(0.60, 0.80, 1.05) * (pow(s, 60.0) * 0.9 + pow(s, 900.0) * 10.0) * glow * skyLow.w;
     return c;
 }
 float3 skyColor(float3 d) { return skyGlow(d, 1.0); }
@@ -60,13 +63,21 @@ float3 shade(float3 wp, float3 n, float3 albedo, float rough, float metal, float
     float3 F = f0 + (1.0 - f0) * pow(1.0 - vh, 5.0);
     float3 direct = (albedo * (1.0 - metal) / PI + min(D * G, 30.0) * F) * nl * sunColor.rgb * shadow;
     // Sky above, light bounced off red ground below
-    float3 sky = float3(0.50, 0.40, 0.35), ground = float3(0.30, 0.135, 0.07);
-    float3 amb = lerp(ground, sky, n.y * 0.5 + 0.5) + float3(0.10, 0.13, 0.17) * saturate(dot(n, l) * 0.5 + 0.5);
+    float3 sky = float3(0.50, 0.40, 0.35) * ambient.rgb, ground = float3(0.30, 0.135, 0.07) * ambient.rgb;
+    float3 amb = lerp(ground, sky, n.y * 0.5 + 0.5) + float3(0.10, 0.13, 0.17) * ambient.rgb * saturate(dot(n, l) * 0.5 + 0.5);
     float3 r = reflect(-v, n);
     float3 env = r.y > 0.0 ? skyGlow(r, saturate(1.0 - rough * 1.6)) : ground;
     env = lerp(env, amb, rough * rough);
     float3 Fa = f0 + (max(1.0 - rough, f0) - f0) * pow(1.0 - nv, 5.0);
     return direct + (albedo * (1.0 - metal) * amb + env * Fa) * ao;
+}
+// Lamps at night: light that falls on the ground here, from a map drawn from above
+float3 lampLight(Texture2D lamps, SamplerState smp, float3 wp, float3 n) {
+    if (lightArea.w <= 0.0) return 0.0;
+    float2 q = (wp.xz - lightArea.xy) * lightArea.z, e = saturate((1.0 - abs(q)) * 8.0);
+    float3 l = lamps.SampleLevel(smp, q * 0.5 + 0.5, 0).rgb * 0.55;
+    l /= 1.0 + 0.45 * max(l.r, max(l.g, l.b)); // many lamps together do not burn out
+    return l * lightArea.w * e.x * e.y * (0.45 + 0.55 * saturate(n.y));
 }
 float hash21(float2 p) { p = frac(p * float2(123.34, 456.21)); p += dot(p, p + 45.32); return frac(p.x * p.y); }
 float vnoise(float2 p) {

@@ -14,6 +14,13 @@ struct ModelDraw {
     bool lit = true, clean = false;      // lamps on; no red dust on it
     bool plan = false;                   // see-through preview
 };
+// One suited person. step: 10 * pose (0 stand, 1 walk, 2 dig, 3 carry) + 0..2 pi
+struct PersonDraw { glm::vec3 pos; glm::vec4 rot; glm::vec3 color; float step; };
+struct Lamp { glm::vec4 a, b; };         // x,z, reach, 1 = headlight; colour, direction
+struct Atmosphere {                      // light of the moment; as it stands, a clear late afternoon
+    glm::vec3 sunDir{-0.80f, 0.47f, -0.42f}, sun = glm::vec3(1.0f, 0.80f, 0.62f) * 5.2f, low{0.80f, 0.52f, 0.33f}, high{0.30f, 0.20f, 0.145f}, ambient{1};
+    float glow = 1, stars = 0, storm = 0, lamps = 0, haze = 0.00085f, exposure = 1;
+};
 struct DecalVertex { glm::vec3 pos; glm::vec4 uvk; glm::vec4 color; };
 struct DustSprite { glm::vec4 a, b; };
 struct UiVertex { glm::vec2 pos, uv; uint32_t color; };
@@ -41,7 +48,7 @@ constexpr uint32_t rgba(uint32_t hex, float a = 1) { // 0xRRGGBB
     return ((hex >> 16) & 255) | (hex & 0xff00) | ((hex & 255) << 16) | (uint32_t(a * 255.f + .5f) << 24);
 }
 
-struct RenderStats { uint32_t triangles = 0, draws = 0, unitsDrawn = 0; };
+struct RenderStats { uint32_t triangles = 0, draws = 0, unitsDrawn = 0, people = 0; };
 
 class Renderer {
 public:
@@ -53,6 +60,9 @@ public:
     // Per frame
     std::vector<UnitDraw> units;
     std::vector<ModelDraw> models;
+    std::vector<PersonDraw> people;
+    std::vector<Lamp> lamps;
+    Atmosphere air;
     std::vector<DecalVertex> decals;       // triangles
     std::vector<DustSprite> dust;
     UiCanvas ui;
@@ -70,7 +80,7 @@ public:
 private:
     struct Mesh { SDL_GPUBuffer *vb = nullptr, *ib = nullptr; uint32_t indices = 0; };
     struct Dynamic { SDL_GPUBuffer* buf = nullptr; SDL_GPUTransferBuffer* tb = nullptr; uint32_t cap = 0; SDL_GPUBufferUsageFlags usage = SDL_GPU_BUFFERUSAGE_VERTEX; };
-    struct FrameU { glm::mat4 viewProj, lightVP; glm::vec4 camPos, sunDir, sunColor, misc; };
+    struct FrameU { glm::mat4 viewProj, lightVP; glm::vec4 camPos, sunDir, sunColor, misc, skyLow, skyHigh, ambient, lightArea; };
     void makePipelines();
     void makeTargets(uint32_t w, uint32_t h);
     void loadModels(const std::string& dir);
@@ -85,20 +95,20 @@ private:
     void drawBatches(SDL_GPURenderPass* rp, const std::vector<Batch>& b);
     void drawIndexed(SDL_GPURenderPass* rp, const Mesh& m, uint32_t instances, uint32_t firstInstance);
 
-    SDL_GPUGraphicsPipeline *pTerrain_{}, *pTerrainSh_{}, *pMesh_{}, *pRover_{}, *pMeshSh_{}, *pModelSh_{}, *pGlass_{}, *pRock_{}, *pSky_{}, *pDecal_{}, *pDust_{}, *pDown_{}, *pUp_{}, *pPost_{}, *pUi_{};
+    SDL_GPUGraphicsPipeline *pTerrain_{}, *pTerrainSh_{}, *pMesh_{}, *pRover_{}, *pMeshSh_{}, *pModelSh_{}, *pGlass_{}, *pRock_{}, *pSky_{}, *pDecal_{}, *pDust_{}, *pDown_{}, *pUp_{}, *pPost_{}, *pUi_{}, *pLamp_{};
     SDL_GPUSampler *sShadow_{}, *sAniso_{}, *sLinear_{};
-    SDL_GPUTexture *shadow_{}, *albedo_{}, *detail_{}, *font_{}, *msColor_{}, *msDepth_{}, *hdr_{}, *final_{};
+    SDL_GPUTexture *shadow_{}, *lampMap_{}, *albedo_{}, *detail_{}, *font_{}, *msColor_{}, *msDepth_{}, *hdr_{}, *final_{};
     std::vector<SDL_GPUTexture*> bloom_;
     std::vector<glm::uvec2> bloomSize_;
     uint32_t w_ = 0, h_ = 0, rw_ = 0, rh_ = 0; // window and 3D picture size
-    Mesh terrainLod_[4], outer_, rover_[3], rock_[5][3];
+    Mesh terrainLod_[4], outer_, rover_[3], suit_[2], rock_[5][3];
     SDL_GPUBuffer *terrainVb_{}, *pebbleVb_{}, *boulderVb_{}, *trackVb_{}, *trackIb_{};
     struct Range { uint32_t first = 0, count = 0; };
     Range pebble_[Ground::kChunks * Ground::kChunks][5], boulder_[5];
-    Dynamic dUnits_, dDecals_, dDust_, dUi_;
+    Dynamic dUnits_, dDecals_, dDust_, dUi_, dLamps_;
     uint32_t unitCount_[3]{}, unitFirst_[3]{}, unitShadowCount_ = 0, unitShadowFirst_ = 0;
     std::vector<Model> models_;
-    std::vector<Batch> solid_, clear_, cast_; // this frame's models: solid parts, see-through parts, shadows
+    std::vector<Batch> solid_, clear_, cast_, crew_, crewCast_; // this frame's models: solid parts, see-through parts, shadows
     static constexpr uint32_t kTracks = 24000;
     uint32_t trackNext_ = 0, trackUsed_ = 0;
     std::vector<DecalVertex> trackNew_;

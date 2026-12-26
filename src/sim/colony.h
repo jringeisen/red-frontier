@@ -1,6 +1,7 @@
 // Buildings, deposits, supplies and people.
 #pragma once
 #include "sim/data.h"
+#include <bit>
 
 namespace rf {
 // Supplies are kept in very small parts, so a rate per minute is exact at 20 steps a second:
@@ -9,7 +10,7 @@ constexpr i64 kSupply = i64(60) * kTicksPerSecond * 1000;
 
 struct Deposit { u32 id = 0; Resource kind = Ice; Vec2i pos; i32 amount = 0, full = 0; u32 extractor = 0; };
 
-enum class Running : u8 { Site, Working, Cut, NoCrew, NoInput, Full, Empty };
+enum class Running : u8 { Site, Working, Cut, NoCrew, NoInput, Full, Empty, Resting, Saving };
 struct Building {
     u32 id = 0;
     u8 owner = 0, type = 0, turn = 0;
@@ -19,22 +20,36 @@ struct Building {
     bool linked = false;        // joined to the lander by pipes
     u32 pipeTo = 0;             // the building its pipe leads to
     u32 deposit = 0;            // extractors
+    i32 queue = 0, timer = 0;   // garages: rovers ordered, thousandths of steps done on the first
     Running running = Running::Site;
 };
 struct Colony {
     std::array<i64, kResources> stock{};
     i64 oxygen = 0;
     i32 people = 0;
-    i32 airless = 0, arriving = 0; // steps without oxygen; steps towards the next arrival
+    i64 food = 0;
+    i64 energy = 0;                // in batteries: thousandths of a kW for one step
+    std::array<i32, kNeeds> lack{}; // steps each need has gone unmet
+    i32 arriving = 0;              // steps towards the next arrival
+    u8 age = 0;
+    i32 advancing = 0;             // steps left until the next age; 0 when not on the way
+    u32 techs = 0;                 // one bit each
+    i32 tech = -1, techDone = 0;   // being studied, thousandths of steps done
     // Worked out again every step, for display
     i32 capacity = 0, oxygenCapacity = 0, housing = 0, crew = 0, powerMake = 0, powerUse = 0, speed = 1000;
     i32 oxygenMake = 0, oxygenUse = 0; // per minute, as now running
+    i32 foodCapacity = 0, foodMake = 0, foodUse = 0, buildings = 0, arrivePct = 0;
+    i64 energyCapacity = 0;
+    std::array<i32, kPerks> perks{}; // percent gained by research
+    bool has(size_t t) const { return techs >> t & 1; }
+    i32 techCount() const { return std::popcount(techs); }
+    i32 wholeFood() const { return static_cast<i32>(food / kSupply); }
     i32 whole(Resource r) const { return static_cast<i32>(stock[r] / kSupply); }
     i32 wholeOxygen() const { return static_cast<i32>(oxygen / kSupply); }
 };
 
-enum class Placing : u8 { Ok, Outside, Occupied, Uneven, OnDeposit, NeedsIce, TooFar, BlocksWay, Ice, Regolith, Metals };
-enum class EventType : u8 { Refused, Finished, DepositEmpty, Arrived, Lost, OxygenOut };
+enum class Placing : u8 { Ok, Outside, Occupied, Uneven, OnDeposit, NeedsIce, TooFar, BlocksWay, Locked, Ice, Regolith, Metals };
+enum class EventType : u8 { Refused, Finished, DepositEmpty, Arrived, Lost, Lacking, AgeReached, TechDone, RoverBuilt, StormSoon, StormBegan, StormOver, Nightfall };
 struct Event { EventType type; u8 player; u32 object; u8 detail; };
 
 enum class Job : u8 { None, Gather, Build };
@@ -47,7 +62,15 @@ struct Work {
     i32 timer = 0;
     Resource cargoKind = Ice;
     i32 cargo = 0;
+    i32 boarding = 0;              // steps until the crew is back inside; the rover waits for them
 };
+struct Weather { u32 from = 0, to = 0; u64 rng = 0; }; // the current or next storm
+
+// The two people of a rover, worked out from its work timer: `out` is how far they are on
+// the way from the door (0) to the work (1000).
+constexpr i32 kCrew = 2, kCrewWalk = 3 * kTicksPerSecond, kCrewGap = kTicksPerSecond, kBoardMost = 30;
+struct CrewPose { i32 out = 0; enum : u8 { Inside, Walking, Working } what = Inside; bool carrying = false; };
+CrewPose crewPose(const Work& w, i32 person, i32 loadTicks);
 // Sites: deposits and buildings share one number range
 constexpr u32 kDepositSite = u32(1) << 31;
 } // namespace rf

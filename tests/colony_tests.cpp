@@ -7,7 +7,15 @@
 #include <stdexcept>
 using namespace rf;
 
-static const GameData& data() { static const GameData d = GameData::load(RF_SOURCE_DIR "/data"); return d; }
+static const GameData& full() { static const GameData d = GameData::load(RF_SOURCE_DIR "/data"); return d; }
+// Always a calm afternoon, everything allowed and only oxygen needed: exact numbers for single rules.
+static GameData calm() {
+    GameData d = full();
+    d.sky = {}; d.colony.waterUse = d.colony.foodUse = d.colony.saveIce = d.colony.saveRegolith = 0;
+    for (auto& b : d.buildings) b.age = 0;
+    return d;
+}
+static const GameData& data() { static const GameData d = calm(); return d; }
 static double ms(std::chrono::steady_clock::time_point a) { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a).count(); }
 static u8 type(const char* id) { for (size_t i = 0; i < data().buildings.size(); i++) if (data().buildings[i].id == id) return static_cast<u8>(i); throw std::runtime_error(id); }
 static std::vector<UnitId> ids(const Sim& s, size_t n = 9999) { std::vector<UnitId> v; for (auto& u : s.units()) if (v.size() < n) v.push_back(u.id); return v; }
@@ -28,7 +36,7 @@ static Vec2i place(const Sim& s, u8 t, Vec2i by) {
         // The cheap part first, so a search does not try the whole map
         const Placing ok = s.canPlace(0, t, p);
         if (ok == Placing::Ok) return s.snap(t, p);
-        if (ok >= Placing::Ice) return {};
+        if (ok >= Placing::Locked) return {};
     }
     return {};
 }
@@ -58,17 +66,25 @@ static bool legal(const Sim& s) {
     return true;
 }
 static u64 scripted(std::vector<u64>* trace) {
-    Sim s(data(), {3, 12, true});
+    GameData d = full();
+    d.colony.start = {900, 900, 900}; d.buildings[0].store = 2000;
+    d.sky = {1600, 900, 100, 700, 300, 500, 200, 400, 60, 20, 70}; // short days, a storm early on
+    for (auto& a : d.ages) { a.ticks /= 20; a.buildings = a.people = a.techs = 0; }
+    for (auto& b : d.buildings) b.buildTicks /= 8;
+    for (auto& t : d.techs) t.ticks /= 20;
+    d.colony.roverTicks /= 10;
+    Sim s(d, {3, 12, true});
     Rng r{5};
-    for (int t = 0; t < 3600; t++) {
-        if (t % 50 == 5) {
+    for (int t = 0; t < 4800; t++) {
+        if (t % 25 == 5) {
             Command c; c.tick = s.tick();
-            c.type = static_cast<CommandType>(r.range(1, 6));
+            c.type = static_cast<CommandType>(r.range(1, 9));
             for (auto& u : s.units()) if (r.range(0, 2) == 0) c.units.push_back(u.id);
             const Vec2i b = s.buildings()[0].pos;
             c.target = {b.x + r.range(-60, 60) * kMetre, b.y + r.range(-60, 60) * kMetre};
-            c.object = c.type == CommandType::Gather ? u32(r.range(0, 4)) : u32(r.range(0, i32(s.buildings().size()) + 1));
-            c.building = static_cast<u8>(r.range(0, 8)); c.turn = static_cast<u8>(r.range(0, 5));
+            c.object = c.type == CommandType::Gather ? u32(r.range(0, 4)) : c.type == CommandType::Research ? u32(r.range(0, 11)) : u32(r.range(0, i32(s.buildings().size()) + 1));
+            if (c.type == CommandType::Demolish && r.range(0, 3)) c.type = CommandType::Train;
+            c.building = static_cast<u8>(r.range(0, 13)); c.turn = static_cast<u8>(r.range(0, 5));
             s.queue(c);
         }
         s.step();
@@ -126,13 +142,14 @@ int main(int argc, char** argv) {
             Sim s(data(), {1, 0, true});
             const i64 all = total(s, Metals); const i32 had = s.colony(0).whole(Metals);
             send(s, CommandType::Gather, {1, 2}, nearest(s, Metals).id);
-            for (int i = 0; i < 4000 && !(s.find(1)->work.cargo && s.find(2)->work.cargo); i++) s.step();
+            for (int i = 0; i < 4000 && !(s.find(1)->work.cargo == data().colony.load && s.find(2)->work.cargo == data().colony.load); i++) s.step();
             send(s, CommandType::Stop, {1, 2});
             run(s, 20);
-            CHECK(s.find(1)->work.cargo == 10 && s.colony(0).whole(Metals) == had);
+            const i32 loaded = data().colony.load;
+            CHECK(s.find(1)->work.cargo == loaded && s.colony(0).whole(Metals) == had);
             send(s, CommandType::Build, {1, 2, 3}, 1);
             run(s, 40);
-            CHECK(s.colony(0).whole(Metals) == had + 20 && total(s, Metals) == all);
+            CHECK(s.colony(0).whole(Metals) == had + 2 * loaded && total(s, Metals) == all);
             for (UnitId u : {1, 2, 3}) CHECK(s.find(u)->work.job == Job::None && s.find(u)->state == UnitState::Idle);
         }},
         {"a used-up deposit: rovers move on to the next one or stop", [] {
@@ -278,7 +295,7 @@ int main(int argc, char** argv) {
             s.step();
             CHECK(s.findBuilding(g1)->running == Running::Working && s.findBuilding(g2)->running == Running::Working);
             CHECK(s.findBuilding(g3)->running == Running::NoCrew);              // 4 people, 2 each
-            run(s, 100);
+            run(s, 125);
             CHECK(s.colony(0).whole(Ice) == 0 && s.findBuilding(g1)->running == Running::NoInput);
             GameData small = data(); small.buildings[0].store = 65;
             Sim f(small, {1, 0, true, true});
@@ -329,7 +346,7 @@ int main(int argc, char** argv) {
             run(s, 4); CHECK(s.colony(0).people == 3);
             run(s, 60); CHECK(s.colony(0).people == 0);
             run(s, 46); CHECK(s.colony(0).people == 2 && s.colony(0).wholeOxygen() > 100);
-            int out = 0, lost = 0, came = 0; for (auto& e : s.takeEvents()) { out += e.type == EventType::OxygenOut; lost += e.type == EventType::Lost; came += e.type == EventType::Arrived; }
+            int out = 0, lost = 0, came = 0; for (auto& e : s.takeEvents()) { out += e.type == EventType::Lacking; lost += e.type == EventType::Lost; came += e.type == EventType::Arrived; }
             CHECK(out == 1 && lost == 4 && came == 1);
         }},
         {"oxygen: a greenhouse with ice and power keeps a growing colony alive", [] {
@@ -351,26 +368,201 @@ int main(int argc, char** argv) {
             std::printf("  hash %016llx\n", static_cast<unsigned long long>(h));
             CHECK(h == RF_GOLDEN_COLONY);
         }},
-        {"a whole opening played by commands: self-sufficient within ten minutes", [] {
+        {"crews: get out, carry twice each, and the load grows by hand", [] {
+            Sim s(data(), {1, 0, true});
+            const i64 all = total(s, Metals);
+            send(s, CommandType::Gather, {1}, nearest(s, Metals).id);
+            int guard = 0; while (s.find(1)->work.phase != Phase::Load && guard++ < 4000) s.step();
+            const i32 load = data().colony.loadTicks;
+            std::vector<i32> steps; i32 cargo = 0; int out = 0, carrying = 0, working = 0; i32 jump = 0; i32 last[kCrew] = {};
+            while (s.find(1)->work.phase == Phase::Load) {
+                const Work& w = s.find(1)->work;
+                for (i32 k = 0; k < kCrew; k++) { const CrewPose c = crewPose(w, k, load); out += c.what != CrewPose::Inside; carrying += c.carrying; working += c.what == CrewPose::Working; jump = std::max(jump, std::abs(c.out - last[k])); last[k] = c.out; }
+                if (w.cargo != cargo) { steps.push_back(w.cargo - cargo); cargo = w.cargo; }
+                s.step();
+            }
+            if (s.find(1)->work.cargo != cargo) steps.push_back(s.find(1)->work.cargo - cargo);
+            CHECK((steps == std::vector<i32>{4, 4, 4, 3}));
+            CHECK(out > load && carrying > 100 && working > 100);
+            std::printf("  largest move of a person in one step: %d of 1000\n", jump);
+            CHECK(jump <= 25); CHECK(total(s, Metals) == all);
+        }},
+        {"crews: a rover called away keeps its part load and waits until they are in", [] {
+            Sim s(data(), {1, 0, true});
+            const i64 all = total(s, Metals);
+            send(s, CommandType::Gather, {1}, nearest(s, Metals).id);
+            int guard = 0; while (s.find(1)->work.cargo < 8 && guard++ < 6000) s.step();
+            for (int i = 0; i < 120; i++) s.step();                              // both out again
+            const Vec2i at = s.find(1)->pos; const i32 had = s.find(1)->work.cargo;
+            send(s, CommandType::Move, {1}, 0, s.terrain().start());
+            int waited = 0; while (dist(s.find(1)->pos, at) < cm(20) && waited++ < 400) s.step();
+            std::printf("  drove off %.2f s after the order with %d on board\n", waited / 20.0, had);
+            CHECK(waited >= 8 && waited <= 60); CHECK(had >= 8 && s.find(1)->work.cargo == had); CHECK(total(s, Metals) == all);
+            run(s, 40); CHECK(dist(s.find(1)->pos, s.terrain().start()) < 20 * kMetre);
+        }},
+        {"sky: day, night and solar power; the same for the same map", [] {
+            GameData d = full(); d.sky.firstStorm = 1000000;
+            Sim s(d, {1, 0, true, true});
+            build(s, "solar");
+            i32 most = 0; int dark = 0, falls = 0; bool even = true; i32 before = s.colony(0).powerMake;
+            for (int t = 0; t < d.sky.dayTicks; t++) {
+                s.step(); const i32 p = s.colony(0).powerMake; most = std::max(most, p); dark += p == 20;
+                even &= std::abs(p - before) <= 3; before = p;
+                for (auto& e : s.takeEvents()) falls += e.type == EventType::Nightfall;
+            }
+            CHECK(most == 50 && falls == 1 && even); CHECK(dark >= d.sky.dayTicks - d.sky.sunTicks);
+            u32 first = 0;
+            for (u64 seed : {1, 1, 2}) { Sim w(full(), {seed, 0, true}); if (seed == 1 && first) CHECK(w.weather().to == first); first = w.weather().to; }
+        }},
+        {"sky: storms come with a warning, dim solar fields and slow rovers", [] {
+            GameData d = full(); d.sky.startTicks = d.sky.sunTicks / 3; d.sky.dayTicks = d.sky.sunTicks = 400000; d.sky.startTicks = 200000;
+            d.sky.firstStorm = 1200;
+            double time[2]; int soon = 0, began = 0, over = 0;
+            for (int k = 0; k < 2; k++) {
+                Sim s(d, {1, 0, true, true});
+                build(s, "solar"); s.step();
+                CHECK(s.colony(0).powerMake == 50);
+                if (k) { while (!s.storm()) s.step(); s.step(); CHECK(s.colony(0).powerMake == 26); }
+                const Vec2i st = s.find(1)->pos;
+                const Vec2i g = nearest(s, Metals).pos;
+                send(s, CommandType::Move, {1}, 0, g);
+                int t = 0; while (dist(s.find(1)->pos, st) < 40 * kMetre && t++ < 3000) s.step();
+                time[k] = t / 20.0;
+                if (k) { while (s.storm()) s.step(); s.step(); CHECK(s.colony(0).powerMake == 50); for (auto& e : s.takeEvents()) { soon += e.type == EventType::StormSoon; began += e.type == EventType::StormBegan; over += e.type == EventType::StormOver; } }
+            }
+            std::printf("  40 m in %.1f s, in a storm %.1f s\n", time[0], time[1]);
+            CHECK(time[1] > time[0] * 1.2); CHECK(soon == 1 && began == 1 && over == 1);
+        }},
+        {"batteries carry a colony through the night", [] {
+            GameData d = full(); d.sky.firstStorm = 1000000; d.sky.startTicks = 0;
+            for (int k = 0; k < 2; k++) {
+                Sim s(d, {1, 0, true, true});
+                build(s, "solar"); build(s, "solar"); build(s, "extractor"); build(s, "greenhouse"); // 35 kW, 20 without sun
+                if (k) for (int i = 0; i < 2; i++) build(s, "battery");
+                while (!s.night()) s.step();
+                CHECK(s.colony(0).energy * 10 >= s.colony(0).energyCapacity * 9);
+                run(s, 170);
+                CHECK(k ? s.colony(0).speed == 1000 : s.colony(0).speed < 1000);
+            }
+        }},
+        {"needs: each one runs out on its own and costs people later", [] {
+            struct Case { Need n; i32 grace; } cases[] = {{NWater, 90}, {NFood, 150}, {NWarmth, 60}};
+            for (auto& k : cases) {
+                GameData d = full(); d.sky.firstStorm = 1000000; d.colony.oxygenUse = 0;
+                if (k.n != NWater) d.colony.waterUse = 0;
+                if (k.n != NFood) d.colony.foodUse = 0;
+                d.colony.arriveTicks = 1000000;
+                if (k.n == NWarmth) { d.colony.startPeople = 8; d.buildings[0].powerMake = 0; d.sky.dayTicks = 400000; d.sky.sunTicks = 40; d.sky.startTicks = 0; } // one long night
+                Sim s(d, {1, 0, true, true});
+                if (k.n == NWarmth) CHECK(build(s, "dome"));
+                const i32 had = s.colony(0).people;
+                int t = 0; while (!s.colony(0).lack[k.n] && t++ < 60000) s.step();
+                CHECK(s.colony(0).lack[k.n] == 1);
+                for (size_t o = 0; o < kNeeds; o++) if (o != k.n) CHECK(!s.colony(0).lack[o]);
+                run(s, k.grace - 2); CHECK(s.colony(0).people == had);
+                run(s, 4); CHECK(s.colony(0).people == had - 1);
+                if (k.n == NWarmth) { run(s, 600); CHECK(s.colony(0).people == d.buildings[0].housing); } // the lander stays warm
+            }
+        }},
+        {"needs: greenhouses never drink the last water", [] {
+            GameData d = full(); d.sky = {}; d.colony.saveIce = 0; // only the drinking water rule
+            Sim s(d, {1, 0, true, true});
+            const u32 g = build(s, "greenhouse");
+            while (s.findBuilding(g)->running == Running::Working || s.findBuilding(g)->running == Running::Site) s.step();
+            CHECK(s.findBuilding(g)->running == Running::NoInput && s.colony(0).whole(Ice) >= 7);
+            CHECK(s.colony(0).wholeFood() > d.colony.startFood);
+        }},
+        {"needs: greenhouses save ice for building once there is enough air", [] {
+            GameData d = full(); d.sky = {}; d.colony.startOxygen = 300; d.colony.startFood = 150; d.colony.start[Ice] = 44; d.colony.waterUse = 0;
+            Sim s(d, {1, 0, true, true});
+            const u32 g = build(s, "greenhouse"); s.step();
+            CHECK(s.findBuilding(g)->running == Running::Saving);
+            run(s, 60 * 12); CHECK(s.colony(0).wholeOxygen() >= 90 && s.colony(0).whole(Ice) < 44); // starts again before anyone is in danger
+        }},
+        {"ages: locked buildings, every condition, and the step up", [] {
+            GameData d = full(); d.sky = {}; d.buildings[0].store = 5000; d.colony.start = {3000, 3000, 3000};
+            for (auto& b : d.buildings) b.buildTicks = 20;
+            Sim s(d, {1, 0, true});
+            const Vec2i l = s.buildings()[0].pos;
+            CHECK(s.canPlace(0, type("dome"), l) == Placing::Locked);
+            send(s, CommandType::Place, {}, 0, place(s, type("solar"), l), type("dome"));
+            CHECK(s.buildings().size() == 1);
+            CHECK(s.canAdvance(0) == Sim::Blocked::Buildings);
+            send(s, CommandType::Advance, {}); CHECK(!s.colony(0).advancing);
+            for (int i = 0; i < 3; i++) { send(s, CommandType::Place, ids(s), 0, place(s, type("solar"), l), type("solar")); run(s, 40); }
+            CHECK(s.colony(0).buildings == 3 && s.canAdvance(0) == Sim::Blocked::No);
+            const i32 had = s.colony(0).whole(Metals);
+            send(s, CommandType::Advance, {});
+            CHECK(s.colony(0).whole(Metals) == had - d.ages[1].cost[Metals] && s.canAdvance(0) == Sim::Blocked::Busy);
+            run(s, d.ages[1].ticks / 20 + 1);
+            CHECK(s.colony(0).age == 1 && s.canPlace(0, type("dome"), l) != Placing::Locked);
+            CHECK(s.canPlace(0, type("pad"), l) == Placing::Locked && s.canAdvance(0) == Sim::Blocked::Buildings);
+        }},
+        {"research: needs a lab, an order and pays off", [] {
+            GameData d = data();
+            Sim s(d, {1, 0, true, true});
+            const auto id = [&](const char* n) { for (size_t i = 0; i < d.techs.size(); i++) if (d.techs[i].id == n) return i; throw std::runtime_error(n); };
+            CHECK(s.canResearch(0, id("alloys")) == Sim::Blocked::NoLab);
+            const u32 lab = build(s, "lab"); build(s, "solar"); s.step();
+            CHECK(s.findBuilding(lab)->running == Running::Resting && s.colony(0).powerUse == 0);
+            CHECK(s.canResearch(0, id("seals")) == Sim::Blocked::After && s.canResearch(0, 99) == Sim::Blocked::Last);
+            CHECK(s.canResearch(0, id("alloys")) == Sim::Blocked::No);
+            send(s, CommandType::Research, {}, u32(id("alloys")));
+            CHECK(s.canResearch(0, id("carts")) == Sim::Blocked::Busy);
+            run(s, d.techs[id("alloys")].ticks / 20 + 1);
+            CHECK(s.colony(0).has(id("alloys")) && s.colony(0).perks[PSpeed] == 20 && s.canResearch(0, id("alloys")) == Sim::Blocked::Known);
+            send(s, CommandType::Move, {1}, 0, nearest(s, Metals).pos);
+            i32 v = 0; for (int i = 0; i < 100; i++) { s.step(); v = std::max(v, s.find(1)->speed); }
+            CHECK(v > d.units[0].speed * 115 / 100 && v <= d.units[0].speed * 120 / 100);
+        }},
+        {"garages build rovers up to the limit and give the money back", [] {
+            GameData d = data(); d.buildings[0].store = 5000; d.colony.start = {3000, 3000, 3000}; d.colony.roverMost = 9;
+            Sim s(d, {1, 0, true, true});
+            build(s, "solar"); const u32 g = build(s, "garage");
+            const i32 had = s.colony(0).whole(Metals);
+            for (int i = 0; i < 6; i++) send(s, CommandType::Train, {}, g);
+            CHECK(s.findBuilding(g)->queue == 3 && s.colony(0).whole(Metals) == had - 3 * d.colony.roverCost[Metals]);
+            run(s, d.colony.roverTicks / 20 + 1);
+            CHECK(s.units().size() == 7 && s.find(7) && s.terrain().passableAt(s.find(7)->pos));
+            send(s, CommandType::Gather, {7}, nearest(s, Metals).id); run(s, 5); CHECK(s.find(7)->work.job == Job::Gather);
+            send(s, CommandType::Demolish, {}, g);
+            CHECK(s.colony(0).whole(Metals) == had - d.colony.roverCost[Metals] + d.buildings[type("garage")].cost[Metals] / 2);
+        }},
+        {"a whole opening played by commands: three days, storms and two ages with nobody lost", [] {
             int good = 0;
             for (u64 seed : {1, 4, 7}) {
-                Sim s(data(), {seed, 0, true});
+                Sim s(full(), {seed, 0, true});
                 send(s, CommandType::Gather, {1, 2}, nearest(s, Regolith).id); send(s, CommandType::Gather, {3, 4}, nearest(s, Metals).id); send(s, CommandType::Gather, {5, 6}, nearest(s, Ice).id);
-                const char* order[] = {"solar", "greenhouse", "storage", "solar", "refinery"};
-                size_t next = 0;
-                for (int t = 0; t < 600; t++) {
+                const char* order[] = {"solar", "greenhouse", "solar", "battery", "+", "garage", "rover", "rover", "solar", "battery", "dome", "extractor", "rover", "rover", "solar", "lab", "refinery", "battery", "greenhouse", "solar", "+", "battery", "pad", "solar"};
+                size_t next = 0; int lost = 0, storms = 0, aged[4] = {}, why[kNeeds] = {}; i32 low = 1000;
+                for (int t = 0; t < 1740; t++) {
                     run(s, 1);
+                    for (auto& e : s.takeEvents()) { if (e.type == EventType::Lost) { lost++; why[e.detail]++; } storms += e.type == EventType::StormBegan; if (e.type == EventType::AgeReached) aged[e.detail] = t; }
+                    low = std::min(low, s.colony(0).speed);
+                    if (s.colony(0).age && s.colony(0).tech < 0 && next > 15 && (s.colony(0).techCount() < 2 || s.colony(0).age > 1)) for (size_t i = 0; i < full().techs.size(); i++) if (s.canResearch(0, i) == Sim::Blocked::No) { send(s, CommandType::Research, {}, u32(i)); break; }
+                    if (t % 20 == 0) { // idle rovers, and one from what is plentiful, go to what is scarcest
+                        Resource low3 = Ice, high = Ice;
+                        for (Resource r : {Regolith, Metals}) { if (s.colony(0).whole(r) < s.colony(0).whole(low3)) low3 = r; if (s.colony(0).whole(r) > s.colony(0).whole(high)) high = r; }
+                        for (auto& u : s.units()) if (u.work.job == Job::None || (s.colony(0).whole(high) > 200 && u.work.job == Job::Gather && u.work.deposit && s.findDeposit(u.work.deposit)->kind == high && !u.work.cargo)) { send(s, CommandType::Gather, {u.id}, nearest(s, low3).id); break; }
+                    }
                     if (next >= std::size(order)) continue;
+                    if (order[next][0] == '+') { if (s.canAdvance(0) == Sim::Blocked::No) { send(s, CommandType::Advance, {}); next++; } continue; }
+                    if (!std::strcmp(order[next], "rover")) {
+                        for (auto& b : s.buildings()) if (s.typeOf(b).garage && b.done) { const int q = b.queue; const u32 g = b.id; send(s, CommandType::Train, {}, g); if (s.findBuilding(g)->queue > q) next++; break; }
+                        continue;
+                    }
+                    
                     const u8 b = type(order[next]);
-                    bool pay = true; for (int r = 0; r < kResources; r++) pay &= s.colony(0).whole(Resource(r)) >= data().buildings[b].cost[size_t(r)];
+                    if (full().buildings[b].age > s.colony(0).age) continue;
+                    bool pay = true; for (int r = 0; r < kResources; r++) pay &= s.colony(0).whole(Resource(r)) >= full().buildings[b].cost[size_t(r)];
                     if (!pay) continue;
                     const size_t n = s.buildings().size();
                     send(s, CommandType::Place, {1, 2}, 0, place(s, b, s.buildings()[0].pos), b);
                     next += s.buildings().size() > n;
                 }
                 const Colony& c = s.colony(0);
-                std::printf("  map %d: %zu of 5 built, %d people, oxygen %d (%+d a minute), power %d of %d kW, stock %d/%d/%d\n", int(seed), next, c.people, c.wholeOxygen(), c.oxygenMake - c.oxygenUse, c.powerUse, c.powerMake, c.whole(Ice), c.whole(Regolith), c.whole(Metals));
-                good += next == 5 && c.people == 4 && c.oxygenMake >= c.oxygenUse;
+                std::printf("  map %d: %zu of %zu steps, Outpost at %d s, Colony at %d s, %d people (%d lost: %d air %d water %d food %d cold), %d storms, slowest power %d, %d studied, oxygen %d (%+d), food %d (%+d), stock %d/%d/%d\n", int(seed), next, std::size(order), aged[1], aged[2], c.people, lost, why[0], why[1], why[2], why[3], storms, low, c.techCount(), c.wholeOxygen(), c.oxygenMake - c.oxygenUse, c.wholeFood(), c.foodMake - c.foodUse, c.whole(Ice), c.whole(Regolith), c.whole(Metals));
+                good += c.age >= 2 && !lost && storms >= 2 && c.people >= 10;
             }
             CHECK(good == 3);
         }},

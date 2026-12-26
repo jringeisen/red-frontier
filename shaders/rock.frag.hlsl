@@ -3,6 +3,7 @@
 Texture2D shadowMap : register(t0, space2); SamplerComparisonState shadowSmp : register(s0, space2);
 Texture2DArray albedoT : register(t1, space2); SamplerState albedoS : register(s1, space2);
 Texture2DArray detailT : register(t2, space2); SamplerState detailS : register(s2, space2);
+Texture2D lamps : register(t3, space2); SamplerState lampSmp : register(s3, space2);
 float4 main(float4 sp : SV_Position, float3 wp : TEXCOORD0, float3 n : TEXCOORD1, float4 color : TEXCOORD2, float4 mat : TEXCOORD3, float3 tint : TEXCOORD4, float3 lp : TEXCOORD5, float3 ln : TEXCOORD6) : SV_Target0 {
     n = normalize(n);
     float3 w = pow(abs(ln), 4.0); w /= w.x + w.y + w.z;
@@ -16,5 +17,5 @@ float4 main(float4 sp : SV_Position, float3 wp : TEXCOORD0, float3 n : TEXCOORD1
     n = normalize(n + t * dn.x + cross(n, t) * dn.y);
     base = lerp(base, float3(0.42, 0.19, 0.095), smoothstep(0.55, 0.95, n.y) * 0.6); // dust on top
     float s = shadowAt(shadowMap, shadowSmp, wp, n);
-    return float4(applyHaze(shade(wp, n, base, 0.9, 0.0, d.w * saturate(0.75 + ln.y * 0.35), s), wp), 1);
+    return float4(applyHaze(shade(wp, n, base, 0.9, 0.0, d.w * saturate(0.75 + ln.y * 0.35), s) + base * lampLight(lamps, lampSmp, wp, n), wp), 1);
 }
