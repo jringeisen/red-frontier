@@ -337,6 +337,10 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 
 ## Sources and licences
 
+Red Frontier is under the [MIT licence](LICENSE): use, change and share it, also in paid games, as long as the copyright
+notice stays with it. That covers everything made for this game: code, models, sounds and pictures. The libraries in
+`third_party/`, the ground textures and the font come from others and keep their own licences:
+
 | What | Source | Licence |
 |---|---|---|
 | SDL 3.4.22 | https://github.com/libsdl-org/SDL | zlib |
