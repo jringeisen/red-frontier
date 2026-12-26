@@ -99,7 +99,7 @@ rovers they aim for and how hard they go for key sites. All of this is in `data/
 tools/make_app.sh
 ```
 
-makes `build-app/Red-Frontier-0.1.0-mac.dmg` (59 MB). Players open it and drag the rover onto Applications. It holds
+makes `build-app/Red-Frontier-<version>-mac.dmg` (59 MB). Players open it and drag the rover onto Applications. It holds
 everything the game needs, and runs on Macs with an Apple chip and macOS 13 or newer. The script stops if the app would
 need a library others do not have, or names a folder of this computer. Nothing is uploaded.
 
@@ -150,7 +150,7 @@ with `dxc` from the Windows SDK), but this has never been built or run there.
 You hear work where it happens: picks on ice, soil and ore in time with the crew's swings, hammers, power tools
 and welding at building sites, loads being tipped out, motors, and the hum of a working base. Things far from
 the camera are quieter, and come from the side where you see them. The wind rises when a storm is on its way, a
-siren warns of it, and the storm itself roars and rumbles until it has passed. News has its own short sounds.
+siren warns of it, and the storm itself roars and rumbles until it has passed. A meteor whistles down and strikes with a blow. News has its own short sounds.
 Every sound is computed by `tools/make_sounds.py`, which needs only Python; nothing is recorded or downloaded.
 
 ## Controls
@@ -200,7 +200,7 @@ macOS may reserve Ctrl+number for switching desktops; Option+number does the sam
 ctest --test-dir build -j 4
 ```
 
-83 tests, one to three minutes: rules and repeatability, 500 rovers through a gap, 500 rovers across
+84 tests, one to three minutes: rules and repeatability, 500 rovers through a gap, 500 rovers across
 30 random maps, crews, gathering, placing, building, power, batteries, needs, weather, meteors and repairs, ages, research,
 camera and selection, a graphics check, sound files and mixing, fog, key sites, every way to win and to lose, fair landings on
 16 maps, whole matches between computer colonies at each difficulty, saving and going on
@@ -279,7 +279,10 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 
 - The computer players rarely win by key sites and hardly ever by terraforming at the present numbers; you can.
 - Saved games of version 0.1.0 cannot be loaded, and both sides of a shared match need the same version.
-- Nobody but you repairs your buildings: rovers do not start on it by themselves. The computer players send theirs.
+- Damaged buildings wait for you to send rovers; only rovers that have just finished a building nearby go on to them by
+  themselves. The computer players send theirs.
+- The computer players may build a nuclear reactor, but in six matches looked at none ever did.
+- Craters are gone after loading a saved game.
 - Vehicles never get hurt by a meteor, and people indoors are safe.
 - A computer colony that lands far from ice can stay small.
 - Difficulty is not a promise on every map: a crowded map can hold a Hard rival back.
@@ -307,6 +310,8 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 - Automatic resolution on a machine slow enough to need it. The switching itself is tested.
 - The playtest with clicks builds its colony under a calm afternoon sky; it sees night and a storm on a
   ready-made base with a shortened day. The real day and storms were played by commands only.
+- The Mac app has not been built from version 0.2.0 yet.
+- A meteor during a live shared match (repeatability and saving across a strike are tested), and that one on unseen ground stays hidden.
 - How often meteors should fall, and whether the first steps are clear to somebody who has never played: only a person can tell.
 - How the balance feels to a person, above all whether Easy is easy enough.
 - Windows (the new shaders have not been compiled for Direct3D 12 either), any M1 or Intel Mac, and any other graphics chip.

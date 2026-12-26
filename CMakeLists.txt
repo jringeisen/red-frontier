@@ -68,7 +68,7 @@ if(SIM_SRC)
   target_compile_definitions(colony_tests PRIVATE RF_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
   foreach(t "bad building data" "every map starts" "rovers gather" "used-up deposit" "100 rovers on one" "placing" "seal off" "building: rovers pay"
             "in the path" "power" "buildings stop" "taking down" "oxygen: runs out" "oxygen: a greenhouse" "colony: same commands" "colony golden" "whole opening"
-            "crews: get out" "crews: a rover" "sky: day" "sky: storms" "meteors: announced" "meteors: loads" "batteries" "needs: each" "needs: greenhouses never" "needs: greenhouses save" "ages" "research" "garages")
+            "crews: get out" "crews: a rover" "sky: day" "sky: storms" "meteors: announced" "meteors: loads" "meteors: a damaged" "batteries" "needs: each" "needs: greenhouses never" "needs: greenhouses save" "ages" "research" "garages")
     string(MAKE_C_IDENTIFIER "colony_${t}" id)
     add_test(NAME ${id} COMMAND colony_tests "${t}")
     set_tests_properties(${id} PROPERTIES LABELS sim TIMEOUT 120)

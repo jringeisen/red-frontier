@@ -185,8 +185,8 @@ static const Step kSteps[] = {
     {"Drag a box around your rovers to select them", ""},
     {"Right-click the dark rocks or the brown heap: the crews get out and dig", ""},
     {"Solar field: click its picture below, then open ground near the lander", "solar"},
-    {"Greenhouse: it turns ice into oxygen and food. Your air will not last without it", "greenhouse"},
-    {"Ice extractor: place it on a blue ice deposit. If that is too far, build a storage on the way", "extractor"},
+    {"Greenhouse: makes oxygen and food from ice. Your air runs out without it", "greenhouse"},
+    {"Ice extractor: place it on blue ice. Too far? Build a storage on the way first", "extractor"},
     {"Battery: homes need power at night, when the solar fields stop", "battery"},
     {"Press T to see what the next age needs. H lists all controls", ""}};
 constexpr int kStepCount = int(std::size(kSteps));

@@ -486,6 +486,27 @@ int main(int argc, char** argv) {
             CHECK(!quiet.meteors() && !quiet.meteorComing());
             for (const Event& e : quiet.takeEvents()) CHECK(e.type != EventType::MeteorSoon && e.type != EventType::MeteorFell);
         }},
+        {"meteors: a damaged lab and garage stop, supplies stay, and work goes on after the repair", [] {
+            GameData d = full(); d.sky.firstStorm = 1000000; d.sky.dayTicks = d.sky.sunTicks = 400000; d.sky.startTicks = 200000; d.colony.oxygenUse = d.colony.waterUse = d.colony.foodUse = 0;
+            d.sky.meteorFirst = 1200; d.sky.meteorGapMin = d.sky.meteorGapMax = 4000; d.sky.meteorWarning = 120; d.sky.meteorRadius = 200 * kMetre;
+            for (auto& t : d.techs) t.ticks *= 100;
+            d.colony.roverTicks *= 100; d.colony.start = {900, 900, 900}; d.buildings[0].store = 1000;
+            Sim s(d, {1, 0, true, true});
+            const u32 lab = build(s, "lab"), garage = build(s, "garage"), store = build(s, "storage"); build(s, "solar"); s.step();
+            size_t first = 0; while (s.canResearch(0, first) != Sim::Blocked::No) first++;
+            send(s, CommandType::Research, {}, u32(first)); send(s, CommandType::Train, {}, garage);
+            const auto hurt = [&](u32 id) { return s.findBuilding(id)->hurt; };
+            for (int i = 0; i < 40000 && !(hurt(lab) && hurt(garage) && hurt(store)); i++) s.step();
+            CHECK(hurt(lab) && hurt(garage) && hurt(store));
+            s.step();
+            const i32 done = s.colony(0).techDone, timer = s.findBuilding(garage)->timer, ice = s.colony(0).whole(Ice);
+            CHECK(done > 0 && s.colony(0).tech == i32(first) && s.findBuilding(garage)->queue == 1);
+            run(s, 10);
+            CHECK(s.colony(0).techDone == done && s.findBuilding(garage)->timer == timer && s.colony(0).whole(Ice) == ice);
+            for (u32 id : {lab, garage}) { send(s, CommandType::Build, {1, 2, 3, 4, 5, 6}, id); for (int i = 0; i < 3000 && hurt(id); i++) s.step(); }
+            CHECK(!hurt(lab) && !hurt(garage)); run(s, 5);
+            CHECK(s.colony(0).techDone > done && s.findBuilding(garage)->timer != timer);
+        }},
         {"batteries carry a colony through the night", [] {
             GameData d = full(); d.sky.firstStorm = 1000000; d.sky.startTicks = 0;
             for (int k = 0; k < 2; k++) {
