@@ -151,11 +151,21 @@ earlier rules. On map 2 one colony lands where ice is scarce and loses about 20 
 
 ### Speed
 
-Step 4: a match of 4 colonies after 40 minutes (63 rovers, 109 buildings) at 3456x2234 took 17 to 20 ms a
-frame at full 3D resolution and 12 to 14 ms at 75%. Another copy of the game was running at the same time, so
-the real figures should be better. For the same reason the cost of the fog could not be told from the noise.
-A step of the rules takes 0.1 to 0.2 ms on average; the slowest, when a building goes up, was mostly 25 to 60 ms
-and once 102 ms, with six matches running side by side. The tables below are from step 3 on a quieter computer.
+Step 4, a match of 4 colonies after 40 minutes (63 rovers, 109 buildings), 3456x2234 at full 3D resolution:
+
+| View | Average | Slowest 1% |
+|---|---|---|
+| Close (25 m) | 9.07 ms (110 frames/s) | 14.43 ms |
+| Normal (90 m) | 7.33 ms (136 frames/s) | 12.56 ms |
+| Far (160 m) | 7.82 ms (128 frames/s) | 14.02 ms |
+| Whole area (340 m) | 7.44 ms (134 frames/s) | 14.62 ms |
+
+Measured in turn with step 3 on a base of 20 buildings and 60 rovers, the step 4 program is 0.1 to 0.4 ms
+a frame slower in most views (1 ms in one run of the farthest view).
+A step of the rules takes 0.1 to 0.2 ms on average. The slowest in whole matches, when a building goes up, was mostly
+25 to 60 ms and once 102 ms, with six matches running side by side; that can show as a short hitch.
+
+The tables below are from step 3.
 
 
 500 driving rovers, 3456x2234, on an M2 Max (38 graphics cores). A macOS service was using almost two
