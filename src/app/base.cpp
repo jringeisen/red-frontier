@@ -522,17 +522,26 @@ void Game::buildBaseUi(UiCanvas& ui) {
         ui.text(x0 + 12 * s, y + 5 * s, 15 * s, (color == kEdge ? rgba(0xf6ece4, a) : (color & 0xffffff) | uint32_t(a * 255) << 24), t);
         y += 31 * s;
     };
+    // A greenhouse may pause for a few seconds and go on: the warning stays meanwhile
+    const auto hold = [&](int i, const std::string& t, uint32_t color) {
+        Held& h = held_[i];
+        if (!t.empty()) h = {t, color, time_ + (i ? 4.f : 15.f)}; // batteries that charge again are soon seen to
+        else if (time_ > h.until) h.text.clear();
+        if (!h.text.empty()) note(h.text, h.color, 1);
+    };
+    std::string air; uint32_t airColor = kWarn;
     if (c.people && net < 0) {
         const int left = c.wholeOxygen() * 60 / -net;
-        if (c.oxygen <= 0) note("No oxygen! People die unless a greenhouse runs", kBad, 1);
-        else if (left < 240) note("Oxygen lasts " + (left >= 60 ? num(left / 60) + " min " : std::string()) + num(left % 60) + " s. Build a greenhouse", left < 90 ? kBad : kWarn, 1);
+        if (c.oxygen <= 0) air = "No oxygen! People die unless a greenhouse runs", airColor = kBad;
+        else if (left < 240) air = "Oxygen lasts " + (left >= 60 ? num(left / 60) + " min " : std::string()) + num(left % 60) + " s. Build a greenhouse", airColor = left < 90 ? kBad : kWarn;
     }
+    hold(0, air, airColor);
     if (c.people) {
         if (c.lack[NWater]) note("No water! People drink melted ice: bring some in", kBad, 1);
         if (c.lack[NFood]) note("No food! A greenhouse grows it", kBad, 1);
         if (c.lack[NWarmth]) note("Homes are freezing! They need power at night: batteries, or fewer users", kBad, 1);
         const int lasts = c.powerUse > c.powerMake && c.speed == 1000 ? int(c.energy / 1000 / (c.powerUse - c.powerMake) / kTicksPerSecond) : 999;
-        if (lasts < 60) note("Batteries run out in " + num(lasts) + " s", kWarn, 1);
+        hold(1, lasts < 60 ? "Batteries run out in " + num(lasts) + " s" : "", kWarn);
     }
     for (size_t p = 0; p < sim_.players(); p++) if (const i32 held = sim_.colony(u8(p)).holding; held && sim_.result().how == Win::None) {
         const std::string left = clockText(std::max(0, sim_.data().match.holdTicks - held + kTicksPerSecond - 1) / kTicksPerSecond);

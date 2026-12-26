@@ -306,6 +306,7 @@ private:
     struct Message { std::string text; float age; bool warn; };
     std::vector<Button> buttons_;
     std::vector<Message> messages_;
+    struct Held { std::string text; uint32_t color = 0; float until = 0; } held_[2]; // oxygen and battery warnings
     std::vector<int> buildingModel_;          // per building type
     std::vector<float> buildingTop_;
     int depositModel_[kResources]{}, loadModel_[kResources]{}, pipeModel_ = -1;

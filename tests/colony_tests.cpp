@@ -553,6 +553,24 @@ int main(int argc, char** argv) {
             CHECK(s.findBuilding(g)->running == Running::Saving);
             run(s, 60 * 12); CHECK(s.colony(0).wholeOxygen() >= 90 && s.colony(0).whole(Ice) < 44); // starts again before anyone is in danger
         }},
+        {"needs: a greenhouse at a limit does not start and stop all the time", [] {
+            // Saving ice with just enough air left; then with tanks and food store full
+            for (const bool full_ : {false, true}) {
+                GameData d = full(); d.sky = {}; d.colony.waterUse = 0; d.colony.start[Ice] = full_ ? 400 : 44;
+                d.colony.startOxygen = full_ ? 500 : 300; d.colony.startFood = 150; if (full_) d.colony.foodUse = 0;
+                Sim s(d, {1, 0, true, true});
+                const u32 g = build(s, "greenhouse");
+                int turns = 0, waits = 0; Running was = s.findBuilding(g)->running;
+                const int minutes = 40;
+                for (int i = 0; i < minutes * 60 * kTicksPerSecond; i++) {
+                    s.step();
+                    const Running now = s.findBuilding(g)->running;
+                    turns += now != was; waits += now == (full_ ? Running::Full : Running::Saving); was = now;
+                }
+                std::printf("  %s: %d changes in %d minutes\n", full_ ? "stores full" : "saving ice", turns, minutes);
+                CHECK(waits > 0 && turns >= 2 && turns < minutes * 4 && s.colony(0).people > 0);
+            }
+        }},
         {"ages: locked buildings, every condition, and the step up", [] {
             GameData d = full(); d.sky = {}; d.buildings[0].store = 5000; d.colony.start = {3000, 3000, 3000};
             for (auto& b : d.buildings) b.buildTicks = 20;

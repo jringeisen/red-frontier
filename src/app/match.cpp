@@ -21,7 +21,7 @@ void Game::restart(Sim s, const Bytes* view) {
     const bool other = s.seed() != sim_.seed();
     sim_ = std::move(s);
     if (other) { ground_ = Ground{}; ground_.build(sim_.terrain(), sim_.seed()); mapBase_.clear(); }
-    views_.clear(); puffs_.clear(); markers_.clear(); newTracks_.clear(); sel_ = Selection{}; messages_.clear();
+    views_.clear(); puffs_.clear(); markers_.clear(); newTracks_.clear(); sel_ = Selection{}; messages_.clear(); held_[0] = held_[1] = {};
     shown_.clear(); depositSeen_.clear(); baseHeight_.clear(); pipes_.clear(); pipesFor_ = 0;
     building_ = deposit_ = hoverBuilding_ = hoverDeposit_ = warned_ = 0;
     placing_ = turn_ = 0; info_ = 0; keys2_ = progress_ = mapDrag_ = leftDown_ = dragging_ = false;

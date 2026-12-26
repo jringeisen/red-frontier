@@ -435,6 +435,7 @@ void Sim::stepWorker(Unit& u) {
 }
 
 // ---- power, oxygen, people --------------------------------------------------------
+constexpr i64 kRestart = 5; // units
 void Sim::stepEconomy(Colony& c, u8 player) {
     c.foodCapacity = c.foodMake = c.buildings = c.arrivePct = 0;
     c.energyCapacity = 0;
@@ -457,6 +458,9 @@ void Sim::stepEconomy(Colony& c, u8 player) {
     for (Building& b : buildings_) {
         if (b.owner != player || !b.done) continue;
         const BuildingType& t = typeOf(b);
+        // What has stopped waits until there is a little more than the limit, or it would start and stop at every step
+        const Running was = b.running;
+        const auto more = [&](Running why) { return was == why ? kRestart * kSupply : 0; };
         b.running = Running::Working;
         if (!b.linked) { b.running = Running::Cut; continue; }
         const Deposit* d = findDeposit(b.deposit);
@@ -466,16 +470,17 @@ void Sim::stepEconomy(Colony& c, u8 player) {
         c.crew += t.crew;
         bool input = true;
         // Something that makes both air and food stops only when both are full
-        const bool airFull = c.oxygen >= c.oxygenCapacity * kSupply, foodFull = !t.foodMake || !data_.colony.foodUse || c.food >= c.foodCapacity * kSupply;
+        const i64 full = was == Running::Full ? 95 : 100, reserve = was == Running::Saving ? 8 : 9; // percent; half minutes
+        const bool airFull = c.oxygen >= c.oxygenCapacity * kSupply * full / 100, foodFull = !t.foodMake || !data_.colony.foodUse || c.food >= c.foodCapacity * kSupply * full / 100;
         bool room = !(t.oxygenMake && airFull && foodFull);
         for (size_t r = 0; r < kResources; r++) {
-            if (t.use[r] && spareStock[r] < t.use[r] * i64(1000)) input = false;
-            if (t.make[r] && c.stock[r] >= c.capacity * kSupply) room = false;
+            if (t.use[r] && spareStock[r] < t.use[r] * i64(1000) + more(Running::NoInput)) input = false;
+            if (t.make[r] && c.stock[r] >= c.capacity * kSupply - more(Running::Full)) room = false;
         }
         if (!room) b.running = Running::Full;
         else if (!input) b.running = Running::NoInput;
-        else if (t.use[Regolith] && c.stock[Regolith] < data_.colony.saveRegolith * kSupply) b.running = Running::Saving;
-        else if (t.oxygenMake && c.stock[Ice] < data_.colony.saveIce * kSupply && c.oxygen > i64(c.people) * data_.colony.oxygenUse * 4 * kSupply && c.food >= i64(c.people) * data_.colony.foodUse * 4 * kSupply) b.running = Running::Saving;
+        else if (t.use[Regolith] && c.stock[Regolith] < data_.colony.saveRegolith * kSupply + more(Running::Saving)) b.running = Running::Saving;
+        else if (t.oxygenMake && c.stock[Ice] < data_.colony.saveIce * kSupply + more(Running::Saving) && c.oxygen > i64(c.people) * data_.colony.oxygenUse * reserve * kSupply / 2 && c.food >= i64(c.people) * data_.colony.foodUse * reserve * kSupply / 2) b.running = Running::Saving;
         else { c.powerUse += t.powerUse + (dark ? t.heat : 0); c.arrivePct += t.arrivePct; }
     }
     // Too little power slows everything down by the same share.

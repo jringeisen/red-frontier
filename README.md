@@ -326,6 +326,8 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 - The sounds of launch and trip are those of the landing and the colony; there is no music and no voice.
 - The landing is flown in one plane, left and right only, and the ship passes through boulders.
 - The computer players rarely win by key sites and hardly ever by terraforming at the present numbers; you can.
+- A building that has stopped at a limit (too little ice, or full stores) waits for 5 units more, or 5% room, before it goes on.
+  Before, it switched up to 16 times a second and the numbers flickered. The table of match lengths is from before this change.
 - Saved games of version 0.1.0 cannot be loaded, and both sides of a shared match need the same version.
 - Damaged buildings wait for you to send rovers; only rovers that have just finished a building nearby go on to them by
   themselves. The computer players send theirs.

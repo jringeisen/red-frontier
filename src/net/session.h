@@ -8,7 +8,7 @@
 #include <map>
 
 namespace rf {
-constexpr u32 kTurnTicks = 2, kProtocol = 1, kCompareTicks = 100; // games are compared every 5 s
+constexpr u32 kTurnTicks = 2, kProtocol = 2, kCompareTicks = 100; // games are compared every 5 s
 constexpr u32 kMostBehind = 25;                                    // turns before the others wait
 
 struct MatchSetup { u64 seed = 1; u8 computers = 0, level = 1; };  // besides the people
