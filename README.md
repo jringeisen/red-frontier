@@ -284,7 +284,9 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 ## Not tested
 
 - The Mac app on any other Mac, or on a macOS older than 27.2 (it is built for 13 and newer, and the compiler checks that).
-- Signing with a certificate and Apple's check. The script has the steps, but they have never been run.
+- Starting the signed app on somebody else's Mac. Version 0.1.0 is signed and passed Apple's check, and macOS accepts
+  a copy marked as downloaded on the Mac that made it. Signing ran through the script; sending to Apple and attaching
+  the approval were run by hand with the same commands, so `RF_NOTARY` itself has not been run.
 - Automatic resolution on a machine slow enough to need it. The switching itself is tested.
 - The playtest with clicks builds its colony under a calm afternoon sky; it sees night and a storm on a
   ready-made base with a shortened day. The real day and storms were played by commands only.
