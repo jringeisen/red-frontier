@@ -11,7 +11,7 @@ A real-time strategy game about settling Mars, written in C++20 without a game e
 You need a Mac with an Apple chip (M1 or newer) and macOS 13 or newer. The app is signed and checked by Apple. There is no
 Windows version yet.
 
-**Current state: step 6 of 6, version 0.2.0.** Mars terrain, camera, rovers, crews in space suits, gathering,
+**Current state: step 6 of 6, version 0.3.0 (not published yet; 0.2.0 is the one to download).** Mars terrain, camera, rovers, crews in space suits, gathering,
 building, power (solar and nuclear), the needs of people, ages that change how a colony looks, research, day and night, dust storms, meteors, computer rivals,
 fog of war, key sites, winning and losing, a small map, information cards, sound effects, menus, saved games
 and matches for 2 to 4 people over a network. There is no music. The Mac app of version 0.2.0 is signed and checked by Apple.
