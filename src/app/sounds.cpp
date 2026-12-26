@@ -30,7 +30,7 @@ void Game::hearEvent(const Event& e) {
     case EventType::GameOver: hear(me ? Sound::Win : Sound::Lose, 0.8f); return;
     default: break;
     }
-    if (!me) return;
+    if (!me && !(e.player == kNobody && forEveryone(e.type))) return;
     switch (e.type) {
     case EventType::Refused: hear(Sound::Refuse, 0.6f); break;
     case EventType::Finished: hear(Sound::Built, 0.6f); break;
@@ -40,6 +40,7 @@ void Game::hearEvent(const Event& e) {
     case EventType::AgeReached: hear(Sound::Age, 0.7f); break;
     case EventType::TechDone: hear(Sound::Research, 0.6f); break;
     case EventType::RoverBuilt: hear(Sound::RoverReady, 0.6f); break;
+    case EventType::Damaged: hear(Sound::Warning, 0.7f); break;
     case EventType::StormSoon: hear(Sound::StormWarning, 0.7f); break;
     case EventType::StormBegan: hear(Sound::Thunder, 0.8f); break;
     case EventType::Nightfall: hear(Sound::Night, 0.6f); break;

@@ -15,6 +15,7 @@ int Game::buildingIcon(const BuildingType& t) {
     static const char* const ids[] = {"lander", "solar", "extractor", "greenhouse", "refinery", "storage", "dome"};
     for (int i = 0; i < 7; i++) if (t.id == ids[i]) return i;
     static const char* const more[] = {"battery", "garage", "lab", "pad", "atmosphere"};
+    if (t.id == "reactor") return 30;
     for (int i = 0; i < 5; i++) if (t.id == more[i]) return 14 + i;
     return 5;
 }
@@ -38,6 +39,7 @@ static std::string reason(Placing p, const Sim& sim, u8 type, u8 me) {
     const i32 need = type < sim.data().buildings.size() ? sim.data().buildings[type].cost[r] - sim.colony(me).whole(Resource(r)) : 0;
     return need > 0 ? "Needs " + num(need) + " more " + kLower[r] : std::string("Not enough ") + kLower[r];
 }
+static std::string colon(int seconds) { return num(seconds / 60) + (seconds % 60 < 10 ? ":0" : ":") + num(seconds % 60); }
 static std::string clockText(int seconds) { return seconds >= 60 ? num(seconds / 60) + " min " + num(seconds % 60) + " s" : num(seconds) + " s"; }
 // Why something cannot be ordered, in words. age: the age it belongs to
 static std::string blockedText(Sim::Blocked b, const Sim& sim, u8 me, const Amounts& cost, int age, int after) {
@@ -61,7 +63,7 @@ void Game::initBase(const Renderer& r) {
     buildingModel_.clear(); buildingTop_.clear();
     for (const BuildingType& t : sim_.data().buildings) {
         const int m = r.model(t.id) >= 0 ? r.model(t.id) : r.model("storage");
-        if (m < 0) fatal("No model for building " + t.id);
+        if (m < 0 || (r.model(t.id) < 0 && t.id == "reactor")) fatal("No model for building " + t.id);
         buildingModel_.push_back(m); buildingTop_.push_back(r.modelHeight(m));
     }
     static const char* const dep[kResources] = {"dep_ice", "dep_regolith", "dep_metals"};
@@ -124,6 +126,7 @@ void Game::press(int action) {
         if (net_) { MatchSetup m = net_->setup(); m.seed = next; net_->change(m); } else setup_.seed = next;
         return;
     }
+    if (action == GuideOff || action == GuideOn) { settings.guide = action == GuideOn; keepSettings(); return; }
     if (action == Begin) { begin(); return; }
     if (action == KeepPlaying) { screen_ = Screen::None; return; }
     if (action == Again) { if (net_) { toMain(); return; } setup_.ask = true; begin(); playing_ = false; behind_ = {Screen::Main}; screen_ = Screen::Start; return; }
@@ -187,8 +190,9 @@ void Game::readEvents() {
     for (const Event& e : sim_.takeEvents()) {
         hearEvent(e);
         if (sim_.isMatch()) matchEvent(e);
-        if (e.player != me_) continue;
-        const Building* b = sim_.findBuilding(e.object);
+        if (e.type == EventType::MeteorSoon || e.type == EventType::MeteorFell) meteorEvent(e);
+        if (e.player != me_ && !(e.player == kNobody && forEveryone(e.type))) continue;
+        const Building* b = e.type == EventType::MeteorSoon ? nullptr : sim_.findBuilding(e.object);
         const Deposit* d = sim_.findDeposit(e.object);
         switch (e.type) {
         case EventType::Refused: say(reason(Placing(e.detail), sim_, 255, me_), true); break;
@@ -200,6 +204,7 @@ void Game::readEvents() {
         case EventType::AgeReached: say("Welcome to the " + sim_.data().ages[e.detail].name + " age"); break;
         case EventType::TechDone: say(sim_.data().techs[e.object].name + ": " + sim_.data().techs[e.object].about); break;
         case EventType::RoverBuilt: say("A new rover is ready"); break;
+        case EventType::Damaged: if (b) say("A meteor has hit: " + sim_.typeOf(*b).name + ". Select rovers and right-click it to repair it", true); break;
         case EventType::StormSoon: say("A dust storm arrives in " + num(sim_.data().sky.warning / kTicksPerSecond) + " seconds", true); break;
         case EventType::StormBegan: say("Dust storm: solar fields are dim and rovers slow", true); break;
         case EventType::StormOver: say("The dust storm has passed"); break;
@@ -349,7 +354,8 @@ static std::string stateText(const Building& b, const Sim& sim, bool& bad) {
         if (t.solar && !sim.sunlight()) return "Waiting for the sun";
         return t.powerUse ? "Working" : "Ready";
     }
-    bad = false;
+    bad = b.hurt;
+    if (b.hurt) return "Damaged by a meteor, " + num(i64(b.progress) / std::max(1, t.buildTicks)) + "% whole";
     return "Under construction, " + num(i64(b.progress) / std::max(1, t.buildTicks)) + "%";
 }
 
@@ -431,7 +437,17 @@ void Game::buildBaseUi(UiCanvas& ui) {
         if (!b.done) {
             const float w = 74 * s, k = float(b.progress) / float(std::max(1, t.buildTicks * 100));
             ui.rect(q.x - w / 2, q.y - 8 * s, w, 8 * s, kPanel);
-            ui.rect(q.x - w / 2 + 1.5f * s, q.y - 6.5f * s, (w - 3 * s) * k, 5 * s, kAccent);
+            ui.rect(q.x - w / 2 + 1.5f * s, q.y - 6.5f * s, (w - 3 * s) * k, 5 * s, b.hurt ? kWarn : kAccent);
+            if (b.hurt) {
+                const std::string l = "Damaged: needs repair";
+                const float lw = ui.textWidth(13 * s, l) + 14 * s;
+                ui.rect(q.x - lw / 2, q.y - 31 * s, lw, 21 * s, rgba(0x3a120b, 0.85f));
+                ui.text(q.x - lw / 2 + 7 * s, q.y - 28 * s, 13 * s, kWarn, l);
+            }
+        } else if (bad && t.powerUse && c.speed < 1000 && b.running == Running::Working) { // the bar at the top says how much is missing
+            if (cam_.dist > 230) continue;
+            disc(ui, {q.x, q.y - 14 * s}, 13 * s, rgba(0x3a120b, 0.9f));
+            ui.icon(IPower, q.x - 9 * s, q.y - 23 * s, 18 * s, 1, 0xff8a70);
         } else if (bad && cam_.dist < 230) {
             const float w = ui.textWidth(13 * s, st) + 14 * s;
             ui.rect(q.x - w / 2, q.y - 22 * s, w, 21 * s, rgba(0x3a120b, 0.85f));
@@ -448,37 +464,39 @@ void Game::buildBaseUi(UiCanvas& ui) {
     const int net = c.oxygenMake - c.oxygenUse;
     struct Item { int icon; std::string big, small; uint32_t color; };
     std::vector<Item> items;
-    for (size_t r = 0; r < kResources; r++) items.push_back({IIce + int(r), num(c.whole(Resource(r))), std::string(kNames[r]) + ", max " + num(c.capacity), c.whole(Resource(r)) >= c.capacity ? kWarn : kText});
+    for (size_t r = 0; r < kResources; r++) items.push_back({IIce + int(r), num(c.whole(Resource(r))), c.whole(Resource(r)) * 10 >= c.capacity * 8 ? "max " + num(c.capacity) : std::string(kNames[r]), c.whole(Resource(r)) >= c.capacity ? kWarn : kText});
     const int stored = c.energyCapacity ? int(c.energy * 100 / c.energyCapacity) : 0;
     const bool drain = c.powerUse > c.powerMake;
-    items.push_back({IPower, num(c.powerUse) + " / " + num(c.powerMake) + " kW", c.speed < 1000 ? "Power short: " + num(c.speed / 10) + "% speed" : c.energyCapacity ? "Batteries " + num(stored) + "%" + (drain ? ", emptying" : "") : "Power used / made", c.speed < 1000 ? kBad : drain ? kWarn : kText});
-    items.push_back({IOxygen, num(c.wholeOxygen()) + "  " + (net >= 0 ? "+" : "-") + num(std::abs(net)) + "/min", "Oxygen, max " + num(c.oxygenCapacity), c.wholeOxygen() == 0 && c.people ? kBad : net < 0 && c.wholeOxygen() * 60 < -net * 120 ? kWarn : kText});
+    items.push_back({IPower, num(c.powerUse) + " / " + num(c.powerMake) + " kW", c.speed < 1000 ? "Short: runs at " + num(c.speed / 10) + "%" : c.energyCapacity ? "Batteries " + num(stored) + "%" : "Used / made", c.speed < 1000 ? kBad : drain ? kWarn : kText});
+    items.push_back({IOxygen, num(c.wholeOxygen()) + "  " + (net >= 0 ? "+" : "-") + num(std::abs(net)) + "/min", std::string("Oxygen"), c.wholeOxygen() == 0 && c.people ? kBad : net < 0 && c.wholeOxygen() * 60 < -net * 120 ? kWarn : kText});
     const int fed = c.foodMake - c.foodUse;
-    items.push_back({IFood, num(c.wholeFood()) + "  " + (fed >= 0 ? "+" : "-") + num(std::abs(fed)) + "/min", "Food, max " + num(c.foodCapacity), c.people && !c.wholeFood() ? kBad : fed < 0 && c.wholeFood() * 60 < -fed * 180 ? kWarn : kText});
-    items.push_back({IPeople, num(c.people) + " / " + num(c.housing), c.crew ? num(c.crew) + " working" : "People / homes", kText});
-    items.push_back({IRover, num(idle), idle == 1 ? "Idle rover" : "Idle rovers", idle ? kWarn : kText});
+    items.push_back({IFood, num(c.wholeFood()) + "  " + (fed >= 0 ? "+" : "-") + num(std::abs(fed)) + "/min", std::string("Food"), c.people && !c.wholeFood() ? kBad : fed < 0 && c.wholeFood() * 60 < -fed * 180 ? kWarn : kText});
+    items.push_back({IPeople, num(c.people) + " / " + num(c.housing), c.crew ? num(c.crew) + " working" : "People", kText});
+    items.push_back({IRover, num(idle), "Idle", idle ? kWarn : kText});
     const SkyParams& sky = sim_.data().sky;
     if (sky.dayTicks) {
         const int t = sim_.timeOfDay() / kTicksPerSecond, set = sky.sunTicks / kTicksPerSecond, day = sky.dayTicks / kTicksPerSecond;
         const u32 now = sim_.tick(), from = sim_.weather().from;
         const bool soon = !sim_.storm() && from > now && from - now <= u32(sky.warning);
         items.push_back({sim_.storm() ? IStorm : sim_.night() ? IMoon : ISun, "Day " + num(1 + (i64(sim_.tick()) + sky.startTicks) / sky.dayTicks),
-            sim_.storm() ? "Storm: " + num((sim_.weather().to - now) / kTicksPerSecond) + " s left" : soon ? "Storm in " + num((from - now) / kTicksPerSecond) + " s" : sim_.night() ? "Sunrise in " + clockText(day - t) : "Sunset in " + clockText(set - t),
+            sim_.storm() ? "Storm: " + num((sim_.weather().to - now) / kTicksPerSecond) + " s" : soon ? "Storm in " + num((from - now) / kTicksPerSecond) + " s" : sim_.night() ? "Sunrise " + colon(day - t) : "Sunset " + colon(set - t),
             sim_.storm() || soon ? kWarn : kText});
     }
-    if (!sim_.data().ages.empty()) items.push_back({IAge, sim_.data().ages[c.age].name, c.advancing ? "Next age in " + num((c.advancing + kTicksPerSecond - 1) / kTicksPerSecond) + " s" : c.tech >= 0 ? "Studying" : "Ages, research (T)", progress_ || sim_.canAdvance(me_) == Sim::Blocked::No ? kAccent : kText});
-    const auto wideOf = [](int icon) { return icon <= 9 ? 116.f : icon == IPower ? 166.f : icon == IOxygen || icon == IFood ? 144.f : icon == IPeople ? 106.f : icon == IRover ? 98.f : 150.f; };
+    if (!sim_.data().ages.empty()) items.push_back({IAge, sim_.data().ages[c.age].name, c.advancing ? "Next in " + num((c.advancing + kTicksPerSecond - 1) / kTicksPerSecond) + " s" : c.tech >= 0 ? "Studying" : "Research (T)", progress_ || sim_.canAdvance(me_) == Sim::Blocked::No ? kAccent : kText});
+    const auto wideOf = [](int icon) { return icon <= 9 ? 100.f : icon == IPower ? 140.f : icon == IOxygen || icon == IFood ? 144.f : icon == IPeople ? 110.f : icon == IRover ? 80.f : icon == IAge ? 134.f : 130.f; };
     float all = 0;
     for (const Item& i : items) all += wideOf(i.icon);
     const float k = std::min(1.f, (size_.x - 2 * pad - 70 * s) / (all * s));
     drawSpeaker(ui, size_.x - pad - 44 * s, bar / 2, s);
     drawMenuButton(ui, size_.x - pad - 8 * s, bar / 2, s);
+    float small = std::min(13.f, 15 * k); // points; smaller only as far as the longest text needs
+    for (const Item& i : items) small = std::min(small, 13 * (wideOf(i.icon) - 46) * k / std::max(1.f, ui.textWidth(13, i.small)));
     float x = pad;
     for (size_t i = 0; i < items.size(); i++) {
         const float w = wideOf(items[i].icon) * s * k, ic = 34 * s * k, z = s * k;
         ui.icon(items[i].icon, x, (bar - ic) / 2, ic);
         ui.text(x + ic + 6 * z, 7 * s, 18 * z, items[i].color, items[i].big);
-        ui.text(x + ic + 6 * z, 29 * s, 11.5f * z, kDim, items[i].small);
+        ui.text(x + ic + 6 * z, 28 * s, small * s, kDim, items[i].small);
         if (items[i].icon == IRover) buttons_.push_back({{x, 0, w, bar}, IdleRovers});
         if (items[i].icon == IAge) buttons_.push_back({{x, 0, w, bar}, Progress});
         const int topic = items[i].icon <= IIce + 2 ? InfoIce + items[i].icon - IIce : items[i].icon == IPower ? InfoPower : items[i].icon == IOxygen ? InfoOxygen : items[i].icon == IFood ? InfoFood : items[i].icon == IPeople ? InfoPeople : items[i].icon == IRover || items[i].icon == IAge ? 0 : InfoSky;
@@ -491,7 +509,9 @@ void Game::buildBaseUi(UiCanvas& ui) {
     }
 
     // Warnings and news, top left
+    drawMeteorLabel(ui);
     float y = bar + 12 * s + (showStats ? 100 * s : 0);
+    y += drawGuide(ui, y);
     const auto note = [&](const std::string& t, uint32_t color, float a) {
         const Rect map = mapRect(); // in a narrow window the small map is on this side: step round it
         const float w = ui.textWidth(15 * s, t) + 24 * s, x0 = map.w > 0 && !mapWide() && y + 31 * s > map.y ? map.x + map.w + 10 * s : pad;
@@ -548,7 +568,7 @@ void Game::buildBaseUi(UiCanvas& ui) {
             ui.icon(IIce + int(r), qx, q.y + 93 * z, 17 * z);
             qx += 17 * z + ui.text(qx + 17 * z, q.y + 94 * z, 12.5f * z, c.whole(Resource(r)) >= t.cost[r] ? kDim : kBad, num(t.cost[r])) + 5 * z;
         }
-        if (keys2_) { ui.rect(q.x + 6 * z, q.y + 7 * z, 19 * z, 19 * z, rgba(0x7dffd0, 0.95f)); ui.text(q.x + 11.5f * z, q.y + 8 * z, 15 * z, rgba(0x10201a), i < 10 ? num(i64(i)) : i == 10 ? "0" : "-"); }
+        if (keys2_) { ui.rect(q.x + 6 * z, q.y + 7 * z, 19 * z, 19 * z, rgba(0x7dffd0, 0.95f)); ui.text(q.x + 11.5f * z, q.y + 8 * z, 15 * z, rgba(0x10201a), i < 10 ? num(i64(i)) : i == 10 ? "0" : i == 11 ? "-" : "="); }
         buttons_.push_back({q, int(i)});
         infoDot(ui, q.x + cw - 15 * z, q.y + 16 * z, InfoBuilding + int(i), z / s);
     }
@@ -556,9 +576,9 @@ void Game::buildBaseUi(UiCanvas& ui) {
     if (over) hint = types[over].about + (types[over].powerUse ? ". Uses " + num(types[over].powerUse) + " kW" : "");
     else if (placing_) {
         hint = types[placing_].name + ": click to place · R turns it · Esc cancels";
-    } else if (keys2_) hint = n > 10 ? "Press 1-9, 0 or - to choose a building" : n > 9 ? "Press 1-9 or 0 to choose a building" : "Press 1-" + num(i64(n)) + " to choose a building";
+    } else if (keys2_) hint = n > 11 ? "Press 1-9, 0, - or = to choose a building" : n > 10 ? "Press 1-9, 0 or - to choose a building" : n > 9 ? "Press 1-9 or 0 to choose a building" : "Press 1-" + num(i64(n)) + " to choose a building";
     else if (!sel_.ids().empty() && hoverDeposit_) hint = std::string("Right-click to gather ") + kLower[sim_.findDeposit(hoverDeposit_)->kind];
-    else if (!sel_.ids().empty() && mine(hoverBuilding_) && !mine(hoverBuilding_)->done) hint = "Right-click to help build";
+    else if (!sel_.ids().empty() && mine(hoverBuilding_) && !mine(hoverBuilding_)->done) hint = mine(hoverBuilding_)->hurt ? "Right-click to repair" : "Right-click to help build";
     else if (!sel_.ids().empty() && mine(hoverBuilding_) && sim_.typeOf(*mine(hoverBuilding_)).dropOff) {
         for (UnitId id : sel_.ids()) if (sim_.find(id)->work.cargo) { hint = "Right-click to unload here"; break; }
     }

@@ -36,7 +36,7 @@ void Sim::think(Brain& b) {
     // What it has, finished or on the way
     Vec2i home{};
     std::vector<i32> have(data_.buildings.size(), 0), ready(data_.buildings.size(), 0);
-    i32 use = 0, heat = 0, store = 0, iceUse = c.people * data_.colony.waterUse, iceMake = 0, housing = 0, crew = 0, sites = 0;
+    i32 use = 0, heat = 0, steady = 0, store = 0, iceUse = c.people * data_.colony.waterUse, iceMake = 0, housing = 0, crew = 0, sites = 0;
     const Building* garage = nullptr;
     std::vector<Vec2i> drops;
     for (const Building& o : buildings_) if (o.owner == me && o.running == Running::Empty) order(CommandType::Demolish, {}, o.id);
@@ -44,6 +44,7 @@ void Sim::think(Brain& b) {
         const BuildingType& t = typeOf(o);
         if (o.type == 0) home = o.pos;
         have[o.type]++; ready[o.type] += o.done; sites += !o.done;
+        if (o.type) steady += t.powerMake;
         use += t.powerUse; heat += t.heat; store += t.store; housing += t.housing; crew += t.crew;
         iceUse += t.use[Ice]; iceMake += t.make[Ice];
         if (t.dropOff) drops.push_back(o.pos);
@@ -71,10 +72,11 @@ void Sim::think(Brain& b) {
     const i32 stores = kind([](const BuildingType& t) { return t.dropOff; }), digger = kind([](const BuildingType& t) { return t.onIce; });
     const i32 plant = kind([](const BuildingType& t) { return t.terraform > 0; }), pad = kind([](const BuildingType& t) { return t.arrivePct > 0; });
     const i32 smelter = kind([](const BuildingType& t) { return t.make[Metals] > 0; });
+    const i32 reactor = kind([](const BuildingType& t) { return t.powerMake > 0; });
     const SkyParams& sky = data_.sky;
     const auto at = [&](i32 t) -> const BuildingType& { return data_.buildings[static_cast<size_t>(t)]; };
     const auto amount = [&](i32 t) { return t < 0 ? 0 : have[static_cast<size_t>(t)]; };
-    const i32 base = data_.buildings[0].powerMake;
+    const i32 base = data_.buildings[0].powerMake + steady;
     const bool started = b.step >= 4; // the first few buildings follow the plan strictly
     if (started) {
         // Enough sun for a whole day and night, and batteries for the night and a storm
@@ -85,6 +87,7 @@ void Sim::think(Brain& b) {
         else if (solar >= 0 && sky.dayTicks && perDay > i64(amount(solar)) * at(solar).solar * (100 + c.perks[PSolar]) / 100) want = solar;
         else if (battery >= 0 && sky.dayTicks && night > i64(amount(battery)) * at(battery).battery * (100 + c.perks[PBattery]) / 100) want = battery;
     }
+    if (want >= 0 && (want == solar || want == battery) && allowed(reactor) && affords(me, at(reactor).cost)) want = reactor; // day and night
     const bool urgent = want >= 0;
     // Close to the next age with only supplies missing: save up
     const Blocked next = canAdvance(me);
@@ -158,7 +161,7 @@ void Sim::think(Brain& b) {
         for (const Unit& u : units_) manned = manned || (u.owner == me && u.work.job == Job::Build && u.work.building == o.id);
         if (!manned) order(CommandType::Build, take(o.pos, 2, true), o.id);
     }
-    if (want >= 0 && sites < (c.age ? 2 : 1) && (urgent || tick_ >= b.wait)) {
+    if (want >= 0 && sites < (c.age ? 2 : 1) && (urgent || tick_ >= b.wait) && tick_ >= b.full) {
         const BuildingType& t = at(want);
         if (affords(me, t.cost)) {
             const Deposit* ice = near(Ice);
@@ -187,6 +190,9 @@ void Sim::think(Brain& b) {
                 order(CommandType::Place, take(spot, 2 + (c.age > 1), false), 0, spot, static_cast<u8>(type));
                 if (!urgent && type == want && b.step < data_.match.plan.size() && data_.match.plan[b.step] == want) b.step++;
                 b.wait = tick_ + static_cast<u32>(level.gapTicks);
+            } else { // the search is long: not again every second
+                b.full = tick_ + 30 * kTicksPerSecond;
+                if (!urgent && type == want && b.step < data_.match.plan.size() && data_.match.plan[b.step] == want) b.step++;
             }
         }
     }

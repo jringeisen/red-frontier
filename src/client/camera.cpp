@@ -39,7 +39,7 @@ void Camera::rebuild(const Ground& g) {
     // Low and cinematic up close, steeper for overview.
     const float t = std::clamp(std::log(dist / kMinDist) / std::log(kMaxDist / kMinDist), 0.f, 1.f);
     const float pitch = glm::mix(0.46f, 1.02f, t);
-    target = {focus.x, groundY_ + 1.5f, focus.y};
+    target = glm::vec3(focus.x, groundY_ + 1.5f, focus.y) + shake;
     const glm::vec3 back(-std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch));
     eye = target + back * dist;
     if (eye.x > 0 && eye.z > 0 && eye.x < Ground::kQuads && eye.z < Ground::kQuads) eye.y = std::max(eye.y, g.height(eye.x, eye.z) + 4);

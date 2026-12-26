@@ -18,7 +18,7 @@ static double msSince(Clock::time_point a) { return std::chrono::duration<double
 
 struct Options {
     u64 seed = 1; int units = 0; uint32_t w = 0, h = 0; std::string playtest, shot; bool bench = false, debug = false, hud = true;
-    float cx = -1, cz = -1, dist = 0, yaw = 0.55f; float run = 0, seconds = 0; bool mute = false, host = false; std::string load, join, home; bool noVsync = false, windowTest = false, storm = false, crews = false; float time = -1; int base = 0; float scale = 0; /* 0: automatic */ int rivals = -1, level = -1, grow = 0;
+    float cx = -1, cz = -1, dist = 0, yaw = 0.55f; float run = 0, seconds = 0; bool mute = false, host = false; std::string load, join, home; bool noVsync = false, windowTest = false, storm = false, crews = false; float time = -1, meteor = -99; int base = 0; float scale = 0; /* 0: automatic */ int rivals = -1, level = -1, grow = 0;
 };
 static void usage() {
     std::puts("red_frontier [--seed N] [--units N]\n"
@@ -30,6 +30,7 @@ static void usage() {
               "  --base N            a ready-made base of N buildings, for --shot and --bench\n"
               "  --crews             with --bench --base: everyone is out gathering\n"
               "  --time T --storm    light for --shot and --bench: 0 sunrise, 1 sunset, 2 the next sunrise\n"
+              "  --meteor S          with --shot: S seconds after the next meteor has struck (below 0: before)\n"
               "  --mute              start with the sound off (M turns it on)\n"
               "  --load FILE         go on with a saved game\n"
               "  --host  --join ADDRESS   open or join a shared game at once\n"
@@ -195,6 +196,7 @@ int main(int argc, char** argv) {
         else if (a == "--base") o.base = std::clamp(std::atoi(next()), 0, 200);
         else if (a == "--time") o.time = std::clamp(float(std::atof(next())), 0.f, 2.f);
         else if (a == "--storm") o.storm = true;
+        else if (a == "--meteor") o.meteor = std::max(-9.f, float(std::atof(next())));
         else if (a == "--crews") o.crews = true;
         else if (a == "--rivals") o.rivals = std::clamp(std::atoi(next()), 0, 3);
         else if (a == "--grow") o.grow = std::clamp(std::atoi(next()), 0, 300);
@@ -211,7 +213,7 @@ int main(int argc, char** argv) {
     const bool headless = o.bench || !o.playtest.empty() || !o.shot.empty();
     if (headless) SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1");
     SDL_SetHint(SDL_HINT_MAC_CTRL_CLICK_EMULATE_RIGHT_CLICK, "1");
-    SDL_SetAppMetadata("Red Frontier", "0.1.0", "redfrontier");
+    SDL_SetAppMetadata("Red Frontier", RF_VERSION, "redfrontier");
     if (!SDL_Init(SDL_INIT_VIDEO)) fatal("SDL could not start");
     int code = 0;
     try {
@@ -231,6 +233,7 @@ int main(int argc, char** argv) {
             g.start(r);
             if (o.base) { g.demoBase(o.base); for (int i = 0; i < 60; i++) g.update(1.f / 60); }
             if (o.grow) { g.skip(o.grow * 60); for (int i = 0; i < 20; i++) g.update(1.f / 60); }
+            if (o.meteor > -50) { while (!g.sim().meteorComing()) g.skip(1); const u32 at = g.sim().meteor().at; while (float(g.sim().tick()) < float(at) + o.meteor * kTicksPerSecond) g.update(1.f / 60); g.camera().lookAt(toMetres(g.sim().meteor().where), o.dist > 0 ? o.dist : 90, o.yaw); for (int i = 0; i < 2; i++) g.update(1.f / 600); }
             if (o.run > 0) crowdDrive(g, openSpot(g, 260));
             for (int i = 0; i < int(o.run * 60); i++) {
                 g.update(1.f / 60);
@@ -259,6 +262,7 @@ int main(int argc, char** argv) {
             if (!o.home.empty()) g.useHome(o.home); else g.setVolume(2);
             if (o.mute) g.setVolume(0);
             g.escMenu = true;
+            g.guideOn = o.seconds <= 0; g.showHelp = false; // the first steps say where the list of controls is
             if (g.settings.fullscreen) SDL_SetWindowFullscreen(win, true);
             const auto fit = [&] { int w = 0, h = 0; SDL_GetWindowSizeInPixels(win, &w, &h); g.resize(uint32_t(std::max(w, 16)), uint32_t(std::max(h, 16)), std::max(0.5f, SDL_GetWindowPixelDensity(win))); };
             fit();

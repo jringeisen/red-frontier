@@ -47,6 +47,7 @@ struct AgeType { std::string id, name; Amounts cost{}; i32 ticks = 0, buildings 
 enum Need : u8 { NOxygen, NWater, NFood, NWarmth, kNeeds };
 struct SkyParams { // dayTicks 0: always afternoon, never a storm
     i32 dayTicks = 0, sunTicks = 0, startTicks = 0, firstStorm = 0, gapMin = 0, gapMax = 0, stormMin = 0, stormMax = 0, warning = 0, solarPct = 100, speedPct = 100;
+    i32 meteorFirst = 0, meteorGapMin = 0, meteorGapMax = 0, meteorWarning = 0, meteorRadius = 0, meteorDamage = 0; // gaps are per colony; meteorGapMax 0: none
 };
 struct ColonyParams {
     Amounts start{};

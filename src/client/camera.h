@@ -25,6 +25,7 @@ public:
     glm::vec2 viewport{1280, 720};
     glm::vec2 focus{512, 512};
     float dist = 90, yaw = 0;
+    glm::vec3 shake{0};                                 // moves the eye and what it looks at; for the next update
     static constexpr float kFov = 0.72f;                // vertical, radians
 private:
     void rebuild(const Ground& g);

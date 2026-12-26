@@ -51,6 +51,10 @@ public:
     glm::vec2 buttonPoint(int action) const;  // middle of a button on screen, in window points; negative if not there
     u8 placing() const { return placing_; }
     u32 selectedBuilding() const { return building_; }
+    bool told(const std::string& part) const { for (const Message& m : messages_) if (m.text.find(part) != std::string::npos) return true; return false; }
+    float greenShare() const;                 // 0 to 1: how far the planet has been made to live
+    int firstStep() const { return guideStep(); }
+    size_t painted(int what) const { size_t n = 0; for (size_t i = size_t(what); i < town_.size(); i += 4) n += town_[i] > 128; return n; } // square metres: 0 trodden, 1 paved, 2 green, 3 burnt
     const std::string& lastMessage() const { static const std::string none; return messages_.empty() ? none : messages_.back().text; }
     // Matches (match.cpp)
     Screen screen() const { return screen_; }
@@ -79,6 +83,7 @@ public:
     u8 me() const { return me_; }
     bool playing() const { return playing_; }
     bool escMenu = false;                     // Escape opens the menu when there is nothing left to cancel
+    bool guideOn = false;                     // the first steps may be shown
     bool netHere = false;                     // tests: only this computer
     bool quit = false, showStats = false, showHelp = true, edgePan = true, toggleFullscreen = false;
     Audio* audio = nullptr;                   // silent without one
@@ -105,6 +110,7 @@ private:
     void tickViews();
     void updateViews(float dt);
     void updateDust(float dt);
+    void puff(glm::vec3 pos, glm::vec3 vel, float life, float size, float alpha, float ground);
     void ring(std::vector<DecalVertex>& out, glm::vec3 c, float radius, float width, glm::vec4 color) const;
     void buildUi(UiCanvas& ui, const RenderStats& st);
     void rightClick(glm::vec2 px);
@@ -174,6 +180,17 @@ private:
     static int buildingIcon(const BuildingType& t);
     std::vector<std::string> factsOf(const BuildingType& t) const;
     int buttonAt(glm::vec2 p) const;          // 0: none
+    // mars.cpp: what the ages change, and meteors
+    void drawTown(Renderer& r);
+    enum { Trodden, Paved, Green, Burnt };
+    void paint(int what, glm::vec2 a, glm::vec2 b, glm::vec2 half, bool round, float k = 1); // ground of another kind, along a line from a to b
+    bool meteorSeen() const { return sim_.meteorComing() && sim_.visible(me_, sim_.meteor().where); }
+    void meteorEvent(const Event& e);
+    void updateMeteors(float dt);
+    void drawMeteors(Renderer& r);
+    void drawMeteorLabel(UiCanvas& ui);
+    int guideStep() const;                    // of the first steps; -1 when there are none left
+    float drawGuide(UiCanvas& ui, float y);   // returns the height used
     // base.cpp
     void drawProgress(UiCanvas& ui);          // ages and research
     void initBase(const Renderer& r);
@@ -220,7 +237,7 @@ private:
     std::vector<Rect> panels_;                // interface areas that swallow clicks
     bool overPanel(glm::vec2 p) const { for (const Rect& r : panels_) if (p.x >= r.x && p.y >= r.y && p.x < r.x + r.w && p.y < r.y + r.h) return true; return false; }
     // Colony view
-    enum Action { TakeDown = 100, IdleRovers = 101, Progress = 102, Advance = 103, Train = 104, Rivals = 110, Level = 120, Begin = 130, KeepPlaying = 131, Again = 132, Leave = 133, Volume = 134, Back = 135, MapLess = 136, MapMore = 137, MapRandom = 138, Study = 200,
+    enum Action { TakeDown = 100, IdleRovers = 101, Progress = 102, Advance = 103, Train = 104, Rivals = 110, Level = 120, Begin = 130, KeepPlaying = 131, Again = 132, Leave = 133, Volume = 134, Back = 135, MapLess = 136, MapMore = 137, MapRandom = 138, GuideOff = 139, GuideOn = 140, Study = 200,
         InfoBuilding = 300, InfoTech = 340, InfoIce = 380, InfoRegolith, InfoMetals, InfoPower, InfoOxygen, InfoFood, InfoPeople, InfoSky, InfoRover, InfoSite, CloseInfo = 399,
         OpenMenu = 500, NewGame, Continue, SharedGame, LoadList, OpenSettings, Resume, SaveNow, QuickSave, ToMain, HostGame, JoinGame, TypeName, TypeAddress, StartShared, PageBack, PageOn, ScrollEdge, FullScreen, DeleteNo,
         SetVolume = 530, SetLarge = 535, Computers = 540, Slot = 550, SlotDelete = 560, SlotDeleteYes = 570, FoundGame = 580 }; // 1..n: choose that building type
@@ -232,7 +249,19 @@ private:
     std::vector<float> buildingTop_;
     int depositModel_[kResources]{}, loadModel_[kResources]{}, pipeModel_ = -1;
     std::map<u32, float> baseHeight_;
-    std::vector<ModelDraw> pipes_;
+    std::vector<ModelDraw> pipes_, posts_, plants_;
+    std::vector<uint8_t> town_;               // worked out again when the town changes
+    std::unordered_map<u32, u8> townAge_;     // of buildings, when last seen
+    float greenShown_ = 0;
+    u64 townFor_ = 0;
+    Marker burst_{{}, 99};                    // the last strike
+    bool seenAges_ = false;                   // the panel of ages has been opened
+    struct Bit { glm::vec3 pos, vel; glm::vec4 rot; float age, size; };
+    std::vector<Bit> bits_;                   // stones thrown up by a meteor
+    std::vector<glm::vec2> scorches_;
+    float smokeDebt_ = 0;
+    void clearMars() { townFor_ = 0; townAge_.clear(); bits_.clear(); scorches_.clear(); burst_.age = 99; falling_ = seenAges_ = false; greenShown_ = 0; cam_.shake = {}; }
+    bool falling_ = false;                    // its sound has begun
     u64 pipesFor_ = 0;
     u8 placing_ = 0, turn_ = 0;               // building type being placed; 0 none
     bool keys2_ = false;                      // B pressed: number keys choose a building

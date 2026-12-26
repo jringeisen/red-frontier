@@ -8,7 +8,7 @@
 
 namespace rf {
 const char* Mixer::name(Sound s) {
-    static const char* const n[kSounds] = {"click", "card", "order", "refuse", "place", "unload", "wrench", "weld", "built", "rover_ready", "arrived", "research", "age", "warning", "storm_warning", "lost", "night", "claimed", "win", "lose",
+    static const char* const n[kSounds] = {"click", "card", "order", "refuse", "place", "unload", "wrench", "weld", "built", "rover_ready", "arrived", "research", "age", "warning", "storm_warning", "lost", "night", "claimed", "win", "lose", "meteor", "impact",
         "dig_ice", "dig_soil", "dig_metal", "hammer", "thunder", "engine", "wind", "storm", "hum"};
     return n[size_t(s)];
 }

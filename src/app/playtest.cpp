@@ -390,6 +390,101 @@ void skyPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint3
     first.checks += p.checks; first.failures += p.failures;
 }
 
+// Meteors, the first steps for new players, the reactor, and what the ages change in the look of a colony.
+void marsPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
+    std::printf("Meteors, first steps and ages\n");
+    const glm::vec2 view(float(w) / density, float(h) / density);
+    const auto finish = [&](Player& p) { first.checks += p.checks; first.failures += p.failures; };
+    const auto never = [] { return false; };
+    {
+        Game g(data, seed, 0, Game::Mode::Sandbox, [](GameData& d) { SkyParams& k = d.sky; k.dayTicks = 900 * 20; k.sunTicks = 800 * 20; k.startTicks = 150 * 20; k.firstStorm = 1000000; k.meteorFirst = 25 * 20; k.meteorGapMin = k.meteorGapMax = 40 * 20; k.meteorRadius = 13 * kMetre; });
+        g.resize(w, h, density); g.edgePan = false; g.showHelp = false; g.start(first.r); g.audio = &Player::ears(); g.setVolume(2);
+        g.demoBase(12);
+        Player p{&g, first.r, first.dir};
+        const Sim& sim = g.sim();
+        const size_t falls = p.heard(Sound::Meteor), blows = p.heard(Sound::Impact);
+        p.check(p.wait(40, [&] { return sim.meteorComing(); }), "a meteor is on its way");
+        const Vec2i where = sim.meteor().where; const u32 at = sim.meteor().at;
+        g.camera().lookAt(toMetres(where), 75, 0.55f); p.wait(2, never);
+        p.check(g.told("Meteor!"), "its place is marked and announced");
+        p.shot("50_meteor_warning");
+        p.wait(20, [&] { return sim.tick() + 6 >= at; }); p.shot("51_meteor_falls");
+        p.wait(5, [&] { return sim.tick() > at; }); p.frames(5); p.shot("52_meteor_flash");
+        p.frames(35); p.shot("52b_meteor_strikes");
+        std::printf("  heard %zu falling, %zu striking\n", p.heard(Sound::Meteor) - falls, p.heard(Sound::Impact) - blows);
+        p.check(p.heard(Sound::Meteor) == falls + 1 && p.heard(Sound::Impact) == blows + 1, "it can be heard falling and striking");
+        p.check(g.painted(3) > 60, "it leaves a burnt crater");
+        const auto hurt = [&]() -> const Building* { for (const Building& b : sim.buildings()) if (b.hurt) return &b; return nullptr; };
+        p.check(p.wait(500, [&] { return hurt() != nullptr; }) && g.told("A meteor has hit"), "sooner or later a building is damaged");
+        if (const Building* b = hurt()) {
+            const u32 id = b->id;
+            g.camera().lookAt(toMetres(b->pos), 60, 0.55f); p.wait(4, never);
+            p.shot("53_damaged");
+            p.tap(SDL_SCANCODE_A, SDL_KMOD_LCTRL);
+            p.click(g.screenPoint(g.sitePoint(b->pos) + glm::vec3(0, 1, 0)), SDL_BUTTON_RIGHT);
+            p.check(p.wait(120, [&] { const Building* n = sim.findBuilding(id); return n && n->done && !n->hurt; }), "rovers repair it");
+            p.tap(SDL_SCANCODE_ESCAPE); p.tap(SDL_SCANCODE_ESCAPE);
+        }
+        // The reactor
+        const Vec2i home = sim.buildings()[0].pos; const u8 kind = typeId(g, "reactor");
+        bool open = false; Vec2i spot{};
+        for (i32 r = 4; r < 24 && !open; r++) for (i32 y = -r; y <= r && !open; y++) for (i32 x = -r; x <= r && !open; x += std::abs(y) == r ? 1 : 2 * r) { spot = {home.x + x * 4 * kMetre, home.y + y * 4 * kMetre}; open = sim.canPlace(0, kind, spot) == Placing::Ok; }
+        g.camera().lookAt(toMetres(spot), 60, 0.55f); p.frames(12);
+        const i32 had = sim.colony(0).powerMake;
+        p.tap(SDL_SCANCODE_B); p.tap(SDL_SCANCODE_EQUALS); p.check(g.placing() == typeId(g, "atmosphere"), "B then = chooses the last building"); p.tap(SDL_SCANCODE_ESCAPE);
+        p.tap(SDL_SCANCODE_B); p.tap(SDL_SCANCODE_MINUS); p.check(g.placing() == kind, "B then - chooses the nuclear reactor");
+        const glm::vec2 q = g.screenPoint(g.sitePoint(spot)); p.move(q); p.frames(20); p.click(q); p.frames(10);
+        p.tap(SDL_SCANCODE_ESCAPE);
+        p.check(p.wait(60, [&] { return sim.colony(0).powerMake >= had + 100; }), "it makes power");
+        p.frames(20); p.shot("54_reactor");
+        finish(p);
+    }
+    {
+        Game g(data, seed, 0, Game::Mode::Match, [](GameData& d) { d.sky.dayTicks = 0; }, {0, 1});
+        g.resize(w, h, density); g.edgePan = false; g.guideOn = true; g.start(first.r);
+        Player p{&g, first.r, first.dir};
+        const Sim& sim = g.sim();
+        p.frames(10); p.tap(SDL_SCANCODE_H); p.frames(6);
+        p.check(g.firstStep() == 0, "a new player is told where to begin");
+        p.shot("55_first_steps");
+        p.tap(SDL_SCANCODE_A, SDL_KMOD_LCTRL); p.frames(4);
+        p.check(g.firstStep() == 1, "with rovers selected comes the next step");
+        const Deposit* near = nullptr;
+        for (const Deposit& d : sim.deposits()) if (d.kind == Metals && (!near || dist2(d.pos, sim.buildings()[0].pos) < dist2(near->pos, sim.buildings()[0].pos))) near = &d;
+        g.camera().lookAt(toMetres(near->pos), 60, 0.55f); p.frames(12);
+        p.click(g.screenPoint(g.sitePoint(near->pos)), SDL_BUTTON_RIGHT); p.frames(10);
+        p.check(g.firstStep() == 2, "once they dig, building comes next");
+        p.shot("56_first_steps_build");
+        p.click(g.buttonPoint(139)); p.frames(3);
+        p.check(g.firstStep() < 0 && !g.settings.guide, "a click on the cross puts the steps away");
+        p.tap(SDL_SCANCODE_H); p.frames(3); p.click(g.buttonPoint(140)); p.frames(3);
+        p.check(g.firstStep() == 2, "and the list of controls brings them back");
+        finish(p);
+    }
+    { // the computer plays for us, with quick ages
+        Game g(data, seed, 0, Game::Mode::Match, [](GameData& d) { for (auto& a : d.ages) { a.ticks = 100; a.buildings = a.people = a.techs = 0; a.cost = {}; } d.sky.firstStorm = 1000000; d.sky.meteorGapMax = 0; d.match.siteAge = 9; d.match.terraform /= 6; d.match.people = 300; d.colony.start = {900, 900, 900}; d.buildings[0].store = 2500; }, {0, 2, false, true});
+        g.resize(w, h, density); g.edgePan = false; g.showHelp = false; g.start(first.r);
+        Player p{&g, first.r, first.dir};
+        const Sim& sim = g.sim();
+        const Vec2i home = sim.buildings()[0].pos;
+        const auto at = [&](const char* id) { for (const Building& b : sim.buildings()) if (b.done && b.type == typeId(g, id)) return b.pos; return home; };
+        const auto day = [&] { for (int i = 0; i < 40 && (sim.night() || sim.timeOfDay() < 60 * 20); i++) g.skip(15); };
+        p.frames(6); p.check(g.painted(0) + g.painted(1) + g.painted(2) == 0, "at the landing the ground is untouched");
+        g.skip(150); g.camera().lookAt(toMetres(home), 85, 0.55f); p.frames(12);
+        p.check(sim.colony(0).age >= 1, "the ages go by");
+        for (int i = 0; i < 40 && sim.colony(0).age < 3; i++) g.skip(30);
+        day(); g.camera().lookAt(toMetres(home), 95, 0.55f); p.frames(20);
+        p.check(sim.colony(0).age == 3 && g.painted(1) > 800, "a grown colony has paved streets");
+        const float green = float(g.painted(2));
+        for (int i = 0; i < 100 && sim.result().how == Win::None && (at("atmosphere") == home || g.greenShare() < 0.7f); i++) g.skip(30);
+        day(); g.camera().lookAt(toMetres(at("greenhouse")), 80, 0.55f); p.wait(4, never);
+        std::printf("  after %u min: planet %.0f%% breathable, %zu m2 paved, %zu m2 green\n", sim.tick() / 1200, double(g.greenShare() * 100), g.painted(1), g.painted(2));
+        p.check(g.greenShare() > 0.3f && float(g.painted(2)) > green && g.painted(2) > 200, "and green spreads as the air thickens");
+        p.shot("57_green_mars");
+        finish(p);
+    }
+}
+
 // Rivals, fog, the small map, key sites, winning and losing; again only with clicks and keys.
 void matchPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
     std::printf("Match\n");
@@ -609,7 +704,7 @@ void sharedPart(Player& first, const std::string& data, u64 seed, uint32_t w, ui
     std::printf("Shared match\n");
     using S = Game::Screen;
     const glm::vec2 view(float(w) / density, float(h) / density);
-    const auto make = [&] { auto g = std::make_unique<Game>(data, seed, 0, Game::Mode::Match, std::function<void(GameData&)>{}, Game::Setup{1, 1, false, false, true, seed}); g->resize(w, h, density); g->edgePan = false; g->showHelp = false; g->start(first.r); g->netHere = true; g->settings.name = "Ann"; return g; };
+    const auto make = [&] { auto g = std::make_unique<Game>(data, seed, 0, Game::Mode::Match, [](GameData& d) { d.sky.firstStorm = 60 * 20; d.sky.warning = 40 * 20; }, Game::Setup{1, 1, false, false, true, seed}); g->resize(w, h, density); g->edgePan = false; g->showHelp = false; g->start(first.r); g->netHere = true; g->settings.name = "Ann"; return g; };
     auto ga = make(), gb = make();
     Game &a = *ga, &b = *gb;
     const std::string folder = first.dir + "/saved_shared";
@@ -649,7 +744,9 @@ void sharedPart(Player& first, const std::string& data, u64 seed, uint32_t w, ui
     const auto digging = [&](const Game& g) { int n = 0; for (const Unit& u : g.sim().units()) n += u.owner == 1 && u.work.job == Job::Gather; return n; };
     pb.check(both(5, [&] { return digging(a) == 6 && digging(b) == 6; }), "his order reaches both computers");
     pb.tap(SDL_SCANCODE_ESCAPE);
-    both(40, never);
+    bool told = false;
+    both(40, [&] { told = told || b.told("dust storm"); return false; });
+    pb.check(told, "a guest is warned of a storm as well");
     b.render(first.r, false); pb.shot("43_shared_match");
     std::map<u32, u64> ha; bool same = true; int compared = 0; // both at the same step
     for (int i = 0; i < 600; i++) { a.update(1.f / 60); ha[a.sim().tick()] = a.sim().hash(); b.update(1.f / 60); SDL_Delay(1); if (const auto it = ha.find(b.sim().tick()); it != ha.end()) { compared++; same = same && it->second == b.sim().hash(); } }
@@ -820,6 +917,7 @@ int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string
     Player::ears().load(assets + "/sounds");
     colonyPart(p, data, seed, w, h, density);
     skyPart(p, data, seed, w, h, density);
+    marsPart(p, data, seed, w, h, density);
     matchPart(p, data, seed, w, h, density);
     menuPart(p, data, seed, w, h, density);
     sharedPart(p, data, seed, w, h, density);

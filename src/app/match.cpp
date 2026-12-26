@@ -26,7 +26,7 @@ void Game::restart(Sim s, const Bytes* view) {
     building_ = deposit_ = hoverBuilding_ = hoverDeposit_ = warned_ = 0;
     placing_ = turn_ = 0; info_ = 0; keys2_ = progress_ = mapDrag_ = leftDown_ = dragging_ = false;
     acc_ = stormShown_ = 0; fogSnap_ = clearTracks_ = true; toastAge_ = 99; sinceSave_ = 0; savedAt_ = sim_.tick(); behind_.clear();
-    typing_ = 0; screen_ = Screen::None;
+    typing_ = 0; screen_ = Screen::None; clearMars();
     glm::vec2 look(0); float own = 0;
     if (me_) for (const Unit& u : sim_.units()) if (u.owner == me_) { look += toMetres(u.pos); own += 1; }
     cam_.lookAt(own > 0 ? look / own : toMetres(sim_.terrain().start()), 62, 0.55f); // where the rovers stand
@@ -174,6 +174,7 @@ void Game::drawMap(UiCanvas& ui) {
     static const uint32_t kinds[kResources] = {0x9fe4ff, 0xc98a5a, 0xd8d8e0};
     for (size_t i = 0; i < depositSeen_.size(); i++) if (depositSeen_[i].first > 0 && !depositSeen_[i].second) dot(toMetres(sim_.deposits()[i].pos), 2.6f * s, rgba(kinds[sim_.deposits()[i].kind], 0.9f));
     for (const Building& b : shown_) { dot(toMetres(b.pos), 6 * s, rgba(0x120d0b)); dot(toMetres(b.pos), 4.6f * s, rgba(uiColour(b.owner), sim_.visible(me_, b.pos) ? 1.f : 0.6f)); }
+    if (meteorSeen() && std::fmod(time_, 0.5f) < 0.3f) { dot(toMetres(sim_.meteor().where), 11 * s, rgba(0x120d0b)); dot(toMetres(sim_.meteor().where), 8 * s, rgba(0xff7a3c)); }
     for (size_t i = 0; i < views_.size(); i++) if (views_[i].seen) { const u8 o = sim_.units()[i].owner; dot(views_[i].cur, 3 * s, o == me_ ? rgba(0xcfe4ff) : rgba(uiColour(o))); }
     for (const KeySite& k : sim_.sites()) { const glm::vec2 q = at(toMetres(k.pos)); ui.icon(IFlag, q.x - 5 * s, q.y - 14 * s, 17 * s, 1, 0x120d0b); ui.icon(IFlag, q.x - 4 * s, q.y - 13 * s, 15 * s, 1, uiColour(k.owner)); }
     // What the camera sees

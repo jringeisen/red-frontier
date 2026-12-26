@@ -190,7 +190,7 @@ void Sim::hashMatch(Hasher& h) const {
     for (const auto& s : sight_) for (size_t i = 0; i < s.size(); i += 8) { u64 v = 0; for (size_t k = 0; k < 8; k++) v |= u64(s[i + k]) << (k * 8); h.add(v); }
     for (const KeySite& s : sites_) { h.add(s.pos.x); h.add(s.pos.y); h.add(u64(s.owner) | u64(s.claimant) << 8 | u64(static_cast<u32>(s.claim)) << 32); }
     for (const Colony& c : colonies_) { h.add(u64(c.out) | u64(static_cast<u32>(c.reliefs)) << 8); h.add(static_cast<u64>(c.terraform)); h.add(c.holding); }
-    for (const Brain& b : brains_) { h.add(u64(b.player) | u64(b.level) << 8 | u64(b.step) << 32); h.add(u64(b.wait) | u64(b.scouted) << 32); h.add(b.rng); h.add(static_cast<u64>(b.sent)); }
+    for (const Brain& b : brains_) { h.add(u64(b.player) | u64(b.level) << 8 | u64(b.step) << 32); h.add(u64(b.wait) | u64(b.scouted) << 32); h.add(b.rng); h.add(u64(b.sent) | u64(b.full) << 32); }
     h.add(u64(result_.how) | u64(result_.winner) << 8 | u64(result_.tick) << 32);
 }
 } // namespace rf

@@ -92,8 +92,8 @@ Game::Card Game::cardFor(int topic) const {
         {"Greenhouses grow it and store some", "Without it people start to die after " + per(c.grace[NFood])}, {}};
     case InfoPeople: return {"People", "Colony", "The first number is how many live here, the second how many homes you have. They run greenhouses, refineries and labs. New people come by themselves when there is a free home and oxygen to spare.", IPeople,
         {"Habitat domes add homes", "A landing pad brings people faster", sim_.isMatch() ? "First to " + num(d.match.people) + " people wins" : "More people open the next age"}, {}};
-    case InfoSky: return {"Day, night and storms", "Weather", "The sun drives your solar fields, so everything changes at sunset. Dust storms come now and then, and you are warned before one arrives.", ISun,
-        {"Night: no solar power, and homes need heat", "Storm: solar power falls to " + num(d.sky.solarPct) + "%, and rovers are slower", "Warning: " + per(d.sky.warning) + " ahead"}, {}};
+    case InfoSky: return {"Day, night, storms, meteors", "Weather", "The sun drives your solar fields, so everything changes at sunset. Dust storms come now and then, and you are warned " + per(d.sky.warning) + " before one arrives.", ISun,
+        {"Night: no solar power, and homes need heat", "Storm: solar power falls to " + num(d.sky.solarPct) + "%, and rovers are slower", "Meteors: a ring shows the place " + per(d.sky.meteorWarning) + " ahead. Rovers repair what is hit"}, {}};
     case InfoRover: return {"Rover", "Vehicle with a crew of " + num(kCrew), "Drives your crew to work. At a deposit the crew gets out, digs by hand and carries the pieces back, then drives home when the rover is full. They go on by themselves until you stop them.", IRover,
         {"Right-click a deposit to gather", "Right-click a building site to help build: more rovers, faster work", "Carries " + num(c.load) + " at a time", "Build more in a rover garage, up to " + num(c.roverMost)}, {}};
     case InfoSite: return {"Key site", "Goal", "An old relay mast. Whoever has the most rovers close by claims it. Hold every one of them long enough and you win.", IFlag,

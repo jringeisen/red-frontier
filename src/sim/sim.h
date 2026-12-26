@@ -25,7 +25,7 @@ struct Command {
 };
 template <class A> void archive(A& a, Command& c); // for Writer and Reader
 template <class A> void archive(A& a, Building& b);
-constexpr u32 kSaveVersion = 1;
+constexpr u32 kSaveVersion = 2;
 
 enum class UnitState : u8 { Idle, Moving };
 struct Unit {
@@ -91,6 +91,9 @@ public:
     bool night() const { return data_.sky.dayTicks && timeOfDay() >= data_.sky.sunTicks; }
     bool storm() const { return data_.sky.dayTicks && tick_ >= weather_.from && tick_ < weather_.to; }
     const Weather& weather() const { return weather_; }
+    bool meteors() const { return data_.sky.dayTicks && data_.sky.meteorGapMax; }
+    const Meteor& meteor() const { return meteor_; }
+    bool meteorComing() const { return meteors() && tick_ < meteor_.at && meteor_.at - tick_ < static_cast<u32>(data_.sky.meteorWarning); } // its place is known
     enum class Blocked : u8 { No, Last, Busy, Supplies, Buildings, People, Techs, Age, Known, After, NoLab };
     Blocked canAdvance(u8 player) const;
     Blocked canResearch(u8 player, size_t tech) const;
@@ -142,6 +145,7 @@ private:
     void nextBuild(Unit& u);
     void recall(Unit& u);                     // crew back to the rover
     void stepWeather();
+    void stepMeteors();
     void stepProgress(Colony& c, u8 player);
     void spawnRover(const Building& garage);
     i32 topSpeed(const Unit& u) const;
@@ -190,6 +194,7 @@ private:
     std::vector<Deposit> deposits_;      // ascending id
     u32 nextBuilding_ = 1;
     Weather weather_;
+    Meteor meteor_;
     std::map<u32, std::vector<Vec2i>> spots_; // follows from the state above, so it is not hashed
     std::vector<Event> events_;               // messages for the screen; never read by the rules
 };

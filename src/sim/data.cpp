@@ -99,8 +99,15 @@ static void parseColony(GameData& d, const std::string& buildingsIni, const std:
         } else if (s.first == "sky") {
             seen |= 32;
             const auto sec = [&](const char* k) { return get(k, 0, 86400) * kTicksPerSecond; };
-            d.sky = {sec("day_s"), sec("sun_up_s"), sec("start_s"), sec("first_storm_s"), sec("storm_gap_min_s"), sec("storm_gap_max_s"), sec("storm_min_s"), sec("storm_max_s"), sec("storm_warning_s"), get("storm_solar_pct", 0, 100), get("storm_speed_pct", 10, 100)};
+            const SkyParams m = d.sky;
+            d.sky = {sec("day_s"), sec("sun_up_s"), sec("start_s"), sec("first_storm_s"), sec("storm_gap_min_s"), sec("storm_gap_max_s"), sec("storm_min_s"), sec("storm_max_s"), sec("storm_warning_s"), get("storm_solar_pct", 0, 100), get("storm_speed_pct", 10, 100),
+                m.meteorFirst, m.meteorGapMin, m.meteorGapMax, m.meteorWarning, m.meteorRadius, m.meteorDamage};
             if (d.sky.dayTicks && (d.sky.sunTicks < 1 || d.sky.sunTicks > d.sky.dayTicks || d.sky.gapMin > d.sky.gapMax || d.sky.stormMin > d.sky.stormMax)) throw std::runtime_error(cf + " [sky] times do not fit together");
+        } else if (s.first == "meteors") { // may be left out
+            const auto sec = [&](const char* k, i32 lo) { return get(k, lo, 86400) * kTicksPerSecond; };
+            d.sky.meteorFirst = sec("first_s", 1); d.sky.meteorGapMin = sec("gap_min_s", 1); d.sky.meteorGapMax = sec("gap_max_s", 1); d.sky.meteorWarning = sec("warning_s", 1);
+            d.sky.meteorRadius = get("radius_m", 1, 100) * kMetre; d.sky.meteorDamage = get("damage_pct", 1, 100);
+            if (d.sky.meteorGapMin > d.sky.meteorGapMax || d.sky.meteorWarning * 4 >= d.sky.meteorGapMin || d.sky.meteorWarning >= d.sky.meteorFirst) throw std::runtime_error(cf + " [meteors] times do not fit together");
         } else if (s.first == "people") {
             seen |= 8;
             c.oxygenUse = get("oxygen_use", 0, 1000);

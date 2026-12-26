@@ -25,6 +25,7 @@ void Sim::foundColony(u64 seed) {
         weather_.to = weather_.from + static_cast<u32>(r.range(data_.sky.stormMin, data_.sky.stormMax));
         weather_.rng = r.state;
     }
+    if (meteors()) meteor_ = {static_cast<u32>(data_.sky.meteorFirst), {}, seed * 0x8CB92BA72F3D8DD7ull + 11}; // its own numbers again
 
     // The lander stands a little way from the rovers, on the flattest free side
     const Vec2i st = terrain_.start();
@@ -394,6 +395,7 @@ void Sim::stepWorker(Unit& u) {
         it->progress += 100 + colonies_[u.owner].perks[PBuild];
         if (it->progress < typeOf(*it).buildTicks * 100) return;
         it->done = true;
+        it->hurt = false;
         tell(EventType::Finished, it->owner, it->id);
         nextBuild(u);
         return;
@@ -514,6 +516,7 @@ void Sim::stepEconomy(Colony& c, u8 player) {
 
 void Sim::stepColony() {
     stepWeather();
+    if (meteors()) stepMeteors();
     for (Unit& u : units_) { if (u.work.boarding) u.work.boarding--; if (u.work.job != Job::None) stepWorker(u); }
     const ColonyParams& p = data_.colony;
     for (size_t i = 0; i < colonies_.size(); i++) {
@@ -560,15 +563,46 @@ i32 Sim::sunlight() const {
 void Sim::stepWeather() {
     const SkyParams& k = data_.sky;
     if (!k.dayTicks) return;
-    if (tick_ + static_cast<u32>(k.warning) == weather_.from) tell(EventType::StormSoon, 0);
-    if (tick_ == weather_.from) tell(EventType::StormBegan, 0);
-    if (timeOfDay() == k.sunTicks) tell(EventType::Nightfall, 0);
+    if (tick_ + static_cast<u32>(k.warning) == weather_.from) tell(EventType::StormSoon, kNobody);
+    if (tick_ == weather_.from) tell(EventType::StormBegan, kNobody);
+    if (timeOfDay() == k.sunTicks) tell(EventType::Nightfall, kNobody);
     if (tick_ < weather_.to) return;
-    tell(EventType::StormOver, 0);
+    tell(EventType::StormOver, kNobody);
     Rng r{weather_.rng};
     weather_.from = tick_ + static_cast<u32>(std::max(k.gapMin, 1) + r.range(0, k.gapMax - k.gapMin));
     weather_.to = weather_.from + static_cast<u32>(r.range(k.stormMin, k.stormMax));
     weather_.rng = r.state;
+}
+// Meteors come down near somebody's buildings, about equally often for every colony. The place is
+// known a little earlier. Buildings that are hit must be repaired; the lander is built for worse.
+void Sim::stepMeteors() {
+    const SkyParams& k = data_.sky;
+    Rng r{meteor_.rng};
+    if (tick_ + static_cast<u32>(k.meteorWarning) == meteor_.at) {
+        std::vector<Vec2i> homes, near;
+        for (const Building& b : buildings_) if (b.type == 0 && !colonies_[b.owner].out) homes.push_back(b.pos);
+        const u8 whose = static_cast<u8>(r.range(0, static_cast<i32>(colonies_.size()) - 1));
+        for (const Building& b : buildings_) if (b.owner == whose && b.type != 0) near.push_back(b.pos);
+        if (near.empty()) near = homes;
+        const Vec2i by = near.empty() ? terrain_.start() : near[static_cast<size_t>(r.range(0, static_cast<i32>(near.size()) - 1))];
+        const i32 off = 2 * k.meteorRadius, edge = kWorldSize - 20 * kMetre;
+        meteor_.where = {std::clamp(by.x + r.range(-off, off), 20 * kMetre, edge), std::clamp(by.y + r.range(-off, off), 20 * kMetre, edge)};
+        tell(EventType::MeteorSoon, kNobody);
+    } else if (tick_ == meteor_.at) {
+        for (Building& b : buildings_) {
+            const BuildingType& t = typeOf(b);
+            if (b.type == 0 || !b.done || dist(b.pos, meteor_.where) > k.meteorRadius + t.size * kCellSize / 2) continue;
+            b.done = false; b.hurt = true;
+            b.running = Running::Site; // nothing goes on in it until it is repaired
+            b.progress = t.buildTicks * (100 - k.meteorDamage);
+            tell(EventType::Damaged, b.owner, b.id);
+        }
+        for (Unit& u : units_) if (dist(u.pos, meteor_.where) <= k.meteorRadius) u.work.cargo = 0; // rovers are tough, but the load is gone
+        tell(EventType::MeteorFell, kNobody);
+        const i32 share = static_cast<i32>(colonies_.size());
+        meteor_.at = tick_ + static_cast<u32>(std::max(r.range(k.meteorGapMin, k.meteorGapMax) / share, 2 * k.meteorWarning)); // where stays, for the picture
+    } else return;
+    meteor_.rng = r.state;
 }
 i32 Sim::topSpeed(const Unit& u) const {
     const Colony& c = colonies_[u.owner];
@@ -687,9 +721,10 @@ void Sim::hashColony(Hasher& h) const {
         h.add(w.timer); h.add(w.cargo); h.add(w.boarding);
     }
     h.add(u64(weather_.from) | u64(weather_.to) << 32); h.add(weather_.rng);
+    if (meteors()) { h.add(u64(meteor_.at)); h.add(meteor_.where.x); h.add(meteor_.where.y); h.add(meteor_.rng); }
     h.add(nextBuilding_ | u64(sandbox_) << 32);
     for (const Building& b : buildings_) {
-        h.add(u64(b.id) | u64(b.owner) << 32 | u64(b.type) << 40 | u64(b.turn) << 48 | u64(b.done) << 56 | u64(b.linked) << 57);
+        h.add(u64(b.id) | u64(b.owner) << 32 | u64(b.type) << 40 | u64(b.turn) << 48 | u64(b.done) << 56 | u64(b.linked) << 57 | u64(b.hurt) << 58);
         h.add(u64(b.pipeTo) | u64(b.deposit) << 32);
         h.add(b.pos.x); h.add(b.pos.y); h.add(b.progress); h.add(b.queue); h.add(b.timer);
     }

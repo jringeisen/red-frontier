@@ -192,6 +192,15 @@ def thunder(r, k):  # dust storms on Mars may crackle: a far, dry rumble
     x = band(noise(sec, r), lambda t: 60 + 380 * math.exp(-t * 2.2), 0.8, "low")
     x = [v * (0.25 + roll(i / RATE)) * math.exp(-i / RATE * 1.5) * min(1, i / n(0.05)) for i, v in enumerate(x)]
     return save(f"thunder_{k + 1}", add(x, env(band(noise(0.25, r), 2500, 0.8), 0.001, 0.12), 0.02, 0.12), 0.8)
+def meteor(r, _=0):  # falls out of the sky, louder and lower as it comes
+    sec = 2.4; x = band(noise(sec, r), lambda t: 2600 - 880 * t, 3.0); y = tone(sec, lambda t: 980 - 300 * t, ((1, 0.5), (2.01, 0.2)))
+    low = band(noise(sec, r), 240, 0.8, "low")
+    return save("meteor", [(a + b * 0.35 + c * 1.4 * (i / len(x))) * (i / len(x)) ** 2.2 for i, (a, b, c) in enumerate(zip(x, y, low))], 0.7)
+def impact(r, _=0):  # a blow in the ground, then stones raining down
+    x = env(tone(1.6, lambda t: 34 + 95 * math.exp(-t * 9), ((1, 1), (2, 0.3))), 0.002, 1.5)
+    add(x, env(band(noise(1.8, r), lambda t: 200 + 1500 * math.exp(-t * 7), 0.7, "low"), 0.001, 1.6), 0, 1.7)
+    add(x, pebbles(r, 1.7, 120, 500, 3400, 0.5, 1.2), 0.35)
+    return save("impact", room(x, 0.2, 1.7, 0.7), 0.9)
 def hum(r, _=0):  # pumps and fans of a base
     sec = 4.5; breathe = slow(sec, r, 0.5)
     x = tone(sec, 60, ((1, 0.5), (2, 0.5), (3, 0.2), (4, 0.16), (7, 0.05)))
@@ -242,7 +251,7 @@ def lose(r, _=0):
     x = add(pad((A / 2, C, E), 1.6), pad((F / 2, A / 2, C), 1.6), 0.9)
     return save("lose", room(add(x, pad((E / 4, E / 2, B / 2, G / 2), 3.2), 1.8, 1.2), 0.35, 1.7, 1.0), 0.75)
 
-JOBS = [(f, 0) for f in (click, card, order, refuse, place, unload, wrench, weld, engine, wind, storm, hum, built, rover_ready, arrived, research, age, warning, storm_warning, lost, night, claimed, win, lose)] \
+JOBS = [(f, 0) for f in (click, card, order, refuse, place, unload, wrench, weld, engine, wind, storm, hum, built, rover_ready, arrived, research, age, warning, storm_warning, lost, night, claimed, win, lose, meteor, impact)] \
      + [(f, k) for f in (dig_ice, dig_soil, dig_metal, hammer) for k in range(3)] + [(thunder, k) for k in range(2)]
 def run(i):
     f, k = JOBS[i]

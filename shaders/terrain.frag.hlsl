@@ -5,6 +5,7 @@ Texture2DArray albedoT : register(t1, space2); SamplerState albedoS : register(s
 Texture2DArray detailT : register(t2, space2); SamplerState detailS : register(s2, space2); // normal.xy, roughness, ao
 Texture2D lamps : register(t3, space2); SamplerState lampSmp : register(s3, space2);
 Texture2D fog : register(t4, space2); SamplerState fogSmp : register(s4, space2);
+Texture2D town : register(t5, space2); SamplerState townSmp : register(s5, space2); // what people did to the ground: trodden, paved, green, burnt
 
 struct Layer { float3 c; float3 n; float rough; float ao; };
 Layer layer(float2 uv, float i) {
@@ -56,6 +57,25 @@ float4 main(float4 sp : SV_Position, float3 wp : TEXCOORD0, float4 nao : TEXCOOR
         g.rough = lerp(g.rough, c.rough, cliff); g.ao = lerp(g.ao, c.ao, cliff);
     }
     g.c *= 0.80 + 0.40 * vnoise(xz / 140.0 + 1.7);
+    float4 made = town.Sample(townSmp, (xz + 0.5) / 1024.0);
+    if (dot(made, 1.0) > 0.002) {
+        float rough = (fine - 0.5) * 0.7;
+        float trod = smoothstep(0.30, 0.70, made.r + rough * step(0.01, made.r)) * (1.0 - cliff);
+        g.c = lerp(g.c, g.c * float3(0.50, 0.47, 0.48) + 0.008, trod * 0.85);
+        float pave = smoothstep(0.42, 0.58, made.g + rough * 0.35 * step(0.01, made.g)) * (1.0 - cliff);
+        if (pave > 0.0) { // slabs of baked soil, dust in the joints
+            float2 q = xz / 2.0; q.x += 0.5 * fmod(floor(q.y), 2.0);
+            float2 c = abs(frac(q) - 0.5), w = fwidth(q) + 0.012;
+            float joint = max(smoothstep(0.485 - w.x, 0.485, c.x), smoothstep(0.485 - w.y, 0.485, c.y)) * saturate(1.3 - max(w.x, w.y) * 6.0);
+            float3 slab = float3(0.315, 0.262, 0.228) * (0.82 + 0.36 * vnoise(floor(q) * 7.3 + 0.5)) * (0.86 + 0.28 * fine);
+            float dust = saturate(joint * 0.8 + smoothstep(0.55, 0.85, m3) * 0.45);
+            g.c = lerp(g.c, lerp(slab, g.c * 0.8, dust), pave * 0.92);
+            gn = normalize(lerp(gn, n, pave * 0.75));
+        }
+        float moss = smoothstep(0.40, 0.62, made.b + (vnoise(xz / 1.3) * 0.55 + vnoise(xz / 0.33) * 0.45 - 0.5) * 1.1 * step(0.01, made.b)) * (1.0 - cliff) * (1.0 - pave * 0.75);
+        g.c = lerp(g.c, lerp(float3(0.085, 0.135, 0.028), float3(0.175, 0.200, 0.055), fine), moss * 0.85);
+        g.c *= 1.0 - 0.86 * smoothstep(0.10, 0.90, made.a + rough * 0.5 * step(0.01, made.a));
+    }
     float s = shadowAt(shadowMap, shadowSmp, wp, n);
     float ao = nao.w * lerp(1.0, g.ao, 0.8);
     float3 col = shade(wp, gn, g.c, clamp(g.rough, 0.88, 1.0), 0.0, ao, s * lerp(0.6, 1.0, nao.w));

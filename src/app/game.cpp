@@ -140,6 +140,7 @@ void Game::handle(const SDL_Event& e) {
             if (k == SDL_SCANCODE_I) press(IdleRovers);
             if (k == SDL_SCANCODE_T) press(Progress);
             if (k == SDL_SCANCODE_MINUS && keys2_) { keys_.erase(k); chooseBuilding(11); }
+            if (k == SDL_SCANCODE_EQUALS && keys2_) { keys_.erase(k); chooseBuilding(12); }
         }
         if (k == SDL_SCANCODE_X && !sel_.ids().empty()) { Command c; c.type = CommandType::Stop; c.units = sel_.ids(); issue(c); }
         if (k == SDL_SCANCODE_F1 || k == SDL_SCANCODE_H) showHelp = !showHelp;
@@ -271,6 +272,7 @@ void Game::update(float dt) {
     }
     updateViews(dt);
     updateDust(dt);
+    updateMeteors(dt);
     for (auto& m : markers_) m.age += dt;
     std::erase_if(markers_, [](const Marker& m) { return m.age > 0.9f; });
     sel_.prune(sim_);
@@ -379,6 +381,10 @@ void Game::updateDust(float dt) {
     std::erase_if(puffs_, [](const Puff& p) { return p.age >= p.life; });
 }
 
+void Game::puff(glm::vec3 pos, glm::vec3 vel, float life, float size, float alpha, float ground) {
+    if (puffs_.size() < 14000) puffs_.push_back({pos, vel, 0, life, size, rnd() * 6.28f, (rnd() - .5f) * 0.8f, ground, rnd(), alpha});
+}
+
 void Game::ring(std::vector<DecalVertex>& out, glm::vec3 c, float radius, float width, glm::vec4 color) const {
     constexpr int n = 36;
     glm::vec3 pi(0), po(0);
@@ -397,11 +403,11 @@ void Game::render(Renderer& r, bool present) {
     r.units.clear(); r.decals.clear(); r.dust.clear(); r.models.clear(); r.people.clear(); r.lamps.clear();
     r.air = air_;
     if (r.groundMade() != ground_.made) r.setGround(ground_);
-    if (r.drawnFor != this) { fogDirty_ = mapDirty_ = true; r.drawnFor = this; }
+    if (r.drawnFor != this) { fogDirty_ = mapDirty_ = true; townFor_ = 0; r.setTown(std::vector<uint8_t>(size_t(Renderer::kTownSide) * Renderer::kTownSide * 4, 0)); r.drawnFor = this; }
     if (clearTracks_) { r.clearTracks(); clearTracks_ = false; }
     if (fogDirty_) { r.setFog(fogPixels_); fogDirty_ = false; }
     if (mapDirty_ && !mapPixels_.empty()) { r.setMap(mapPixels_); mapDirty_ = false; }
-    if (sim_.hasColony()) { drawBase(r); drawCrews(r); drawSites(r); }
+    if (sim_.hasColony()) { drawTown(r); drawBase(r); drawCrews(r); drawSites(r); drawMeteors(r); }
     if (air_.lamps > 0) drawLamps(r);
     for (size_t i = 0; i < views_.size(); i++) {
         const View& v = views_[i];
@@ -489,6 +495,12 @@ void Game::buildUi(UiCanvas& ui, const RenderStats& st) {
         panels_.push_back({x, y, pw, ph});
         ui.rect(x, y, pw, 2 * s, edge);
         ui.text(x + pad, y + 13 * s, 16 * s, text, "Controls");
+        if (guideOn && !settings.guide && sim_.hasColony()) {
+            const Rect q{x + pw - 122 * s, y + 9 * s, 106 * s, 22 * s};
+            ui.rect(q.x, q.y, q.w, q.h, rgba(0x1f5c4c, 0.95f));
+            ui.text(q.x + (q.w - ui.textWidth(13 * s, "Show first steps")) / 2, q.y + 4 * s, 13 * s, text, "Show first steps");
+            buttons_.push_back({q, GuideOn});
+        }
         float yy = y + 40 * s;
         for (const auto& [k, d] : rows) { ui.text(x + pad, yy, 13.5f * s, accent, k); ui.text(x + 196 * s, yy, 13.5f * s, dim, d); yy += line; }
     }

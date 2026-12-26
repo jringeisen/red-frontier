@@ -141,6 +141,14 @@ void Game::updateSky(float dt) {
     stormShown_ += std::clamp(want - stormShown_, -dt / 7, dt / 7);
     if (skyStorm_) stormShown_ = 1;
     air_ = lightAt(t, stormShown_, cam_.dist);
+    // Thicker air scatters more blue: the sky changes as the planet does
+    greenShown_ += (greenShare() - greenShown_) * std::min(1.f, dt > 1 ? 1.f : dt * 0.5f);
+    if (const float g = greenShown_ * 0.75f * (1 - stormShown_); g > 0) {
+        const float light = std::max({air_.low.x, air_.low.y, air_.low.z}) / 0.80f, up = std::max({air_.high.x, air_.high.y, air_.high.z}) / 0.30f;
+        air_.low = glm::mix(air_.low, glm::vec3(0.58f, 0.68f, 0.80f) * light, g);
+        air_.high = glm::mix(air_.high, glm::vec3(0.12f, 0.22f, 0.42f) * up, g);
+        air_.ambient *= glm::mix(glm::vec3(1), glm::vec3(0.92f, 1.02f, 1.16f), g);
+    }
 }
 void Game::drawLamps(Renderer& r) {
     const glm::vec3 warm(2.9f, 1.75f, 0.85f), white(3.0f, 2.6f, 2.0f);

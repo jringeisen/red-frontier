@@ -68,7 +68,7 @@ static bool legal(const Sim& s) {
 static u64 scripted(std::vector<u64>* trace) {
     GameData d = full();
     d.colony.start = {900, 900, 900}; d.buildings[0].store = 2000;
-    d.sky = {1600, 900, 100, 700, 300, 500, 200, 400, 60, 20, 70}; // short days, a storm early on
+    d.sky = {1600, 900, 100, 700, 300, 500, 200, 400, 60, 20, 70, 500, 300, 500, 60, 12 * kMetre, 50}; // short days, a storm early on, many meteors
     for (auto& a : d.ages) { a.ticks /= 20; a.buildings = a.people = a.techs = 0; }
     for (auto& b : d.buildings) b.buildTicks /= 8;
     for (auto& t : d.techs) t.ticks /= 20;
@@ -432,6 +432,59 @@ int main(int argc, char** argv) {
             }
             std::printf("  40 m in %.1f s, in a storm %.1f s\n", time[0], time[1]);
             CHECK(time[1] > time[0] * 1.2); CHECK(soon == 1 && began == 1 && over == 1);
+        }},
+        {"meteors: announced, damage what they hit, never the lander, and rovers repair it", [] {
+            GameData d = full(); d.sky.firstStorm = 1000000; d.sky.dayTicks = d.sky.sunTicks = 400000; d.sky.startTicks = 200000;
+            d.sky.meteorFirst = 400; d.sky.meteorGapMin = 600; d.sky.meteorGapMax = 900; d.sky.meteorWarning = 120;
+            int hits = 0, struck = 0, repaired = 0;
+            for (u64 seed = 1; seed <= 6; seed++) {
+                Sim s(d, {seed, 0, true, true});
+                build(s, "solar"); build(s, "battery");
+                u32 warned = 0; Vec2i where{};
+                for (int t = 0; t < 12000; t++) {
+                    s.step();
+                    for (const Event& e : s.takeEvents()) {
+                        if (e.type == EventType::MeteorSoon) { CHECK(e.player == kNobody && s.meteorComing()); warned = s.tick(); where = s.meteor().where; }
+                        if (e.type == EventType::MeteorFell) { struck++; CHECK(s.tick() - warned == 120 && s.meteor().where == where); warned = 0; }
+                        if (e.type != EventType::Damaged) continue;
+                        hits++;
+                        const Building* b = s.findBuilding(e.object);
+                        CHECK(e.player == 0 && b && b->type != 0 && b->hurt && !b->done && b->progress == s.typeOf(*b).buildTicks * 50);
+                        if (s.typeOf(*b).solar) { s.step(); CHECK(s.colony(0).powerMake < 50); }
+                        send(s, CommandType::Build, {1, 2, 3}, e.object);
+                        for (int k = 0; k < 2400 && !s.findBuilding(e.object)->done; k++) s.step();
+                        repaired += s.findBuilding(e.object)->done && !s.findBuilding(e.object)->hurt;
+                        warned = 0; break;
+                    }
+                    CHECK(s.buildings()[0].done && !s.buildings()[0].hurt);
+                    if (hits > 12) break;
+                }
+            }
+            std::printf("  %d strikes, %d hits, %d repaired\n", struck, hits, repaired);
+            CHECK(hits >= 3 && struck >= 10 && repaired == hits);
+        }},
+        {"meteors: loads are lost, rovers are not, and a sky without them stays quiet", [] {
+            GameData d = full(); d.sky.meteorFirst = 1200; d.sky.meteorRadius = 200 * kMetre;
+            int lost = 0, kept = 0;
+            for (u64 seed = 1; seed <= 24; seed++) {
+                Sim s(d, {seed, 0, true});
+                send(s, CommandType::Gather, {1, 2, 3, 4, 5, 6}, nearest(s, Metals).id);
+                while (s.tick() < 1200) s.step();
+                std::vector<i32> had; for (auto& u : s.units()) had.push_back(u.work.cargo);
+                s.step();
+                CHECK(s.units().size() == had.size());
+                for (size_t i = 0; i < had.size(); i++) if (had[i]) {
+                    const i32 off = dist(s.units()[i].pos, s.meteor().where) - 200 * kMetre;
+                    if (off < -kMetre) { CHECK(s.units()[i].work.cargo == 0); lost++; }
+                    if (off > kMetre) { CHECK(s.units()[i].work.cargo > 0 || s.units()[i].work.phase != Phase::Load); kept++; }
+                }
+            }
+            std::printf("  %d loads lost, %d kept\n", lost, kept);
+            CHECK(lost >= 3 && kept >= 3);
+            d.sky.meteorGapMax = 0; Sim quiet(d, {1, 0, true});
+            for (int i = 0; i < 3000; i++) quiet.step();
+            CHECK(!quiet.meteors() && !quiet.meteorComing());
+            for (const Event& e : quiet.takeEvents()) CHECK(e.type != EventType::MeteorSoon && e.type != EventType::MeteorFell);
         }},
         {"batteries carry a colony through the night", [] {
             GameData d = full(); d.sky.firstStorm = 1000000; d.sky.startTicks = 0;

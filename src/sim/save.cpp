@@ -24,6 +24,7 @@ template <class A> static void list(A& a, GameData& d, bool numbers) { // what a
     rest(c.start, c.startOxygen, c.startPeople, c.load, c.loadTicks, c.unloadTicks, c.nearAmount, c.farAmount, c.farDeposits, c.pipeRange, c.flat, c.startFood, c.oxygenUse, c.saveIce, c.saveRegolith, c.waterUse, c.foodUse, c.arriveTicks, c.lossTicks, c.grace, c.roverCost, c.roverTicks, c.roverMost);
     SkyParams& s = d.sky;
     rest(s.dayTicks, s.sunTicks, s.startTicks, s.firstStorm, s.gapMin, s.gapMax, s.stormMin, s.stormMax, s.warning, s.solarPct, s.speedPct);
+    rest(s.meteorFirst, s.meteorGapMin, s.meteorGapMax, s.meteorWarning, s.meteorRadius, s.meteorDamage);
 }
 u64 GameData::digest(bool numbers) const { Writer w; GameData copy = *this; list(w, copy, numbers); return digestOf(w.out); }
 
@@ -32,7 +33,7 @@ template <class A> void archive(A& a, Command& c) {
     each(a, c.units, 4000, [](A& b, UnitId& id) { b(id); });
 }
 template <class A> void archive(A& b, Building& o) {
-    b(o.id); b(o.owner); b(o.type); b(o.turn); b(o.pos); b(o.progress); b(o.done); b(o.linked); b(o.pipeTo); b(o.deposit); b(o.queue); b(o.timer); b(o.running);
+    b(o.id); b(o.owner); b(o.type); b(o.turn); b(o.pos); b(o.progress); b(o.done); b(o.linked); b(o.pipeTo); b(o.deposit); b(o.queue); b(o.timer); b(o.running); b(o.hurt);
 }
 template void archive(Writer&, Building&);
 template void archive(Reader&, Building&);
@@ -45,6 +46,7 @@ template <class A> void Sim::archiveAll(A& a) {
     if (version != kSaveVersion) throw std::runtime_error("it was saved by another version of the game");
     a(seed_); a(tick_); a(nextOrder_); a(sandbox_); a(match_); a(nextBuilding_);
     a(weather_.from); a(weather_.to); a(weather_.rng);
+    a(meteor_.at); a(meteor_.where); a(meteor_.rng);
     std::vector<i32> goals;
     each(a, units_, 20000, [&](A& b, Unit& u) {
         b(u.id); b(u.owner); b(u.type); b(u.state); b(u.pos); b(u.heading); b(u.speed); b(u.slot); b(u.bestDistance); b(u.stuckTicks);
@@ -71,7 +73,7 @@ template <class A> void Sim::archiveAll(A& a) {
             while (s.size() < size_t(kFog) * kFog) { u16 n = 0; u8 v = 0; b(n); b(v); if (!n || v > 3 || s.size() + n > size_t(kFog) * kFog) throw std::runtime_error("bad data"); s.insert(s.end(), n, v); }
         } else for (size_t i = 0; i < s.size();) { u16 n = 0; u8 v = s[i]; while (i < s.size() && s[i] == v && n < 60000) { i++; n++; } b(n); b(v); }
     });
-    each(a, brains_, 4, [](A& b, Brain& k) { b(k.player); b(k.level); b(k.step); b(k.wait); b(k.scouted); b(k.sent); b(k.rng); });
+    each(a, brains_, 4, [](A& b, Brain& k) { b(k.player); b(k.level); b(k.step); b(k.wait); b(k.scouted); b(k.sent); b(k.rng); b(k.full); });
     a(result_.how); a(result_.winner); a(result_.tick);
 
     if constexpr (A::reading) {
@@ -93,6 +95,7 @@ void Sim::checkLoaded(const std::vector<i32>& goals) const {
     const auto site = [&](u32 id) { return !(id & kDepositSite) || findDeposit(id & ~kDepositSite); };
     must(!match_ || (sight_.size() == colonies_.size() && !colonies_.empty() && data_.match.levels.size()));
     for (size_t i = 0; i < deposits_.size(); i++) must(deposits_[i].id == i + 1 && deposits_[i].kind < kResources && inMap(deposits_[i].pos) && deposits_[i].full > 0);
+    must(inMap(meteor_.where));
     u32 last = 0;
     for (const Building& b : buildings_) {
         must(b.id > last && b.id < nextBuilding_ && b.owner < colonies_.size() && b.type < data_.buildings.size() && b.running <= Running::Saving && inMap(b.pos));

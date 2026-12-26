@@ -295,7 +295,40 @@ def key_site(l): # a radio mast with banners in the colour of whoever holds the 
     return p, []
 
 M.update(charge=material("charge", (0.15, 1.0, 0.45), 0.4, 0, 2.4), screen=material("screen", (0.25, 0.70, 1.0), 0.35, 0, 2.2), cloth2=material("cloth2", (0.75, 0.73, 0.70), 0.7))
-names = [lander, solar, extractor, greenhouse, refinery, storage, dome, dep_ice, dep_regolith, dep_metals, pipe, battery, garage, lab, pad_, atmosphere, load_ice, load_regolith, load_metals, key_site]
+def reactor(l): # a containment dome between two rows of cooling fins
+    p = pad(12, 0.3)
+    p += [cyl(2.9, 2.6, (-0.6, 0, 1.6), M["hull"], "Z", 40, 0.08), sphere(2.9, (-0.6, 0, 2.9), M["hull"], 40, 0.0, 0.8), cyl(2.95, 0.28, (-0.6, 0, 2.55), M["team"], "Z", 40), cyl(2.97, 0.16, (-0.6, 0, 1.2), M["charge"], "Z", 40), cyl(3.3, 0.35, (-0.6, 0, 0.45), M["stripe"], "Z", 40, 0.04)]
+    p += [cyl(0.35, 0.5, (-0.6, 0, 5.35), M["dark"], "Z", 16, 0.04), cyl(0.13, 0.16, (-0.6, 0, 5.66), M["red"], "Z", 10)]
+    for s in (1, -1):
+        for k in range(8): p.append(box((0.12, 1.3, 2.7), (-4.3 + k * 1.05, s * 4.4, 1.75), M["metal"] if k % 2 else M["cloth2"], 0.03, 1))
+        p += [box((8.0, 0.22, 0.22), (-0.6, s * 4.4, 0.55), M["dark"], 0.03), cyl(0.2, 8.0, (-0.6, s * 4.4, 3.2), M["foil"], "X", 14)]
+        p += [rod((-0.6, s * 2.6, 1.9), (-0.6, s * 4.3, 1.9), 0.22, M["foil"], 12)]
+    p += [box((2.0, 3.0, 1.9), (4.0, 0, 1.2), M["hull"], 0.18, 3), box((2.02, 3.02, 0.16), (4.0, 0, 1.75), M["team"], 0.02), rod((2.2, 0, 1.5), (3.1, 0, 1.5), 0.45, M["pipe"], 16)] + [box((0.06, 0.6, 0.4), (5.02, y, 1.3), M["warm"], 0.02) for y in (-0.8, 0.0, 0.8)]
+    return p + edge_lamps(12, 0.3), []
+def meteor(l): # flies towards -X, its fire behind it
+    M["fire"] = material("fire", (1.0, 0.42, 0.10), 0.5, 0, 9.0); M["fire2"] = material("fire2", (1.0, 0.72, 0.35), 0.5, 0, 14.0)
+    p = [lump(0.75, (0, 0, 0), M["ore"], 0.9, 2, 0.5), sphere(0.72, (0.18, 0, 0), M["fire2"], 20), cyl(0.7, 5.0, (2.7, 0, 0), M["fire2"], "X", 16, 0, 0.05)]
+    for k in range(7):
+        a = k * 2 * math.pi / 7; y, z = 0.35 * math.cos(a), 0.35 * math.sin(a); p.append(rod((0.2, y * 1.6, z * 1.6), (6.0 + 2.5 * R.random(), y * 0.5, z * 0.5), 0.13, M["fire"], 6))
+    return p, []
+def flash(l): return [sphere(1.0, (0, 0, 0), M["fire2"], 24)], []
+def lamp_post(l): return [cyl(0.16, 0.5, (0, 0, 0.0), M["concrete"], "Z", 8), rod((0, 0, 0), (0, 0, 3.4), 0.055, M["dark"], 8), rod((0, 0, 3.35), (0, 0.75, 3.55), 0.045, M["dark"], 6), box((0.22, 0.6, 0.09), (0, 0.85, 3.53), M["hull"], 0.02), box((0.16, 0.5, 0.05), (0, 0.85, 3.47), M["warm"], 0.0)], []
+def antenna(l): # the colony is here to stay
+    p = [cyl(0.55, 1.2, (0, 0, 0.0), M["concrete"], "Z", 8, 0.05)]
+    for i in range(3):
+        a = i * 2 * math.pi / 3; b = a + 2 * math.pi / 3
+        p.append(rod((0.42 * math.cos(a), 0.42 * math.sin(a), 0.5), (0.10 * math.cos(a), 0.10 * math.sin(a), 13.0), 0.05, M["metal"], 6))
+        for k in range(9):
+            r0, r1 = 0.42 - 0.32 * k / 9, 0.42 - 0.32 * (k + 1) / 9; z0, z1 = 0.5 + 12.5 * k / 9, 0.5 + 12.5 * (k + 1) / 9
+            p.append(rod((r0 * math.cos(a), r0 * math.sin(a), z0), (r1 * math.cos(b), r1 * math.sin(b), z1), 0.025, M["metal"], 6))
+    for z, a in ((8.2, 0.4), (10.4, 2.6)):
+        c, s = math.cos(a), math.sin(a); p += [cyl(0.95, 0.35, (c * 0.75, s * 0.75, z), M["hull"], "Z", 24, 0.02, 0.25), rod((0, 0, z), (c * 0.75, s * 0.75, z), 0.05, M["metal"], 6)]
+    p += [box((1.9, 0.05, 1.15), (1.1, 0, 12.2), M["team"], 0.02, 1), cyl(0.05, 1.8, (0, 0, 13.8), M["metal"], "Z", 8), cyl(0.14, 0.2, (0, 0, 14.7), M["red"], "Z", 10)]
+    return p, []
+def shrub(l):
+    p = [lump(0.34, (0, 0, 0.18), M["leaf"], 0.8, 2, 0.5), lump(0.26, (0.36, 0.12, 0.12), M["leaf2"], 0.8, 2, 0.5), lump(0.22, (-0.22, 0.30, 0.10), M["leaf2"], 0.7, 2, 0.5), lump(0.19, (-0.12, -0.36, 0.08), M["leaf"], 0.7, 2, 0.5)]
+    return p, []
+names = [lander, solar, extractor, greenhouse, refinery, storage, dome, dep_ice, dep_regolith, dep_metals, pipe, battery, garage, lab, pad_, atmosphere, load_ice, load_regolith, load_metals, key_site, reactor, meteor, flash, lamp_post, antenna, shrub]
 made = []
 for f in names:
     a, g = f(0)
@@ -335,7 +368,7 @@ sc.render.film_transparent = True; sc.cycles.samples = 48; sc.view_settings.view
 sc.render.resolution_x = sc.render.resolution_y = 192; sc.render.image_settings.color_mode = "RGBA"
 bpy.ops.object.camera_add(); cam = bpy.context.object; cam.data.type = "ORTHO"; sc.camera = cam
 bpy.ops.mesh.primitive_plane_add(size=200); hold = bpy.context.object; hold.name = 'hold'; hold.is_holdout = True # hides foundations below the ground
-size = dict(lander=15, solar=10.8, extractor=12, greenhouse=16, refinery=16, storage=11.4, dome=22.5, dep_ice=11, dep_regolith=11, dep_metals=11, pipe=3, battery=11, garage=16.5, lab=16, pad=22.5, atmosphere=22.5)
+size = dict(lander=15, solar=10.8, extractor=12, greenhouse=16, refinery=16, storage=11.4, dome=22.5, dep_ice=11, dep_regolith=11, dep_metals=11, pipe=3, battery=11, garage=16.5, lab=16, pad=22.5, atmosphere=22.5, reactor=16.5)
 for n, o, g in made:
     if n not in size: continue
     for q in bpy.data.objects:
@@ -346,9 +379,9 @@ for n, o, g in made:
 
 # One sheet of 192 px cells, five to a row: the models, then drawn symbols
 import numpy as np
-C = 192; sheet = np.zeros((C * 6, 1024, 4), np.float32)
+C = 192; sheet = np.zeros((C * 7, 1024, 4), np.float32)
 def put(k, a): sheet[(k // 5) * C:(k // 5 + 1) * C, (k % 5) * C:(k % 5 + 1) * C] = a
-for k, n in enumerate(["lander", "solar", "extractor", "greenhouse", "refinery", "storage", "dome", "dep_ice", "dep_regolith", "dep_metals", None, None, None, None, "battery", "garage", "lab", "pad", "atmosphere"]):
+for k, n in enumerate(["lander", "solar", "extractor", "greenhouse", "refinery", "storage", "dome", "dep_ice", "dep_regolith", "dep_metals", None, None, None, None, "battery", "garage", "lab", "pad", "atmosphere"] + [None] * 11 + ["reactor"]):
     if not n: continue
     im = bpy.data.images.load(f"{PRE}/icon_{n}.png"); a = np.array(im.pixels[:], np.float32).reshape(C, C, 4)[::-1]; put(k, a)
 q = 4; yy, xx = np.mgrid[0:C * q, 0:C * q].astype(np.float32); xx = (xx + 0.5) / (C * q); yy = (yy + 0.5) / (C * q)
@@ -381,5 +414,6 @@ sym(26, disc(0.5, 0.40, 0.29) & ~(ell(0.5, 0.41, 0.21, 0.15)) | poly([(0.22, 0.7
 sym(27, poly([(0.20, 0.05), (0.29, 0.05), (0.29, 0.95), (0.20, 0.95)]) | poly([(0.29, 0.10), (0.88, 0.10), (0.72, 0.31), (0.88, 0.52), (0.29, 0.52)]), (0.96, 0.92, 0.88)) # flag: key site
 sym(28, (disc(0.5, 0.5, 0.36) & ~ell(0.38, 0.42, 0.13, 0.17) & ~ell(0.62, 0.62, 0.15, 0.10)) | (disc(0.5, 0.5, 0.46) & ~disc(0.5, 0.5, 0.415)), (0.52, 0.86, 0.62)) # planet with air: terraforming
 sym(29, poly([(0.26, 0.08), (0.74, 0.08), (0.70, 0.46), (0.56, 0.60), (0.56, 0.76), (0.72, 0.80), (0.72, 0.92), (0.28, 0.92), (0.28, 0.80), (0.44, 0.76), (0.44, 0.60), (0.30, 0.46)]) | ((ell(0.25, 0.27, 0.17, 0.16) & ~ell(0.25, 0.27, 0.10, 0.09) & (xx < 0.30)) | (ell(0.75, 0.27, 0.17, 0.16) & ~ell(0.75, 0.27, 0.10, 0.09) & (xx > 0.70))), (1.0, 0.84, 0.42)) # cup: winner
-out = bpy.data.images.new("icons", 1024, C * 6, alpha=True); out.pixels = sheet[::-1].ravel().tolist()
+sym(31, disc(0.32, 0.68, 0.21) | poly([(0.17, 0.53), (0.62, 0.06), (0.52, 0.34), (0.94, 0.10), (0.62, 0.48), (0.90, 0.44), (0.47, 0.83)]), (1.0, 0.60, 0.30)) # falling star: meteor
+out = bpy.data.images.new("icons", 1024, C * 7, alpha=True); out.pixels = sheet[::-1].ravel().tolist()
 out.filepath_raw = os.path.join(args[0], "assets/ui/icons.png"); out.file_format = "PNG"; out.save()

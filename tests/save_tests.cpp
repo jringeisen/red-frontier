@@ -40,6 +40,22 @@ static void goesOn(Sim& s, int every, int times) {
 int main(int argc, char** argv) {
     return runTests({
         {"saved match: loading goes on exactly the same", [] { Sim s(full(), cfg(4, 3)); goesOn(s, 1711, 5); }},
+        {"saved with a meteor coming and a building damaged: loading goes on exactly the same", [] {
+            Sim s(full(), cfg(4, 3)); int hurt = 0, coming = 0;
+            for (int i = 0; i < 40 * 1200 && (hurt < 2 || coming < 2); i++) {
+                s.step();
+                bool any = false; for (const Building& b : s.buildings()) any = any || b.hurt;
+                const bool soon = s.meteorComing();
+                if (!(any && hurt < 2) && !(soon && coming < 2)) continue;
+                hurt += any; coming += soon;
+                const Bytes b = s.save(); Sim copy = Sim::load(full(), b);
+                CHECK(copy.save() == b && copy.hash() == s.hash());
+                for (int k = 0; k < 500; k++) { s.step(); copy.step(); }
+                CHECK(copy.hash() == s.hash());
+            }
+            std::printf("  saved %d times with damage, %d times during a warning\n", hurt, coming);
+            CHECK(hurt >= 2 && coming >= 2);
+        }},
         {"saved while grown: loading goes on exactly the same", [] { Sim s(full(), cfg(1, 2)); for (int i = 0; i < 30 * 1200; i++) s.step(); goesOn(s, 733, 4); }},
         {"saved colony and saved crowd go on the same", [] {
             SimConfig c; c.seed = 3; c.colony = true;
