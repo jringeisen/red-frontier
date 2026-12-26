@@ -1,0 +1,199 @@
+// Shared matches: first over a pretend network that delays, then over a real one on this computer.
+#include "check.h"
+#include "net/session.h"
+#include <algorithm>
+#include <chrono>
+#include <thread>
+using namespace rf;
+using At = Session::Phase;
+
+static const GameData& full() { static const GameData d = GameData::load(RF_SOURCE_DIR "/data"); return d; }
+
+// Packets take a random time, but stay in order
+struct Air {
+    struct Packet { u32 at; int to, from; NetEvent::What what; Bytes data; };
+    u32 now = 0, least = 1, most = 1; // in rounds
+    Rng rng{5};
+    std::vector<Packet> flying;
+    std::map<std::pair<int, int>, u32> last;
+    void push(int from, int to, NetEvent::What w, Bytes b = {}) { u32& l = last[{from, to}]; l = std::max(l, now + u32(rng.range(i32(least), i32(most)))); flying.push_back({l, to, from, w, std::move(b)}); }
+};
+struct AirLink final : Link { // number 0 is the host
+    Air& air; int me;
+    AirLink(Air& a, int n) : air(a), me(n) { if (n) { air.push(n, 0, NetEvent::Joined); air.push(0, n, NetEvent::Joined); } }
+    ~AirLink() override { if (me) air.push(me, 0, NetEvent::Left); else for (int i = 1; i < 6; i++) air.push(0, i, NetEvent::Left); }
+    bool next(NetEvent& e) override {
+        for (size_t i = 0; i < air.flying.size(); i++) if (Air::Packet& p = air.flying[i]; p.to == me && p.at <= air.now) {
+            e = {p.what, me ? 0 : p.from, std::move(p.data)};
+            air.flying.erase(air.flying.begin() + std::ptrdiff_t(i));
+            return true;
+        }
+        return false;
+    }
+    void send(int peer, const Bytes& b) override { air.push(me, me ? 0 : peer, NetEvent::Data, b); }
+    void drop(int peer) override { air.push(me, me ? 0 : peer, NetEvent::Left); }
+};
+// One computer: its session and its copy of the match, giving orders by itself
+struct Computer {
+    std::unique_ptr<Session> net;
+    std::unique_ptr<Sim> sim;
+    Rng rng{1};
+    int orders = 0, stalled = 0;
+    bool wild = false;
+    void round(bool step = true, int most = 3) {
+        net->poll();
+        if (net->phase() == At::Loading && !sim) {
+            SimConfig c; c.seed = net->setup().seed; c.colony = c.match = true; c.humans = int(net->people().size()); c.rivals = c.humans + net->setup().computers - 1; c.level = net->setup().level;
+            sim = std::make_unique<Sim>(full(), c);
+            net->loaded();
+        }
+        if (!sim || !step) return;
+        if (net->hosting() && !net->seal()) stalled++;
+        std::vector<Command> t;
+        for (int n = 0; n < most && net->take(t); n++) {
+            for (Command& c : t) { c.tick = sim->tick(); sim->queue(c); }
+            for (u32 i = 0; i < kTurnTicks; i++) sim->step();
+            net->done(sim->tick(), sim->tick() % kCompareTicks ? 0 : sim->hash());
+        }
+        if (net->phase() == At::Playing && rng.next() % 6 == 0) {
+            Command c;
+            c.player = 3; c.type = rng.next() % 3 ? CommandType::Move : CommandType::Gather; // the wrong player: must not matter
+            for (const Unit& u : sim->units()) if (u.owner == net->me() && rng.next() % 2) c.units.push_back(u.id);
+            c.target = {rng.range(0, kWorldSize - 1), rng.range(0, kWorldSize - 1)}; c.object = u32(rng.range(1, 30));
+            net->order(c); orders++;
+        }
+    }
+};
+static std::vector<Computer> party(Air& air, int people) {
+    std::vector<Computer> v(static_cast<size_t>(people));
+    for (int i = 0; i < people; i++) { v[size_t(i)].net = std::make_unique<Session>(std::make_unique<AirLink>(air, i), i == 0, "Ann", full().digest(true)); v[size_t(i)].rng.state = u64(i) + 7; }
+    for (int r = 0; r < 40; r++) { air.now++; for (Computer& c : v) c.round(); }
+    return v;
+}
+static void play(Air& air, std::vector<Computer>& v, int rounds) { for (int r = 0; r < rounds; r++) { air.now++; for (Computer& c : v) if (c.net) c.round(); } }
+static void settle(Air& air, std::vector<Computer>& v) { // everyone catches up, without new turns
+    for (int r = 0; r < 60; r++) { air.now++; for (Computer& c : v) if (c.net) { c.net->poll(); std::vector<Command> t; while (c.net->take(t)) { for (Command& o : t) { o.tick = c.sim->tick(); c.sim->queue(o); } for (u32 i = 0; i < kTurnTicks; i++) c.sim->step(); c.net->done(c.sim->tick(), c.sim->tick() % kCompareTicks ? 0 : c.sim->hash()); } } }
+}
+
+int main(int argc, char** argv) {
+    return runTests({
+        {"lobby: joining, names, choices, leaving, full", [] {
+            Air air;
+            auto v = party(air, 5);
+            CHECK(v[0].net->people() == (std::vector<std::string>{"Ann", "Ann 2", "Ann 3", "Ann 4"}));
+            CHECK(v[3].net->people() == v[0].net->people() && v[3].net->me() == 3 && v[4].net->phase() == At::Over && v[4].net->why() == "That game is full");
+            v[1].net.reset();
+            play(air, v, 5);
+            CHECK(v[0].net->people().size() == 3 && v[3].net->me() == 2 && v[2].net->me() == 1);
+            v[0].net->change({77, 3, 2});
+            play(air, v, 5);
+            CHECK(v[2].net->setup().seed == 77 && v[2].net->setup().computers == 1 && v[2].net->setup().level == 2);
+            v[0].net->begin();
+            play(air, v, 30);
+            CHECK(v[0].net->phase() == At::Playing && v[2].sim->players() == 4 && v[2].sim->computer(3) && !v[2].sim->computer(2));
+            Session late(std::make_unique<AirLink>(air, 5), false, "Late", full().digest(true));
+            for (int i = 0; i < 6; i++) { play(air, v, 1); late.poll(); }
+            CHECK(late.phase() == At::Over && late.why() == "That match has already begun");
+            CHECK(cleanName(" \x01""Bo\xc3\xa9 ") == "Bo" && cleanName("") == "Player" && cleanName("abcdefghijklmnopqrst").size() == 14);
+        }},
+        {"same match for four, however slow the network", [] {
+            for (auto [lo, hi] : {std::pair{1u, 1u}, {1u, 9u}, {6u, 14u}}) {
+                Air air; air.least = lo; air.most = hi;
+                auto v = party(air, 4);
+                v[0].net->change({9, 0, 1}); v[0].net->begin();
+                play(air, v, 900);
+                settle(air, v);
+                int orders = 0; for (auto& c : v) orders += c.orders;
+                CHECK(v[0].sim->tick() > 1200 && orders > 300);
+                for (auto& c : v) CHECK(c.net->phase() == At::Playing && c.sim->tick() == v[0].sim->tick() && c.sim->hash() == v[0].sim->hash() && c.sim->save() == v[0].sim->save());
+                bool drove = false; for (const Unit& u : v[0].sim->units()) if (u.owner == 2) drove = drove || u.order; CHECK(drove);
+            }
+        }},
+        {"slow computer: the others wait, then go on", [] {
+            Air air;
+            auto v = party(air, 3);
+            v[0].net->begin(); play(air, v, 30);
+            const u32 t = v[0].sim->tick();
+            for (int r = 0; r < 200; r++) { air.now++; v[0].round(); v[1].round(); v[2].round(false); }
+            CHECK(v[0].sim->tick() <= t + (kMostBehind + 6) * kTurnTicks && v[0].net->slowest() == "Ann 3" && v[1].net->slowest() == "Ann 3" && v[0].stalled > 100);
+            play(air, v, 60); settle(air, v);
+            CHECK(v[0].net->slowest().empty() && v[0].sim->tick() > t + 100 && v[0].sim->hash() == v[2].sim->hash());
+        }},
+        {"leaving: the computer takes over in the same step everywhere", [] {
+            Air air; air.most = 5;
+            auto v = party(air, 4);
+            v[0].net->begin(); play(air, v, 100);
+            v[2].net.reset();
+            play(air, v, 700); settle(air, v);
+            CHECK(v[0].sim->computer(2) && !v[0].sim->computer(1) && v[0].sim->hash() == v[1].sim->hash() && v[0].sim->hash() == v[3].sim->hash());
+            v[0].net.reset();
+            play(air, v, 10);
+            CHECK(v[1].net->phase() == At::Over && v[1].net->why() == "The host has left" && !v[1].net->parted());
+        }},
+        {"parted: games that differ are noticed", [] {
+            Air air;
+            auto v = party(air, 2);
+            v[0].net->begin(); play(air, v, 30);
+            Command c; c.tick = v[1].sim->tick(); c.player = 0; c.units = {1}; c.target = {5000, 5000};
+            v[1].sim->queue(c); // something only this computer knows
+            play(air, v, 120);
+            CHECK(v[0].net->parted() && v[1].net->parted() && v[1].net->phase() == At::Over);
+        }},
+        {"strangers: other versions and nonsense do no harm", [] {
+            Air air;
+            auto v = party(air, 2);
+            Session old(std::make_unique<AirLink>(air, 3), false, "Old", 1);
+            for (int i = 0; i < 6; i++) { play(air, v, 1); old.poll(); }
+            CHECK(old.phase() == At::Over && old.why() == "The host has another version of the game");
+            v[0].net->begin(); play(air, v, 20);
+            Rng r{3};
+            AirLink noise(air, 4);
+            for (int i = 0; i < 3000; i++) {
+                Bytes b(size_t(r.next() % 60)); for (u8& x : b) x = u8(r.next() % 3 ? r.next() % 11 : r.next());
+                noise.send(0, b);
+                if (i % 20 == 0) play(air, v, 1);
+            }
+            // The same from someone who takes part: at worst they are sent away
+            AirLink bad(air, 1);
+            for (int i = 0; i < 2000; i++) { Bytes b(size_t(r.next() % 60)); for (u8& x : b) x = u8(r.next() % 3 ? r.next() % 11 : r.next()); bad.send(0, b); if (i % 20 == 0) play(air, v, 1); }
+            const u32 t = v[0].sim->tick();
+            play(air, v, 60);
+            CHECK(v[0].net->phase() == At::Playing && v[0].sim->tick() > t + 60);
+            // A guest must survive nonsense from a host as well
+            for (int n = 0; n < 200; n++) {
+                Air other;
+                Session g(std::make_unique<AirLink>(other, 1), false, "G", 1);
+                AirLink h(other, 0);
+                for (int i = 0; i < 20; i++) { Bytes b(size_t(r.next() % 80)); for (u8& x : b) x = u8(r.next() % 4 ? r.next() % 11 : r.next()); h.send(1, b); other.now++; g.poll(); }
+            }
+        }},
+        {"real network: three on this computer", [] {
+            u16 port = 0;
+            std::vector<Computer> v(3);
+            v[0].net = std::make_unique<Session>(hostLink(0, true, &port), true, "Host", full().digest(true));
+            CHECK(port != 0);
+            for (size_t i = 1; i < 3; i++) v[i].net = std::make_unique<Session>(joinLink("127.0.0.1:" + std::to_string(port)), false, "Guest", full().digest(true));
+            const auto until = [&](int ms, auto f) { for (int i = 0; i < ms; i++) { for (auto& c : v) if (c.net) c.round(); if (f()) return true; std::this_thread::sleep_for(std::chrono::milliseconds(1)); } return false; };
+            CHECK(until(5000, [&] { return v[0].net->people().size() == 3 && v[2].net->people().size() == 3; }));
+            v[0].net->change({5, 1, 1}); v[0].net->begin();
+            CHECK(until(30000, [&] { return v[0].sim && v[0].sim->tick() > 1500; }));
+            for (int i = 0; i < 300; i++) { for (auto& c : v) { c.net->poll(); std::vector<Command> t; while (c.net->take(t)) { for (Command& o : t) { o.tick = c.sim->tick(); c.sim->queue(o); } for (u32 k = 0; k < kTurnTicks; k++) c.sim->step(); c.net->done(c.sim->tick(), c.sim->tick() % kCompareTicks ? 0 : c.sim->hash()); } } std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
+            CHECK(v[1].sim->tick() == v[0].sim->tick() && v[1].sim->hash() == v[0].sim->hash() && v[2].sim->hash() == v[0].sim->hash() && v[0].sim->players() == 4);
+            v[1].net.reset();
+            CHECK(until(5000, [&] { return v[0].sim->computer(1) && v[2].sim->computer(1); }));
+            v[0].net.reset();
+            CHECK(until(5000, [&] { return v[2].net->phase() == At::Over; }) && v[2].net->why() == "The host has left");
+            for (const char* bad : {"", "1.2.3.4:x", "1.2.3.4:99999", ":5"}) { bool said = false; try { (void)joinLink(bad); } catch (const std::runtime_error&) { said = true; } CHECK(said); }
+            Session nobody(joinLink("127.0.0.1:9"), false, "N", 1);
+            for (int i = 0; i < 9000 && nobody.phase() != At::Over; i++) { nobody.poll(); std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
+            CHECK(nobody.why() == "Nobody answers at that address");
+        }},
+        {"finding games on this network", [] {
+            Beacon b; Finder f;
+            bool found = false;
+            for (int i = 0; i < 300 && !found; i++) { f.look(0.01f); b.answer("Mars", kPort, 2, true); std::this_thread::sleep_for(std::chrono::milliseconds(5)); for (auto& g : f.games()) found = found || (g.name == "Mars" && g.players == 2); }
+            CHECK(found && f.games().size() == 1);
+            std::printf("  found at %s; own address %s\n", f.games().empty() ? "-" : "an address", ownAddress().empty() ? "unknown" : "known");
+        }},
+    }, argc, argv);
+}
