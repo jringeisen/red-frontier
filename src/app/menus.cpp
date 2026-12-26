@@ -135,7 +135,16 @@ void Game::pressMenu(int a) {
     case JoinGame: join(settings.address); break;
     case TypeName: typing_ = TName; break;
     case TypeAddress: typing_ = TAddress; break;
-    case StartShared: if (net_ && net_->people().size() > 1) net_->begin(); break;
+    case StartShared:
+        if (net_ && net_->hosting() && net_->people().size() > 1) {
+            const MatchSetup& m = net_->setup();
+            SimConfig c = cfg_;
+            c.seed = m.seed; c.humans = i32(net_->people().size()); c.rivals = c.humans + m.computers - 1; c.level = m.level;
+            const size_t room = Sim(GameData(sim_.data()), c).players(); // a rare map has fewer good landing places
+            if (room < net_->people().size()) note_ = "Map " + num(i64(m.seed)) + " has room for only " + num(i64(room)) + ". Choose another map";
+            else { note_.clear(); net_->begin(); }
+        }
+        break;
     case PageBack: page_ = std::max(0, page_ - 1); break;
     case PageOn: if (size_t(page_ + 1) * 6 < saves_.size()) page_++; break;
     case ScrollEdge: settings.edgeScroll = edgePan = !edgePan; keepSettings(); break;
@@ -324,6 +333,7 @@ void Game::drawMenu(UiCanvas& ui) {
         const MatchSetup& m = net_->setup();
         const auto& people = net_->people();
         title(mine ? "Your game" : (people.empty() ? "Shared game" : people[0] + "'s game").c_str());
+        if (!note_.empty()) ui.text(x + in, y + 362 * s, 13.5f * s, kWarn, note_);
         label(58, !mine ? "The host chooses the map and starts the match" : ownAddress_.empty() ? "Others on this network see it under Play with others" : "Others see it under Play with others, or type " + ownAddress_ + (port_ == kPort ? "" : ":" + num(port_)));
         for (size_t i = 0; i < 4; i++) {
             const float ry = y + (90 + float(i) * 34) * s;

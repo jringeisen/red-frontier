@@ -267,7 +267,8 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 - How the balance feels to a person, above all whether Easy is easy enough.
 - Windows (the new shaders have not been compiled for Direct3D 12 either), any M1 or Intel Mac, and any other graphics chip.
 - A shared match between two real computers, over Wi-Fi or the internet. It was tested with two copies on one Mac and with
-  made-up delays. Finding games was tested on one Mac only. More than two people were tested without the drawn game only.
+  made-up delays. Finding games was tested on one Mac only. Four people were
+  tested inside one program.
 - That two different kinds of processor compute exactly the same game (multiplayer needs this). If they ever differ,
   the match notices and everybody plays on alone.
 - The thread that feeds the loudspeaker has had no thread check of its own.

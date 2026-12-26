@@ -397,6 +397,7 @@ void Game::render(Renderer& r, bool present) {
     r.units.clear(); r.decals.clear(); r.dust.clear(); r.models.clear(); r.people.clear(); r.lamps.clear();
     r.air = air_;
     if (r.groundMade() != ground_.made) r.setGround(ground_);
+    if (r.drawnFor != this) { fogDirty_ = mapDirty_ = true; r.drawnFor = this; }
     if (clearTracks_) { r.clearTracks(); clearTracks_ = false; }
     if (fogDirty_) { r.setFog(fogPixels_); fogDirty_ = false; }
     if (mapDirty_ && !mapPixels_.empty()) { r.setMap(mapPixels_); mapDirty_ = false; }

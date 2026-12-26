@@ -76,6 +76,7 @@ public:
     void setMap(const std::vector<uint8_t>& rgba) { mapNew_ = rgba; } // kMapSide squared: the small map
     int model(const std::string& name) const;   // -1 when there is none
     float modelHeight(int m) const { return models_[size_t(m)].top; }
+    const void* drawnFor = nullptr;            // the game whose map and fog were sent last
     void clearTracks() { trackNext_ = trackUsed_ = 0; trackNew_.clear(); }
     void addTrack(const DecalVertex quad[4]); // kept until overwritten; fades by itself
 

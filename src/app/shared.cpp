@@ -38,6 +38,7 @@ void Game::updateNet(float dt) {
             names_ = {};
             for (size_t i = 0; i < net_->people().size() && i < 4; i++) names_[i] = net_->people()[i];
             restart(Sim(GameData(sim_.data()), cfg_));
+            if (me_ >= sim_.players()) { toMain(); note_ = "That map has no room for everybody"; return; }
             playing_ = true; ticksLeft_ = 0; sealIn_ = stalled_ = 0;
             net_->loaded();
         }

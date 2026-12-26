@@ -612,6 +612,9 @@ void sharedPart(Player& first, const std::string& data, u64 seed, uint32_t w, ui
     const auto make = [&] { auto g = std::make_unique<Game>(data, seed, 0, Game::Mode::Match, std::function<void(GameData&)>{}, Game::Setup{1, 1, false, false, true, seed}); g->resize(w, h, density); g->edgePan = false; g->showHelp = false; g->start(first.r); g->netHere = true; g->settings.name = "Ann"; return g; };
     auto ga = make(), gb = make();
     Game &a = *ga, &b = *gb;
+    const std::string folder = first.dir + "/saved_shared";
+    std::filesystem::remove_all(folder);
+    b.useHome(folder); b.edgePan = false; b.settings.name = "Ann";
     Player pa{&a, first.r, first.dir}, pb{&b, first.r, first.dir};
     const auto both = [&](float seconds, const std::function<bool()>& done) { for (int i = 0; i < int(seconds * 60); i++) { a.update(1.f / 60); b.update(1.f / 60); if (done()) return true; SDL_Delay(1); } return done(); };
     const auto never = [] { return false; };
@@ -636,7 +639,7 @@ void sharedPart(Player& first, const std::string& data, u64 seed, uint32_t w, ui
     if (!b.playing() || !b.net()) return;
     // Bob plays with the mouse
     const Vec2i home = [&] { for (const Building& o : b.sim().buildings()) if (o.owner == 1 && o.type == 0) return o.pos; return Vec2i{}; }();
-    pb.check(glm::length(b.camera().focus - toMetres(home)) < 3 && b.roversShown() == 6, "Bob looks at his own colony");
+    pb.check(glm::length(b.camera().focus - toMetres(home)) < 40 && b.roversShown() == 6, "Bob looks at his own colony");
     pb.frames(2); pb.tap(SDL_SCANCODE_A, SDL_KMOD_LCTRL);
     pb.check(b.selection().ids().size() == 6 && b.sim().find(b.selection().ids()[0])->owner == 1, "and commands his own rovers");
     const Deposit* near = nullptr;
@@ -664,6 +667,18 @@ void sharedPart(Player& first, const std::string& data, u64 seed, uint32_t w, ui
     for (int i = 0; i < 100; i++) { a.update(1.f / 60); SDL_Delay(1); }
     pa.check(a.sim().tick() == stop && a.net(), "when one computer hangs the others wait for it");
     pa.check(both(20, [&] { return a.sim().tick() > stop + 60 && a.sim().tick() < b.sim().tick() + 12; }), "and go on together afterwards");
+    b.render(first.r, false); pb.tap(SDL_SCANCODE_F5);
+    const u32 kept = b.sim().tick();
+    {
+        auto alone = make();
+        alone->useHome(folder); alone->edgePan = false;
+        Player p{alone.get(), first.r, first.dir};
+        const auto saves = listSaves(folder + "/saves");
+        p.check(saves.size() == 1 && alone->loadGame(saves[0].file) && alone->sim().tick() == saves[0].tick && saves[0].tick + 3 > kept && alone->me() == 1 && !alone->net(), "Bob's copy of the shared match loads with his own colony");
+        p.wait(5, never);
+        p.check(alone->sim().tick() > kept + 60 && alone->sim().computer(0) && !alone->sim().computer(1), "and goes on with a computer in Ann's place");
+        pb.checks += p.checks; pb.failures += p.failures;
+    }
     if (seed % 2) { // Bob leaves, or the host does
         gb.reset();
         bool over = false;
@@ -681,6 +696,20 @@ void sharedPart(Player& first, const std::string& data, u64 seed, uint32_t w, ui
         const u32 now = b.sim().tick(); pb.wait(5, never); pb.check(b.sim().tick() > now + 60, "and the match goes on");
     }
     first.checks += pa.checks + pb.checks; first.failures += pa.failures + pb.failures;
+    // Four people
+    std::vector<std::unique_ptr<Game>> four;
+    for (int i = 0; i < 4; i++) { four.push_back(make()); four.back()->settings.name = std::string("P") + char('1' + i); }
+    four[0]->host(0, true);
+    const auto all = [&](float seconds, const std::function<bool()>& done) { for (int i = 0; i < int(seconds * 60); i++) { for (auto& g : four) g->update(1.f / 60); if (done()) return true; SDL_Delay(1); } return done(); };
+    for (int i = 1; i < 4; i++) { four[size_t(i)]->join("127.0.0.1:" + std::to_string(four[0]->port())); all(5, [&] { return four[0]->net() && int(four[0]->net()->people().size()) == i + 1; }); }
+    four[0]->startShared();
+    std::set<u8> mine;
+    first.check(all(20, [&] { for (auto& g : four) if (!g->playing() || g->sim().tick() < 210) return false; return true; }) && four[0]->sim().players() == 4, "four people play one match");
+    bool together = true;
+    for (auto& g : four) { mine.insert(g->me()); together = together && g->net() && !g->sim().computer(g->me()); } // computed states are compared every 100 steps
+    first.check(mine.size() == 4 && together, "each with an own colony, and all still equal");
+    four[3]->render(first.r, false);
+    Player last{four[3].get(), first.r, first.dir}; last.frames(3); last.shot("47_four_people");
 }
 } // namespace
 

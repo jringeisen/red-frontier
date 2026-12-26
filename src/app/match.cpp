@@ -27,9 +27,9 @@ void Game::restart(Sim s, const Bytes* view) {
     placing_ = turn_ = 0; info_ = 0; keys2_ = progress_ = mapDrag_ = leftDown_ = dragging_ = false;
     acc_ = stormShown_ = 0; fogSnap_ = clearTracks_ = true; toastAge_ = 99; sinceSave_ = 0; savedAt_ = sim_.tick(); behind_.clear();
     typing_ = 0; screen_ = Screen::None;
-    Vec2i home = sim_.terrain().start();
-    if (me_) for (const Building& b : sim_.buildings()) if (b.owner == me_ && b.type == 0) home = b.pos;
-    cam_.lookAt(toMetres(home), 62, 0.55f);
+    glm::vec2 look(0); float own = 0;
+    if (me_) for (const Unit& u : sim_.units()) if (u.owner == me_) { look += toMetres(u.pos); own += 1; }
+    cam_.lookAt(own > 0 ? look / own : toMetres(sim_.terrain().start()), 62, 0.55f); // where the rovers stand
     if (view) readView(*view);
     tickViews(); tickViews();
     updateViews(10);
