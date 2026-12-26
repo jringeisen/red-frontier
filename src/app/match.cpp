@@ -120,6 +120,8 @@ void Game::drawSiteLabels(UiCanvas& ui) {
         float share = 0; u8 by = k.owner;
         if (k.owner < 4) { t = "Key site: " + std::string(k.owner == kPlayer ? "yours" : kColony[k.owner]); if (k.claim < m.claimTicks) share = float(k.claim) / float(std::max(1, m.claimTicks)); }
         else if (k.claimant < 4 && k.claim) { by = k.claimant; share = float(k.claim) / float(std::max(1, m.claimTicks)); t = by == kPlayer ? "You are claiming it" : std::string(kColony[by]) + " is claiming it"; }
+        if (k.owner != kPlayer && sim_.colony(kPlayer).age < m.siteAge && std::any_of(sim_.units().begin(), sim_.units().end(), [&](const Unit& u) { return u.owner == kPlayer && dist(u.pos, k.pos) <= m.siteRadius; }))
+            t += ". You can claim it from the " + sim_.data().ages[size_t(m.siteAge)].name + " age on";
         const float w = ui.textWidth(13.5f * s, t) + 38 * s;
         ui.rect(q.x - w / 2, q.y - 28 * s, w, 26 * s, kPanel);
         ui.icon(IFlag, q.x - w / 2 + 6 * s, q.y - 25 * s, 19 * s, 1, uiColour(by));
@@ -280,7 +282,7 @@ void Game::drawScreen(UiCanvas& ui) {
         buttons_.push_back({{x, y, bw, bh}, action});
     };
     const auto goals = [&](float x, float y) {
-        const std::string t[3] = {num(m.people) + " people live in your colony", "You make Mars breathable: atmosphere plants, " + num(m.terraform) + " minutes of one at full power", "You hold all " + num(i64(sim_.sites().size())) + " key sites for " + minutes(m.holdTicks) + " (park rovers there)"};
+        const std::string t[3] = {num(m.people) + " people live in your colony", "You make Mars breathable: atmosphere plants, " + num(m.terraform) + " minutes of one at full power", "You hold all " + num(i64(sim_.sites().size())) + " key sites for " + minutes(m.holdTicks) + " (park rovers there, from the " + sim_.data().ages[size_t(m.siteAge)].name + " age on)"};
         static const int icons[3] = {IPeople, IPlanet, IFlag};
         for (int i = 0; i < 3; i++) { ui.icon(icons[i], x, y + float(i) * 25 * s, 20 * s); ui.text(x + 29 * s, y + float(i) * 25 * s + 1.5f * s, 14.5f * s, kText, t[i]); }
     };
@@ -333,7 +335,7 @@ void Game::drawScreen(UiCanvas& ui) {
     }
     const float bw = (w - 2 * in - 16 * s) / 3, by = y + h - 62 * s;
     button(x + in, by, bw, 38 * s, "Play again", Again, true, 16 * s);
-    button(x + in + bw + 8 * s, by, bw, 38 * s, sim_.colony(kPlayer).out ? "Watch the others" : "Keep playing", KeepPlaying, false, 16 * s);
+    button(x + in + bw + 8 * s, by, bw, 38 * s, sim_.colony(kPlayer).out ? sim_.players() > 1 ? "Watch the others" : "Look around" : "Keep playing", KeepPlaying, false, 16 * s);
     button(x + in + 2 * (bw + 8 * s), by, bw, 38 * s, "Quit", Leave, false, 16 * s);
 }
 } // namespace rf

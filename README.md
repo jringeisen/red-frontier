@@ -124,7 +124,7 @@ macOS may reserve Ctrl+number for switching desktops; Option+number does the sam
 ctest --test-dir build -j 4
 ```
 
-62 tests, one to three minutes: rules and repeatability, 500 rovers through a gap, 500 rovers across
+63 tests, one to three minutes: rules and repeatability, 500 rovers through a gap, 500 rovers across
 30 random maps, crews, gathering, placing, building, power, batteries, needs, weather, ages, research,
 camera and selection, a graphics check, fog, key sites, every way to win and to lose, fair landings on
 16 maps, whole matches between computer colonies at each difficulty, a whole opening of 29 minutes on three maps played by commands
@@ -147,7 +147,9 @@ Every colony run by the computer, for at most 80 minutes. Minutes until somebody
 | 3 rivals, maps 2, 9, 12 | 75, 69, nobody | 77, 50, 75 | 66, 63, 59 |
 
 All of these were won by people. Terraforming and key sites are won only in tests with nearer goals or by
-earlier rules. On map 2 one colony lands where ice is scarce and loses about 20 people at every difficulty.
+earlier rules. Computer colonies do lose people:
+with 2 rivals one colony on map 7 lost 1 (Easy) and 3 (Normal), the others nobody. With 3 rivals it is worse
+on dry ground: on map 2 one colony lost 20 at every difficulty and another 4 to 13, and on map 9 one lost 12 on Easy.
 
 ### Speed
 
@@ -160,10 +162,10 @@ Step 4, a match of 4 colonies after 40 minutes (63 rovers, 109 buildings), 3456x
 | Far (160 m) | 7.82 ms (128 frames/s) | 14.02 ms |
 | Whole area (340 m) | 7.44 ms (134 frames/s) | 14.62 ms |
 
-Measured in turn with step 3 on a base of 20 buildings and 60 rovers, the step 4 program is 0.1 to 0.4 ms
-a frame slower in most views (1 ms in one run of the farthest view).
+Outside a match, measured in turn with step 3, 500 driving rovers run at the same speed as before (14.2, 10.1,
+7.9 and 5.2 ms from near to far, within 0.1 ms of step 3).
 A step of the rules takes 0.1 to 0.2 ms on average. The slowest in whole matches, when a building goes up, was mostly
-25 to 60 ms and once 102 ms, with six matches running side by side; that can show as a short hitch.
+25 to 60 ms, twice more (67 and 102 ms), with six matches running side by side; that can show as a short hitch.
 
 The tables below are from step 3.
 
@@ -215,6 +217,8 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 - How the balance feels to a person, above all whether Easy is easy enough: no person has played against the rivals.
 - Windows (the new shaders have not been compiled for Direct3D 12 either), any M1 or Intel Mac, and any other graphics chip.
 - That two different kinds of processor compute exactly the same game (multiplayer needs this).
+- Memory and thread checks (AddressSanitizer, ThreadSanitizer) found nothing in the rules or in one playtest,
+  but have not run over a whole long match.
 - Input by hand with a real mouse or trackpad; the playtest feeds in simulated input.
 
 ## Sources and licences

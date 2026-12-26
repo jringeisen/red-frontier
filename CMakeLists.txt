@@ -118,3 +118,6 @@ add_executable(red_frontier src/app/main.cpp src/app/game.cpp src/app/base.cpp s
 target_link_libraries(red_frontier PRIVATE rf_gpu rf_client rf_flags)
 add_test(NAME playtest COMMAND red_frontier --playtest ${CMAKE_BINARY_DIR}/playtest)
 set_tests_properties(playtest PROPERTIES LABELS gpu TIMEOUT 180)
+# A crowded base where two loaded rovers once stood nose to nose; also a small window
+add_test(NAME playtest_small COMMAND red_frontier --seed 9 --size 1500x940 --playtest ${CMAKE_BINARY_DIR}/playtest_small)
+set_tests_properties(playtest_small PROPERTIES LABELS gpu TIMEOUT 180)

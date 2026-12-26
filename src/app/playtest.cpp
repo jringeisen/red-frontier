@@ -437,6 +437,14 @@ void matchPart(Player& first, const std::string& data, u64 seed, uint32_t w, uin
         Player p{&g, first.r, first.dir};
         const Sim& sim = g.sim();
         p.frames(6);
+        if (end == 1) { // the real rule: too early to claim, and the mast says so
+            const Vec2i site = sim.sites()[0].pos;
+            p.tap(SDL_SCANCODE_A, SDL_KMOD_LCTRL); p.click(g.mapPoint(site), SDL_BUTTON_RIGHT); p.tap(SDL_SCANCODE_ESCAPE);
+            const auto there = [&] { for (const Unit& u : sim.units()) if (u.owner == 0 && dist(u.pos, site) < sim.data().match.siteRadius) return true; return false; };
+            p.check(p.wait(200, there) && !p.wait(25, [&] { return sim.sites()[0].owner == 0; }), "a key site cannot be claimed in the first age");
+            g.camera().lookAt(toMetres(site), 62, 0.55f); p.frames(12);
+            p.shot("26b_too_early");
+        }
         if (end == 0) {
             p.tap(SDL_SCANCODE_A, SDL_KMOD_LCTRL); p.click(g.mapPoint(sim.sites()[0].pos), SDL_BUTTON_RIGHT);
             p.check(p.wait(200, [&] { return sim.colony(0).holding > 20; }), "every key site is held");
