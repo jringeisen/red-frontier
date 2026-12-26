@@ -2,6 +2,7 @@
 #pragma once
 #include "app/audio.h"
 #include "app/renderer.h"
+#include "app/updates.h"
 #include "client/voyage.h"
 #include "client/savefile.h"
 #include "client/selection.h"
@@ -99,6 +100,7 @@ public:
     float flightHeight() const;
     bool netHere = false;                     // tests: only this computer
     bool quit = false, showStats = false, showHelp = true, edgePan = true, toggleFullscreen = false;
+    Updates* updates = nullptr;               // null: this copy cannot update itself
     Audio* audio = nullptr;                   // silent without one
     void setVolume(int v);                    // 0 off, 1 low, 2 full
     int volume() const { return volume_; }
@@ -300,7 +302,7 @@ private:
     // Colony view
     enum Action { TakeDown = 100, IdleRovers = 101, Progress = 102, Advance = 103, Train = 104, Rivals = 110, Level = 120, Begin = 130, KeepPlaying = 131, Again = 132, Leave = 133, Volume = 134, Back = 135, MapLess = 136, MapMore = 137, MapRandom = 138, GuideOff = 139, GuideOn = 140, LandingSkip = 142, LandingRetry, LandingGo, LandingPause, FromEarth, FromLanding, FromMars, VoyagePage, VoyageSkip, Study = 200,
         InfoBuilding = 300, InfoTech = 340, InfoIce = 380, InfoRegolith, InfoMetals, InfoPower, InfoOxygen, InfoFood, InfoPeople, InfoSky, InfoRover, InfoSite, CloseInfo = 399,
-        OpenMenu = 500, NewGame, Continue, SharedGame, LoadList, OpenSettings, Resume, SaveNow, QuickSave, ToMain, HostGame, JoinGame, TypeName, TypeAddress, StartShared, PageBack, PageOn, ScrollEdge, FullScreen, DeleteNo,
+        OpenMenu = 500, NewGame, Continue, SharedGame, LoadList, OpenSettings, Resume, SaveNow, QuickSave, ToMain, HostGame, JoinGame, TypeName, TypeAddress, StartShared, PageBack, PageOn, ScrollEdge, FullScreen, DeleteNo, CheckUpdates, AutoUpdates,
         SetVolume = 530, SetLarge = 535, Computers = 540, Slot = 550, SlotDelete = 560, SlotDeleteYes = 570, FoundGame = 580 }; // 1..n: choose that building type
     struct Button { Rect r; int action; };
     struct Message { std::string text; float age; bool warn; };

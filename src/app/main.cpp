@@ -300,6 +300,9 @@ int main(int argc, char** argv) {
             if (!o.join.empty()) g.join(o.join);
             if (o.seconds > 0 && !shared) crowdDrive(g, openSpot(g, 260));
             if (o.part >= 0 && !shared) { g.flyNow(o.part); g.autoFly = o.seconds > 0; }
+            std::unique_ptr<Updates> updates;
+            if (menu && !shared && o.part < 0) updates = makeUpdates(); // only when the game opens as players open it
+            g.updates = updates.get();
             auto last = Clock::now();
             const auto began = last;
             std::vector<float> times;
@@ -333,6 +336,7 @@ int main(int argc, char** argv) {
                 if (o.seconds > 0) { if (msSince(began) > 1000) times.push_back(dt * 1000); if (msSince(began) > o.seconds * 1000) g.quit = true; }
                 if (o.scale <= 0) { quality.update(dt); r.renderScale = quality.scale; }
                 g.update(dt);
+                if (updates) updates->atMenu(!g.playing() && g.voyagePart() < 0 && g.screen() == Game::Screen::Main);
                 g.gpuFps += (1 / std::max(dt, 1e-4f) - g.gpuFps) * 0.05f;
                 g.render(r, true);
                 g.frameMs += (dt * 1000 - g.frameMs) * 0.05f;

@@ -150,6 +150,8 @@ void Game::pressMenu(int a) {
     case ScrollEdge: settings.edgeScroll = edgePan = !edgePan; keepSettings(); break;
     case FullScreen: toggleFullscreen = true; break;
     case DeleteNo: break;
+    case CheckUpdates: if (updates) updates->check(); break;
+    case AutoUpdates: if (updates) updates->setAutomatic(!updates->automatic()); break;
     case SlotDeleteYes:
         if (asked_ >= 0 && size_t(asked_) < saves_.size()) {
             std::error_code ec;
@@ -245,7 +247,7 @@ void Game::drawMenuButton(UiCanvas& ui, float x, float y, float s) { // three ba
 }
 void Game::drawMenu(UiCanvas& ui) {
     const bool list = screen_ == Screen::Load, set = screen_ == Screen::Settings, small = screen_ == Screen::Main || screen_ == Screen::Pause;
-    const float hh = small ? 430.f : list ? 440.f : set ? 390.f : 450.f, ww = small ? 380.f : 620.f;
+    const float hh = small ? 430.f : list ? 440.f : set ? (updates ? 446.f : 390.f) : 450.f, ww = small ? 380.f : 620.f;
     const float s = std::min(uiScale(), std::min(size_.x / (ww + 30), size_.y / (hh + 20))), w = ww * s, h = hh * s, in = 26 * s;
     const float x = screen_ == Screen::Main ? std::min(size_.x * 0.08f, size_.x - w - 10 * s) : (size_.x - w) / 2, y = (size_.y - h) / 2;
     buttons_.clear(); infoRect_ = {};
@@ -263,6 +265,10 @@ void Game::drawMenu(UiCanvas& ui) {
         const struct { const char* t; int a; } rows[] = {{"Continue", Continue}, {"New game", NewGame}, {"Play with others", SharedGame}, {"Load game", LoadList}, {"Settings", OpenSettings}, {"Quit", Leave}};
         for (int i = 0; i < 6; i++) menuButton(ui, {x + in, y + (106 + float(i) * 48) * s, full, 40 * s}, rows[i].t, rows[i].a, any ? i == 0 && !saves_.empty() : i == 1, 17 * s, i != 0 || !saves_.empty());
         if (!note_.empty()) ui.text(x + in, y + 400 * s, 13.5f * s, kWarn, note_);
+        else {
+            ui.text(x + in, y + 400 * s, 13.5f * s, kDim, "Version " RF_VERSION);
+            if (updates) menuButton(ui, {x + in + full - 150 * s, y + 394 * s, 150 * s, 27 * s}, "Check for updates", CheckUpdates, false, 13.5f * s);
+        }
     } else if (screen_ == Screen::Pause) {
         title(net_ ? "Menu" : "Paused");
         label(56, net_ ? "The match goes on while this is open" : "Map " + num(i64(sim_.seed())) + ", " + num(sim_.tick() / (60 * kTicksPerSecond)) + " min played");
@@ -314,6 +320,10 @@ void Game::drawMenu(UiCanvas& ui) {
         menuButton(ui, {half, y + 190 * s, (room + g) / 2 - g, 38 * s}, settings.fullscreen ? "On" : "Off", FullScreen, settings.fullscreen, 16 * s);
         label(256, "Move at the screen's edge");
         menuButton(ui, {half, y + 246 * s, (room + g) / 2 - g, 38 * s}, edgePan ? "On" : "Off", ScrollEdge, edgePan, 16 * s);
+        if (updates) {
+            label(312, "Look for new versions");
+            menuButton(ui, {half, y + 302 * s, (room + g) / 2 - g, 38 * s}, updates->automatic() ? "On" : "Off", AutoUpdates, updates->automatic(), 16 * s);
+        }
         menuButton(ui, {x + in, y + h - 58 * s, 130 * s, 38 * s}, "Back", Back, true, 16 * s);
         if (settings.large && uiScale() < std::max(density_, size_.y / 1080.f) * 1.24f) ui.text(x + in + 146 * s, y + h - 48 * s, 13.5f * s, kDim, "Limited by the size of this window");
     } else if (screen_ == Screen::Shared) {

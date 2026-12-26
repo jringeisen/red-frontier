@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(RedFrontier VERSION 0.3.0 LANGUAGES C CXX)
+project(RedFrontier VERSION 0.4.0 LANGUAGES C CXX)
 if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "" FORCE)
 endif()
@@ -28,6 +28,10 @@ if(RF_APP)
 else()
   set(RF_FALLBACK_DIR "${CMAKE_SOURCE_DIR}")
   set(RF_FALLBACK_SHADERS "${CMAKE_BINARY_DIR}/shaders")
+endif()
+
+if(RF_APP AND APPLE)
+  enable_language(OBJCXX) # for src/app/updates_mac.mm
 endif()
 
 enable_testing()
@@ -165,6 +169,15 @@ set_tests_properties(gpu_smoke PROPERTIES LABELS gpu)
 add_executable(red_frontier src/app/main.cpp src/app/game.cpp src/app/base.cpp src/app/info.cpp src/app/sounds.cpp src/app/audio.cpp src/app/match.cpp src/app/mars.cpp src/app/flight.cpp src/app/voyage.cpp src/app/menus.cpp src/app/shared.cpp src/app/people.cpp src/app/playtest.cpp src/app/renderer.cpp src/app/assets.cpp src/app/ui.cpp)
 target_link_libraries(red_frontier PRIVATE rf_gpu rf_client rf_net rf_flags)
 target_compile_definitions(red_frontier PRIVATE RF_VERSION="${PROJECT_VERSION}")
+if(RF_APP AND APPLE) # the app for players can replace itself with a newer version
+  set(SPARKLE ${CMAKE_SOURCE_DIR}/third_party/sparkle)
+  target_sources(red_frontier PRIVATE src/app/updates_mac.mm)
+  set_source_files_properties(src/app/updates_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc;-F${SPARKLE}")
+  target_link_options(red_frontier PRIVATE -F${SPARKLE} -framework Sparkle)
+  set_target_properties(red_frontier PROPERTIES BUILD_WITH_INSTALL_RPATH ON INSTALL_RPATH "@executable_path/../Frameworks")
+else()
+  target_sources(red_frontier PRIVATE src/app/updates_none.cpp)
+endif()
 add_test(NAME playtest COMMAND red_frontier --playtest ${CMAKE_BINARY_DIR}/playtest)
 set_tests_properties(playtest PROPERTIES LABELS gpu TIMEOUT 300)
 # A crowded base where two loaded rovers once stood nose to nose; also a small window

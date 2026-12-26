@@ -23,6 +23,11 @@ sed -e "s/@VERSION@/$VERSION/" -e "s/@MACOS@/$MACOS/" packaging/Info.plist.in > 
 plutil -lint -s "$APP/Contents/Info.plist"
 cp packaging/icon.icns "$RES/icon.icns"
 cp -R assets data "$RES/"
+mkdir "$APP/Contents/Frameworks"
+FW="$APP/Contents/Frameworks/Sparkle.framework"
+ditto third_party/sparkle/Sparkle.framework "$FW"
+rm -rf "$FW"/{Headers,PrivateHeaders,Modules} "$FW"/Versions/B/{Headers,PrivateHeaders,Modules} # only for building
+cp third_party/sparkle/LICENSE "$RES/Licences/Sparkle.txt"
 cp "$OUT"/build/shaders/*.msl "$RES/shaders/"
 cp third_party/SDL3/LICENSE.txt "$RES/Licences/SDL3.txt"
 cp third_party/enet/LICENSE "$RES/Licences/ENet.txt"
@@ -38,12 +43,14 @@ xattr -cr "$APP"
 
 # What would only show on somebody else's computer
 if grep -rqF -e "$HOME" -e "$PWD" "$APP"; then print "The app names a folder of this computer"; exit 1; fi
-if otool -L "$APP/Contents/MacOS/Red Frontier" | tail -n +2 | grep -vE '^\s+(/usr/lib/|/System/Library/)'; then print "The app needs a library that others do not have"; exit 1; fi
+if otool -L "$APP/Contents/MacOS/Red Frontier" | tail -n +2 | grep -vE '^\s+(/usr/lib/|/System/Library/|@rpath/Sparkle\.framework/)'; then print "The app needs a library that others do not have"; exit 1; fi
 
 # Apple's check needs a time stamp from Apple's server. Without RF_NOTARY nothing is asked of Apple at all.
 STAMP=--timestamp=none; if [[ -n ${RF_NOTARY:-} ]]; then STAMP=--timestamp; fi
-if [[ -n ${RF_SIGN_ID:-} ]]; then codesign --force --options runtime $STAMP --sign "$RF_SIGN_ID" "$APP"
-else codesign --force --sign - "$APP"; fi
+for part in "$FW/Versions/B/Autoupdate" "$FW/Versions/B/Updater.app" "$FW" "$APP"; do # from the inside out
+  if [[ -n ${RF_SIGN_ID:-} ]]; then codesign --force --options runtime $STAMP --sign "$RF_SIGN_ID" "$part"
+  else codesign --force --sign - "$part"; fi
+done
 codesign --verify --strict --deep "$APP"
 
 if [[ -f tools/make_dmg.py ]]; then

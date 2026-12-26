@@ -11,7 +11,7 @@ A real-time strategy game about settling Mars, written in C++20 without a game e
 You need a Mac with an Apple chip (M1 or newer) and macOS 13 or newer. The app is signed and checked by Apple. There is no
 Windows version yet.
 
-**Current state: step 6 of 6, version 0.3.0.** A playable way from Earth to Mars, Mars terrain, camera, rovers, crews in space suits, gathering,
+**Current state: step 6 of 6, version 0.4.0 (built, not published yet; 0.3.0 is the one to download).** A playable way from Earth to Mars, Mars terrain, camera, rovers, crews in space suits, gathering,
 building, power (solar and nuclear), the needs of people, ages that change how a colony looks, research, day and night, dust storms, meteors, computer rivals,
 fog of war, key sites, winning and losing, a small map, information cards, sound effects, menus, saved games
 and matches for 2 to 4 people over a network. There is no music. The Mac app of version 0.3.0 is signed and checked by Apple.
@@ -156,6 +156,23 @@ run the script again with `RF_NOTARY` to send one.
 
 The version number is at the top of `CMakeLists.txt`. The icon comes from `tools/make_icon.py` (Blender), the picture
 behind the install window from `tools/make_dmg_background.swift`; both results are in `packaging/`.
+
+
+### Updates
+
+From version 0.4.0 on, the Mac app can replace itself with a newer version ([Sparkle](https://sparkle-project.org)). It asks once whether it
+may look for new versions, then reads `appcast.xml` of the latest release on GitHub about once a day. No details about the Mac are sent.
+A new version is only announced at the main menu. Copies up to 0.3.0 have to be replaced by hand once.
+
+For every release: write what is new in `packaging/whats-new.md`, make the image and have Apple check it, then
+
+```bash
+tools/make_appcast.sh
+```
+
+and publish `build-app/feed/appcast.xml` together with the image, under the tag `vVERSION`. **A release without `appcast.xml` stops all
+installed games from finding updates.** The updates are signed with a secret key in the keychain of the Mac that makes them
+(account `red-frontier`); the game refuses everything else. Keep a copy of that key in a safe place, never in this repository.
 
 ## Saving
 
@@ -355,6 +372,9 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 
 ## Not tested
 
+- Updating on any other Mac, from GitHub itself, or from an app Apple has checked. On this Mac a signed copy replaced itself
+  with a newer one from a local page; a changed image and a changed page were refused, and saved games stayed as they were.
+
 - Whether story, launch and trip are fun, and how hard the launch is for a person. The first version was too easy
   for a person, so the path is now less than half as wide and the wind three times as strong. Imitation players lost 2 of 400
   flights; letting go of the keys loses the rocket after 8 seconds.
@@ -394,6 +414,7 @@ notice stays with it. That covers everything made for this game: code, models, s
 | cgltf, commit 85cd623 | https://github.com/jkuhlmann/cgltf | MIT |
 | stb_image, stb_image_write, commit 2186693 | https://github.com/nothings/stb | MIT or public domain |
 | ENet 1.3.18 | https://github.com/lsalzman/enet | MIT |
+| Sparkle 2.11.1 (only in the Mac app) | https://github.com/sparkle-project/Sparkle | MIT, parts BSD and zlib |
 | Ground and rock textures: `gravelly_sand`, `sandy_gravel_02`, `red_laterite_soil_stones`, `cliff_side` | https://polyhaven.com/textures | CC0 |
 | Interface font image, made from Inter | https://rsms.me/inter, copy shipped with Blender | SIL Open Font License 1.1, text in `assets/ui/OFL-1.1.txt`. Copyright The Inter Project Authors |
 | App icon and install window | Made for this game (text in Inter), `tools/make_icon.py`, `tools/make_dmg_background.swift` | - |

@@ -620,6 +620,13 @@ void matchPart(Player& first, const std::string& data, u64 seed, uint32_t w, uin
     }
 }
 
+struct FakeUpdates final : Updates { // the real ones exist only in the app for players
+    bool on = false; int asked = 0;
+    void check() override { asked++; }
+    bool automatic() const override { return on; }
+    void setAutomatic(bool v) override { on = v; }
+    void atMenu(bool) override {}
+};
 // The menus, saving and loading, with clicks and keys.
 void menuPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
     std::printf("Menus and saved games\n");
@@ -634,6 +641,19 @@ void menuPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint
     p.check(g.screen() == S::Main && !g.playing() && sim.tick() == 0, "the main menu comes first, and nothing runs behind it");
     p.check(g.buttonPoint(502).x < 0, "there is nothing to continue yet");
     p.shot("30_main_menu");
+    p.check(g.buttonPoint(520).x < 0, "a copy that cannot update itself does not offer it");
+    FakeUpdates updates; g.updates = &updates; p.frames(3);
+    p.click(g.buttonPoint(520)); p.frames(2);
+    p.check(updates.asked == 1 && g.screen() == S::Main, "new versions can be looked for");
+    p.shot("30b_main_menu_updates");
+    p.click(g.buttonPoint(505)); p.frames(2);
+    p.click(g.buttonPoint(521)); p.frames(2);
+    p.check(updates.on, "looking by itself can be turned on");
+    p.shot("30c_settings_updates");
+    p.click(g.buttonPoint(521)); p.frames(2);
+    p.check(!updates.on, "and off again");
+    p.click(g.buttonPoint(135)); p.frames(2);
+    g.updates = nullptr; p.frames(2);
     p.click(g.buttonPoint(505)); p.frames(3);
     p.click(g.buttonPoint(531)); p.click(g.buttonPoint(517)); p.frames(2);
     p.check(g.screen() == S::Settings && g.volume() == 1 && g.edgePan, "settings: sound and scrolling at the edge");
