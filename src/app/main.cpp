@@ -7,10 +7,11 @@
 #include <filesystem>
 using namespace rf;
 
-static std::string findDir(const char* name) { // next to the program, else the source folder
+static std::string findDir(const char* name) { // next to the program (inside the app: its Resources), else the source folder
     const char* base = SDL_GetBasePath();
     const std::string near = std::string(base ? base : "") + name;
-    return std::filesystem::exists(near) ? near : std::string(RF_SOURCE_DIR "/") + name;
+    const std::string source = RF_SOURCE_DIR; // empty in the app for players
+    return source.empty() || std::filesystem::exists(near) ? near : source + "/" + name;
 }
 using Clock = std::chrono::steady_clock;
 static double msSince(Clock::time_point a) { return std::chrono::duration<double, std::milli>(Clock::now() - a).count(); }

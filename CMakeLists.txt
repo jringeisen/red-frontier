@@ -7,6 +7,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 option(RF_SIM_ONLY "Build only the simulation and its tests (no window, no SDL)" OFF)
+option(RF_APP "For the app that is given to players: finds files only next to itself, names no folder of this computer" OFF)
 option(RF_SANITIZE "Address + undefined behaviour sanitizers" OFF)
 
 add_library(rf_flags INTERFACE)
@@ -18,6 +19,15 @@ endif()
 if(RF_SANITIZE)
   add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=undefined)
   add_link_options(-fsanitize=address,undefined)
+endif()
+
+if(RF_APP)
+  add_compile_options(-ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=. -Werror=unguarded-availability-new)
+  set(RF_FALLBACK_DIR "")
+  set(RF_FALLBACK_SHADERS "")
+else()
+  set(RF_FALLBACK_DIR "${CMAKE_SOURCE_DIR}")
+  set(RF_FALLBACK_SHADERS "${CMAKE_BINARY_DIR}/shaders")
 endif()
 
 enable_testing()
@@ -135,7 +145,7 @@ add_library(rf_gpu STATIC src/app/gpu.cpp src/app/stb_impl.cpp)
 target_include_directories(rf_gpu PUBLIC src)
 target_include_directories(rf_gpu SYSTEM PUBLIC third_party/stb third_party/cgltf)
 target_link_libraries(rf_gpu PUBLIC SDL3::SDL3-static glm::glm PRIVATE rf_flags)
-target_compile_definitions(rf_gpu PUBLIC RF_SOURCE_DIR="${CMAKE_SOURCE_DIR}" RF_SHADER_DIR="${CMAKE_BINARY_DIR}/shaders"
+target_compile_definitions(rf_gpu PUBLIC RF_SOURCE_DIR="${RF_FALLBACK_DIR}" RF_SHADER_DIR="${RF_FALLBACK_SHADERS}"
   GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_ENABLE_EXPERIMENTAL)
 add_dependencies(rf_gpu shaders)
 

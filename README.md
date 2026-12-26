@@ -5,7 +5,7 @@ A real-time strategy game about settling Mars, written in C++20 without a game e
 **Current state: step 5 of 6.** Mars terrain, camera, rovers, crews in space suits, gathering,
 building, power, the needs of people, ages, research, day and night, dust storms, computer rivals,
 fog of war, key sites, winning and losing, a small map, information cards, sound effects, menus, saved games
-and matches for 2 to 4 people over a network. There are no meteors or music yet, and no installable app.
+and matches for 2 to 4 people over a network. There are no meteors or music yet. The installable Mac app of step 6 is there; the polish is not.
 
 ![The main menu](screenshots/menu.png)
 
@@ -81,6 +81,27 @@ you last saw them. You cannot gather or build where nobody has been.
 There is no fighting. Rivals compete for deposits, for ground and for key sites. They give the same commands
 as you, pay the same prices and see no more than you do. Difficulty changes how fast they decide, how many
 rovers they aim for and how hard they go for key sites. All of this is in `data/match.ini`.
+
+## The Mac app for players
+
+```bash
+tools/make_app.sh
+```
+
+makes `build-app/Red-Frontier-0.1.0-mac.dmg` (59 MB). Players open it and drag the rover onto Applications. It holds
+everything the game needs, and runs on Macs with an Apple chip and macOS 13 or newer. The script stops if the app would
+need a library others do not have, or names a folder of this computer. Nothing is uploaded.
+
+Without a certificate macOS blocks the first start of a downloaded copy; `Read me first.txt` in the image tells players
+what to do. To avoid that, sign it with a "Developer ID Application" certificate and let Apple check it. The name on the
+certificate is then visible to players. `PROFILE` is a login stored once with `xcrun notarytool store-credentials PROFILE`:
+
+```bash
+RF_SIGN_ID="Developer ID Application: NAME (TEAM)" RF_NOTARY=PROFILE tools/make_app.sh
+```
+
+The version number is at the top of `CMakeLists.txt`. The icon comes from `tools/make_icon.py` (Blender), the picture
+behind the install window from `tools/make_dmg_background.swift`; both results are in `packaging/`.
 
 ## Saving
 
@@ -159,7 +180,8 @@ macOS may reserve Ctrl+number for switching desktops; Option+number does the sam
 - `data/*.ini` - rover, map, building, gathering, needs, weather, age, research and match numbers; edit and restart, no rebuild needed.
 - `shaders` - one HLSL set for Metal and Direct3D 12.
 - `assets/sounds` - 16-bit mono WAV at 32 kHz. Replace a file to change a sound.
-- `tools` - Blender scripts that made the models and the font image, and the script that made the sounds.
+- `tools` - Blender scripts that made the models, the icon and the font image, the script that made the sounds, and those that make the Mac app.
+- `packaging` - icon, install window and instructions for the Mac app.
 
 ## Tests
 
@@ -261,6 +283,8 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 
 ## Not tested
 
+- The Mac app on any other Mac, or on a macOS older than 27.2 (it is built for 13 and newer, and the compiler checks that).
+- Signing with a certificate and Apple's check. The script has the steps, but they have never been run.
 - Automatic resolution on a machine slow enough to need it. The switching itself is tested.
 - The playtest with clicks builds its colony under a calm afternoon sky; it sees night and a storm on a
   ready-made base with a shortened day. The real day and storms were played by commands only.
@@ -287,6 +311,7 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 | ENet 1.3.18 | https://github.com/lsalzman/enet | MIT |
 | Ground and rock textures: `gravelly_sand`, `sandy_gravel_02`, `red_laterite_soil_stones`, `cliff_side` | https://polyhaven.com/textures | CC0 |
 | Interface font image, made from Inter | https://rsms.me/inter, copy shipped with Blender | SIL Open Font License 1.1, text in `assets/ui/OFL-1.1.txt`. Copyright The Inter Project Authors |
+| App icon and install window | Made for this game, `tools/make_icon.py`, `tools/make_dmg_background.swift` | - |
 | All sounds | Made for this game, `tools/make_sounds.py` | - |
 | Rover, rock and space suit models | Made for this game, `tools/make_models.py` | - |
 | Lander, buildings, deposits, carried rocks, pipes, key-site mast and menu pictures | Made for this game, `tools/make_buildings.py` | - |

@@ -32,7 +32,7 @@ SDL_GPUShader* Gpu::shader(const std::string& name, ShaderCounts counts) const {
     const char* base = SDL_GetBasePath();
     size_t size = 0;
     void* code = SDL_LoadFile((std::string(base ? base : "") + "shaders/" + file).c_str(), &size);
-    if (!code) code = SDL_LoadFile((std::string(RF_SHADER_DIR "/") + file).c_str(), &size);
+    if (!code && *RF_SHADER_DIR) code = SDL_LoadFile((std::string(RF_SHADER_DIR "/") + file).c_str(), &size);
     if (!code) fatal("Missing shader " + file);
     SDL_GPUShaderCreateInfo ci{};
     ci.code = static_cast<const Uint8*>(code);

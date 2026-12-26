@@ -1,0 +1,19 @@
+RED FRONTIER - HOW TO INSTALL
+
+1. Drag the rover onto the Applications folder.
+2. Open Applications and double-click Red Frontier.
+
+THE FIRST TIME, macOS WILL PROBABLY STOP IT
+
+This copy has not been checked by Apple, so macOS says it cannot
+verify it. Only go on if you got it from someone you trust:
+
+1. Click Done in that message (not "Move to Trash").
+2. Open System Settings, then Privacy & Security.
+3. Scroll down to the line about Red Frontier and click Open Anyway.
+4. Confirm. You only have to do this once.
+
+You need a Mac with an Apple chip (M1 or newer) and macOS 13 or newer.
+
+To play with others on your network, click Allow if macOS asks about
+finding devices or incoming connections.
