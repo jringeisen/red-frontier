@@ -16,6 +16,8 @@ public:
 
     void film(glm::vec3 eye, glm::vec3 target, const Ground& g, glm::vec2 viewportPx); // placed by hand, for as long as this is called instead of update
 
+    void film(glm::vec3 eye, glm::vec3 target, glm::vec2 viewportPx); // somewhere else than on Mars
+
     glm::vec3 ray(glm::vec2 px) const;
     bool pickGround(glm::vec2 px, const Ground& g, glm::vec3& hit) const { return g.raycast(eye, ray(px), hit); }
     bool project(glm::vec3 world, glm::vec2& px) const; // false when behind the camera

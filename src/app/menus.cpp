@@ -198,8 +198,9 @@ bool Game::handleScreen(const SDL_Event& e) { // true: dealt with here
             }
             return true;
         }
-        if (screen_ == Screen::Landing && !cmd) keys_.insert(k);
+        if (screen_ == Screen::Landing && !cmd && !e.key.repeat) keys_.insert(k);
         if (e.key.repeat) return true;
+        if (voyage_ && voyageKey(k)) return true;
         if (screen_ == Screen::Landing && flight_ && landingKey(k)) return true;
         if (k == SDL_SCANCODE_F || k == SDL_SCANCODE_F11) toggleFullscreen = true;
         if (k == SDL_SCANCODE_M) press(Volume);

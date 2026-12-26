@@ -14,6 +14,7 @@ cbuffer Frame : register(b0, space1)
     float4 skyLow;    // sky at the horizon. w: strength of the glow round the sun
     float4 skyHigh;   // sky overhead. w: stars
     float4 ambient;   // light from all around, 1 in daylight. w: storm
+    float4 place;     // x: 0 on Mars, 1 on Earth or in space: no red dust, white smoke
     float4 lightArea; // map of lamp light: centre x,z, 1/half size, strength (0 by day)
 };
 
@@ -63,7 +64,8 @@ float3 shade(float3 wp, float3 n, float3 albedo, float rough, float metal, float
     float3 F = f0 + (1.0 - f0) * pow(1.0 - vh, 5.0);
     float3 direct = (albedo * (1.0 - metal) / PI + min(D * G, 30.0) * F) * nl * sunColor.rgb * shadow;
     // Sky above, light bounced off red ground below
-    float3 sky = float3(0.50, 0.40, 0.35) * ambient.rgb, ground = float3(0.30, 0.135, 0.07) * ambient.rgb;
+    float3 sky = float3(0.50, 0.40, 0.35) * ambient.rgb, ground = lerp(float3(0.30, 0.135, 0.07), float3(0.13, 0.12, 0.11), place.x) * ambient.rgb;
+    sky = lerp(sky, float3(0.34, 0.42, 0.52) * ambient.rgb, place.x);
     float3 amb = lerp(ground, sky, n.y * 0.5 + 0.5) + float3(0.10, 0.13, 0.17) * ambient.rgb * saturate(dot(n, l) * 0.5 + 0.5);
     float3 r = reflect(-v, n);
     float3 env = r.y > 0.0 ? skyGlow(r, saturate(1.0 - rough * 1.6)) : ground;

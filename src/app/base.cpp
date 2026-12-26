@@ -127,9 +127,8 @@ void Game::press(int action) {
         return;
     }
     if (action == GuideOff || action == GuideOn) { settings.guide = action == GuideOn; keepSettings(); return; }
-    if (action == Begin) { begin(); if (landingOn && settings.landing) startLanding(); return; }
-    if (action == LandingPause) { pauseLanding(); return; }
-    if (action >= LandingChoice && action <= LandingGo) { pressLanding(action); return; }
+    if (action == Begin) { begin(); if (landingOn) startBeginning(); return; }
+    if (action >= LandingSkip && action <= VoyageSkip) { if (voyage_) pressVoyage(action); else if (action == LandingPause) pauseLanding(); else pressLanding(action); return; }
     if (action == KeepPlaying) { screen_ = Screen::None; return; }
     if (action == Again) { if (net_) { toMain(); return; } setup_.ask = true; begin(); playing_ = false; behind_ = {Screen::Main}; screen_ = Screen::Start; return; }
     if (action == Leave) { quit = true; return; }

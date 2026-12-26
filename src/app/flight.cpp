@@ -12,7 +12,8 @@ constexpr float kSettle = 2.4f, kFade = 0.6f, kPanelAfter = 1.3f;
 
 const Landing* Game::flying() const { return flight_ ? &flight_->ship : nullptr; }
 float Game::flightHeight() const { return flight_ ? flight_->ship.above([&](float x) { return flight_->way.ground(ground_, x); }) : 0; }
-void Game::flyNow() { landingOn = true; begin(); startLanding(); }
+void Game::flyNow(int part) { landingOn = true; begin(); if (part > 2) startLanding(); else startVoyage(part); }
+void Game::startBeginning() { if (settings.beginning == 2) startVoyage(0); else if (settings.beginning == 1) startLanding(); }
 
 void Game::startLanding() {
     if (sim_.buildings().empty()) return;
@@ -24,7 +25,7 @@ void Game::startLanding() {
     filmFlight(0);
 }
 void Game::finishLanding(bool clean) {
-    settings.landing = false; keepSettings();      // from now on only when asked for
+    settings.beginning = 0; keepSettings();      // from now on only when asked for
     cfg_.gift = clean ? landingRules_.reward : Amounts{};
     restart(Sim(GameData(sim_.data()), cfg_));     // the same match, with what was saved
     cfg_.gift = {};                                // for this match only
@@ -35,7 +36,7 @@ void Game::finishLanding(bool clean) {
     for (int i = 0; i < 60; i++) { const float a = rnd() * glm::two_pi<float>(); puff(p + glm::vec3(std::cos(a), 0.05f, std::sin(a)) * (4 + 7 * rnd()), {std::cos(a), 0.4f + rnd(), std::sin(a)}, 2 + 3 * rnd(), 1.5f + 1.5f * rnd(), 0.35f, p.y); }
 }
 void Game::pressLanding(int a) {
-    if (a == LandingChoice) { settings.landing = !settings.landing; keepSettings(); return; }
+    if (a >= FromEarth && a <= FromMars) { settings.beginning = FromMars - a; keepSettings(); return; }
     if (!flight_) return;
     if (a == LandingSkip) finishLanding(false);
     if (a == LandingRetry) startLanding();
@@ -48,6 +49,7 @@ void Game::updateLanding(float dt) {
     const auto ground = [&](float x) { return f.way.ground(ground_, x); };
     if (!focus_ && !autoFly && l.end == Landing::End::Flying) f.paused = true; // another window is in front
     const bool wait = f.paused;
+    if (!wait) f.fadeIn = std::max(0.f, f.fadeIn - dt / 0.8f);
     if (!wait && l.end == Landing::End::Flying) {
         const auto key = [&](SDL_Scancode a, SDL_Scancode b) { return keys_.count(a) || keys_.count(b); };
         Stick s;
@@ -137,6 +139,7 @@ void Game::drawLanding(UiCanvas& ui) {
             ui.rect(tx, e.y - 46 * s, tw, 24 * s, kPanel); ui.text(tx + 9 * s, e.y - 43 * s, 14 * s, kAccent, t);
         }
     }
+    if (f.fadeIn > 0) ui.rect(0, 0, size_.x, size_.y, rgba(0x000000, f.fadeIn));
     // Instruments
     const float w = 500 * s, ph = 74 * s, x = (size_.x - w) / 2, y = size_.y - pad - ph;
     ui.rect(x, y, w, ph, kPanel); ui.rect(x, y, w, 2 * s, rgba(0xe08a50, 0.55f));
@@ -213,6 +216,6 @@ bool Game::landingKey(SDL_Scancode k) { // true: used
     if (k == SDL_SCANCODE_RETURN && (f.paused || crashed)) { press(f.paused ? int(LandingGo) : int(LandingRetry)); return true; }
     return false;
 }
-bool Game::flightPaused() const { return flight_ && flight_->paused; }
+bool Game::flightPaused() const { return (flight_ && flight_->paused) || (voyage_ && voyage_->paused); }
 void Game::pauseLanding() { if (flight_ && flight_->ship.end == Landing::End::Flying) flight_->paused = true; }
 } // namespace rf

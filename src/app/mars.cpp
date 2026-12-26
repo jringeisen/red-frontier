@@ -133,7 +133,7 @@ void Game::updateMeteors(float dt) {
         b.age += dt;
         b.vel.y -= 3.7f * 2.2f * dt; // Mars pulls less than Earth
         b.pos += b.vel * dt;
-        const float g = ground_.height(std::clamp(b.pos.x, 1.f, 1022.f), std::clamp(b.pos.z, 1.f, 1022.f));
+        const float g = voyage_ ? 0.3f : ground_.height(std::clamp(b.pos.x, 1.f, 1022.f), std::clamp(b.pos.z, 1.f, 1022.f));
         if (b.pos.y < g) { b.pos.y = g; b.vel = b.vel.y < -3 ? glm::vec3(b.vel.x * 0.4f, -b.vel.y * 0.25f, b.vel.z * 0.4f) : glm::vec3(0); }
     }
     std::erase_if(bits_, [](const Bit& b) { return b.age > 14; });

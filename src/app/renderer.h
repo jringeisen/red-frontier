@@ -21,6 +21,16 @@ struct Atmosphere {                      // light of the moment; as it stands, a
     glm::vec3 sunDir{-0.80f, 0.47f, -0.42f}, sun = glm::vec3(1.0f, 0.80f, 0.62f) * 5.2f, low{0.80f, 0.52f, 0.33f}, high{0.30f, 0.20f, 0.145f}, ambient{1};
     float glow = 1, stars = 0, storm = 0, lamps = 0, haze = 0.00085f, exposure = 1;
 };
+// Somewhere other than Mars: the whole background is painted by earth.frag, and Mars' ground is left out.
+struct Backdrop {
+    enum Kind { Mars, Pad, City, Dry, Space };
+    float kind = Mars, height = 0;       // of the camera above the ground, km
+    float smog = 0.3f, fire = 0;         // fire: how much the smoke is lit from below
+    glm::vec2 shift{0};                  // metres from the drawn world to the real place
+    float base = 0;                      // height of the shadows' middle in the drawn world
+    struct Ball { glm::vec3 centre{0, 0, -1e3f}; float mars = 0; } ball[2]; // planets of radius 1, from the camera
+    float spin = 0;
+};
 struct DecalVertex { glm::vec3 pos; glm::vec4 uvk; glm::vec4 color; };
 struct DustSprite { glm::vec4 a, b; };
 struct UiVertex { glm::vec2 pos, uv; uint32_t color; };
@@ -68,6 +78,7 @@ public:
     std::vector<PersonDraw> people;
     std::vector<Lamp> lamps;
     Atmosphere air;
+    Backdrop back;
     std::vector<DecalVertex> decals;       // triangles
     std::vector<DustSprite> dust;
     UiCanvas ui;
@@ -91,7 +102,7 @@ public:
 private:
     struct Mesh { SDL_GPUBuffer *vb = nullptr, *ib = nullptr; uint32_t indices = 0; };
     struct Dynamic { SDL_GPUBuffer* buf = nullptr; SDL_GPUTransferBuffer* tb = nullptr; uint32_t cap = 0; SDL_GPUBufferUsageFlags usage = SDL_GPU_BUFFERUSAGE_VERTEX; };
-    struct FrameU { glm::mat4 viewProj, lightVP; glm::vec4 camPos, sunDir, sunColor, misc, skyLow, skyHigh, ambient, lightArea; };
+    struct FrameU { glm::mat4 viewProj, lightVP; glm::vec4 camPos, sunDir, sunColor, misc, skyLow, skyHigh, ambient, place, lightArea; };
     void makePipelines();
     void makeTargets(uint32_t w, uint32_t h);
     void loadModels(const std::string& dir);
@@ -106,7 +117,7 @@ private:
     void drawBatches(SDL_GPURenderPass* rp, const std::vector<Batch>& b);
     void drawIndexed(SDL_GPURenderPass* rp, const Mesh& m, uint32_t instances, uint32_t firstInstance);
 
-    SDL_GPUGraphicsPipeline *pTerrain_{}, *pTerrainSh_{}, *pMesh_{}, *pRover_{}, *pMeshSh_{}, *pModelSh_{}, *pGlass_{}, *pRock_{}, *pSky_{}, *pDecal_{}, *pDust_{}, *pDown_{}, *pUp_{}, *pPost_{}, *pUi_{}, *pLamp_{};
+    SDL_GPUGraphicsPipeline *pTerrain_{}, *pTerrainSh_{}, *pMesh_{}, *pRover_{}, *pMeshSh_{}, *pModelSh_{}, *pGlass_{}, *pRock_{}, *pSky_{}, *pEarth_{}, *pDecal_{}, *pDust_{}, *pDown_{}, *pUp_{}, *pPost_{}, *pUi_{}, *pLamp_{};
     SDL_GPUSampler *sShadow_{}, *sAniso_{}, *sLinear_{};
     SDL_GPUTexture *shadow_{}, *lampMap_{}, *fog_{}, *town_{}, *map_{}, *albedo_{}, *detail_{}, *font_{}, *msColor_{}, *msDepth_{}, *hdr_{}, *final_{};
     std::vector<SDL_GPUTexture*> bloom_;

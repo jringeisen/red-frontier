@@ -17,6 +17,7 @@ float4 main(float4 sp : SV_Position, float3 wp : TEXCOORD0, float3 n : TEXCOORD1
     float d = saturate(saturate(1.25 - lp.y * 0.75) * 0.75 + ln.y * 0.16) * (0.55 + 0.45 * vnoise(lp.xz * 5.0 + lp.y * 7.0));
     d *= 1.0 - saturate(mat.b * 8.0);
     d = lerp(d, saturate(0.55 - lp.y * 1.4) * 0.8, ex.z);
+    d *= 1.0 - place.x;
     base = lerp(base, float3(0.30, 0.143, 0.080), d * 0.85);
     float rough = lerp(mat.r, 0.95, d), metal = mat.g * (1.0 - d);
     float s = shadowAt(shadowMap, shadowSmp, wp, n);

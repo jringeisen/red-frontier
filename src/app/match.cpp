@@ -26,7 +26,7 @@ void Game::restart(Sim s, const Bytes* view) {
     building_ = deposit_ = hoverBuilding_ = hoverDeposit_ = warned_ = 0;
     placing_ = turn_ = 0; info_ = 0; keys2_ = progress_ = mapDrag_ = leftDown_ = dragging_ = false;
     acc_ = stormShown_ = 0; fogSnap_ = clearTracks_ = true; toastAge_ = 99; sinceSave_ = 0; savedAt_ = sim_.tick(); behind_.clear();
-    typing_ = 0; screen_ = Screen::None; clearMars(); flight_.reset(); arriving_ = 0;
+    typing_ = 0; screen_ = Screen::None; clearMars(); flight_.reset(); voyage_.reset(); arriving_ = 0;
     glm::vec2 look(0); float own = 0;
     if (me_) for (const Unit& u : sim_.units()) if (u.owner == me_) { look += toMetres(u.pos); own += 1; }
     cam_.lookAt(own > 0 ? look / own : toMetres(sim_.terrain().start()), 62, 0.55f); // where the rovers stand
@@ -264,7 +264,7 @@ void Game::matchEvent(const Event& e) {
 // ---- the first choice and the end ------------------------------------------------------------
 void Game::drawScreen(UiCanvas& ui) {
     if (screen_ != Screen::Start && screen_ != Screen::End) { drawMenu(ui); return; }
-    const float more = landingOn ? 44.f : 0.f; // room for the choice to land the ship
+    const float more = landingOn ? 44.f : 0.f; // room for the choice where to begin
     const float s = std::min(uiScale(), std::min(size_.x / 660, size_.y / (screen_ == Screen::Start ? 520 + more : 470))), w = 620 * s, in = 26 * s;
     const MatchParams& m = sim_.data().match;
     buttons_.clear(); infoRect_ = {}; // only this panel answers
@@ -302,9 +302,9 @@ void Game::drawScreen(UiCanvas& ui) {
         for (int i = 0; i < int(m.levels.size()) && i < 3; i++) button(x + in + float(i) * (r3 + gap), y + 339 * s, r3, 36 * s, m.levels[size_t(i)].name, Level + i, setup_.level == i && setup_.rivals, 16 * s);
         ui.text(x + in, y + 383 * s, 13.5f * s, kDim, setup_.rivals ? m.levels[size_t(setup_.level)].about + ". Rivals follow the same rules as you." : "No rivals: reach a goal in your own time.");
         if (landingOn) {
-            ui.text(x + in, y + 424 * s, 15 * s, kDim, "Land the ship yourself");
-            for (int i = 0; i < 2; i++) { const bool now = settings.landing == (i == 0); button(x + in + (190 + float(i) * 88) * s, y + 416 * s, 80 * s, 34 * s, i ? "No" : "Yes", now ? 0 : int(LandingChoice), now, 15 * s); }
-            ui.text(x + in + 378 * s, y + 425 * s, 13.5f * s, kDim, "Under a minute");
+            ui.text(x + in, y + 424 * s, 15 * s, kDim, "Begin");
+            static const char* const from[] = {"On Earth", "At the landing", "On Mars"}; // the first match tells the whole story
+            for (int i = 0; i < 3; i++) button(x + in + (70 + float(i) * 142) * s, y + 416 * s, 134 * s, 34 * s, from[i], FromEarth + i, settings.beginning == 2 - i, 15 * s);
         }
         button(x + in, y + (422 + more) * s, 130 * s, 46 * s, "Back", Back, false, 17 * s);
         button(x + in + 138 * s, y + (422 + more) * s, w - 2 * in - 138 * s, 46 * s, "Start", Begin, true, 20 * s);

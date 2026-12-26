@@ -1,4 +1,5 @@
 #include "client/landing.h"
+#include "client/numbers.h"
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -9,15 +10,7 @@ namespace rf {
 LandingRules LandingRules::parse(const std::string& text) {
     const std::string file = "landing.ini";
     const Ini ini = parseIni(text, file);
-    const auto get = [&](const char* section, const char* key, i32 lo, i32 hi) {
-        for (const auto& [name, keys] : ini) if (name == section) if (const auto it = keys.find(key); it != keys.end()) {
-            size_t used = 0; long v = 0;
-            try { v = std::stol(it->second, &used); } catch (const std::exception&) { used = 0; }
-            if (!used || used != it->second.size() || v < lo || v > hi) throw std::runtime_error(file + ": [" + section + "] " + key + " must be a number from " + std::to_string(lo) + " to " + std::to_string(hi));
-            return static_cast<i32>(v);
-        }
-        throw std::runtime_error(file + ": [" + section + "] " + key + " is missing");
-    };
+    const auto get = [&](const char* section, const char* key, i32 lo, i32 hi) { return iniNumber(ini, file, section, key, lo, hi); };
     const auto num = [&](const char* s, const char* k, i32 lo, i32 hi) { return float(get(s, k, lo, hi)); };
     constexpr float deg = 3.14159265f / 180;
     LandingRules r;

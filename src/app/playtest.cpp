@@ -707,14 +707,14 @@ void landingPart(Player& first, const std::string& data, u64 seed, uint32_t w, u
     const std::string folder = first.dir + "/flown";
     std::filesystem::remove_all(folder);
     Game g(data, seed, 0, Game::Mode::Match, {}, {1, 1, false, false, true});
-    g.resize(w, h, density); g.edgePan = false; g.start(first.r); g.useHome(folder); g.edgePan = false; g.escMenu = true; g.showHelp = false; g.landingOn = g.guideOn = true; // as somebody new has it
+    g.resize(w, h, density); g.edgePan = false; g.start(first.r); g.useHome(folder); g.edgePan = false; g.escMenu = true; g.showHelp = false; g.landingOn = g.guideOn = true; g.settings.beginning = 1;
     g.audio = &Player::ears(); g.setVolume(2);
     Player p{&g, first.r, first.dir};
     const Sim& sim = g.sim();
     p.frames(10);
     p.click(g.buttonPoint(501)); p.frames(2);
     p.shot("60_start_with_landing");
-    p.check(g.settings.landing && g.buttonPoint(141).x > 0, "the first match offers the landing");
+    p.check(g.settings.beginning == 1 && g.buttonPoint(147).x > 0, "a match can begin with the landing");
     p.tap(SDL_SCANCODE_RETURN); p.frames(6);
     p.check(g.screen() == S::Landing && g.flying() && sim.tick() == 0, "Start begins high above the landing site, and the match waits");
     p.shot("61_high_above");
@@ -723,7 +723,7 @@ void landingPart(Player& first, const std::string& data, u64 seed, uint32_t w, u
     p.check(g.screen() == S::Landing && g.flying() && !g.showHelp && sim.tick() == 0 && listSaves(folder + "/saves").empty(), "the colony's keys do nothing up here");
     const auto menuAndBack = [&](const char* what) { // from a panel of the landing
         p.click(g.buttonPoint(509)); p.frames(2);
-        const bool gone = !g.flying() && g.screen() == S::Main && g.settings.landing && listSaves(folder + "/saves").empty();
+        const bool gone = !g.flying() && g.screen() == S::Main && g.settings.beginning == 1 && listSaves(folder + "/saves").empty();
         p.click(g.buttonPoint(501)); p.frames(2); p.tap(SDL_SCANCODE_RETURN); p.frames(3);
         p.check(gone && g.flying() && g.flying()->pos.y > 440 && g.screen() == S::Landing, what);
     };
@@ -737,7 +737,7 @@ void landingPart(Player& first, const std::string& data, u64 seed, uint32_t w, u
     p.check(g.flying()->pos.y < at, "and Return goes on");
     p.check(p.wait(60, [&] { return g.flying()->end != End::Flying; }) && g.flying()->end == End::Crash, "without braking the ship is lost");
     p.frames(8); p.shot("63_crash"); p.frames(110); p.shot("64_try_again");
-    p.check(g.screen() == S::Landing && g.buttonPoint(143).x > 0 && g.settings.landing, "a crash only offers another try");
+    p.check(g.screen() == S::Landing && g.buttonPoint(143).x > 0 && g.settings.beginning == 1, "a crash only offers another try");
     menuAndBack("from the crash to the main menu, and a new landing");
     p.check(p.wait(60, [&] { return g.flying()->end != End::Flying; }), "lost again"); p.frames(110);
     p.click(g.buttonPoint(143)); p.frames(3);
@@ -767,18 +767,122 @@ void landingPart(Player& first, const std::string& data, u64 seed, uint32_t w, u
     p.frames(5); p.shot("69_the_dust_settles"); p.frames(170); p.shot("70_the_colony_begins");
     p.check(sim.tick() > 40 && g.shownBuildings().size() == 1 && g.camera().dist > 50, "the match runs, seen from the usual height");
     Settings kept; kept.load(folder + "/settings.ini");
-    p.check(!g.settings.landing && !kept.landing, "from now on the landing is only flown when asked for");
+    p.check(g.settings.beginning == 0 && kept.beginning == 0, "from now on the landing is only flown when asked for");
     p.tap(SDL_SCANCODE_A, SDL_KMOD_LCTRL); p.check(g.selection().ids().size() == 6, "the keys belong to the colony again");
     p.tap(SDL_SCANCODE_ESCAPE); p.tap(SDL_SCANCODE_ESCAPE); p.frames(2); p.click(g.buttonPoint(509)); p.frames(2);
     p.click(g.buttonPoint(501)); p.frames(2); p.tap(SDL_SCANCODE_RETURN); p.frames(3);
     p.check(!g.flying() && g.playing() && sim.colony(0).whole(Metals) == metals, "the next match starts on the ground, without a reward");
     const u64 plain = sim.hash(); (void)plain;
     p.tap(SDL_SCANCODE_ESCAPE); p.frames(2); p.click(g.buttonPoint(509)); p.frames(2); p.click(g.buttonPoint(501)); p.frames(2);
-    p.click(g.buttonPoint(141)); p.frames(2); p.tap(SDL_SCANCODE_RETURN); p.frames(3);
+    p.click(g.buttonPoint(147)); p.frames(2); p.tap(SDL_SCANCODE_RETURN); p.frames(3);
     p.check(g.flying(), "it can be asked for again");
     p.tap(SDL_SCANCODE_ESCAPE); p.frames(2); p.click(g.buttonPoint(142)); p.frames(3);
     p.check(!g.flying() && g.playing() && g.screen() == S::None && sim.colony(0).whole(Metals) == metals, "and skipped, with the usual supplies");
     p.check(Player::heard(Sound::Impact) > 0 && Player::ears().mixer().loopVolume(Sound::Rocket) == 0, "the engine is silent afterwards");
+    first.checks += p.checks; first.failures += p.failures;
+}
+
+// From Earth to the landing: the story, the launch and the trip, with keys and buttons only.
+void voyagePart(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
+    std::printf("From Earth\n");
+    using S = Game::Screen;
+    using End = rf::Launch::End;
+    using Part = rf::Launch::Part;
+    const std::string folder = first.dir + "/from_earth";
+    std::filesystem::remove_all(folder);
+    Game g(data, seed, 0, Game::Mode::Match, {}, {1, 1, false, false, true});
+    g.resize(w, h, density); g.edgePan = false; g.start(first.r); g.useHome(folder); g.edgePan = false; g.escMenu = true; g.showHelp = false; g.landingOn = g.guideOn = true; // as somebody new has it
+    g.audio = &Player::ears(); g.setVolume(2);
+    Player p{&g, first.r, first.dir};
+    const Sim& sim = g.sim();
+    p.frames(5); p.click(g.buttonPoint(501)); p.frames(2);
+    p.shot("80_where_to_begin");
+    p.check(g.settings.beginning == 2 && g.buttonPoint(146).x > 0 && g.buttonPoint(147).x > 0 && g.buttonPoint(148).x > 0, "the first match begins on Earth, and there is a choice");
+    p.tap(SDL_SCANCODE_RETURN); p.frames(2);
+    p.check(g.voyagePart() == 0 && g.voyagePage() == 0 && g.screen() == S::Landing && sim.tick() == 0, "Start tells the story, and the match waits");
+    for (SDL_Scancode k : {SDL_SCANCODE_F10, SDL_SCANCODE_H, SDL_SCANCODE_T, SDL_SCANCODE_B, SDL_SCANCODE_1, SDL_SCANCODE_I, SDL_SCANCODE_P, SDL_SCANCODE_F5, SDL_SCANCODE_DELETE, SDL_SCANCODE_X, SDL_SCANCODE_TAB}) p.tap(k);
+    p.frames(2);
+    p.check(g.voyagePart() == 0 && g.voyagePage() == 0 && !g.showHelp && listSaves(folder + "/saves").empty(), "the colony's keys do nothing on Earth");
+    const char* const pages[] = {"81_story_earth", "82_story_city", "83_story_dry", "84_story_rocket", "85_story_people"};
+    p.frames(170); p.shot(pages[0]);
+    p.check(p.wait(8, [&] { return g.voyagePage() == 1; }), "the story goes on by itself");
+    p.frames(170); p.shot(pages[1]);
+    p.tap(SDL_SCANCODE_ESCAPE); p.frames(60); p.shot("86_story_paused");
+    p.tap(SDL_SCANCODE_RETURN); p.frames(2);
+    p.check(g.voyagePage() == 1 && !g.flightPaused(), "Escape waits, and Return goes on");
+    p.click(g.buttonPoint(149)); p.frames(170); p.shot(pages[2]);
+    p.check(g.voyagePage() == 2, "a click shows the next picture");
+    p.tap(SDL_SCANCODE_SPACE); p.frames(170); p.shot(pages[3]);
+    p.tap(SDL_SCANCODE_RIGHT); p.frames(200); p.shot(pages[4]);
+    p.key(SDL_SCANCODE_SPACE, true); p.frames(100);
+    p.check(g.launching() && g.launching()->part == Part::Ready, "a key still held from the story does not start the engines");
+    p.key(SDL_SCANCODE_SPACE, false); p.frames(2); p.shot("87_on_the_pad");
+    p.tap(SDL_SCANCODE_SPACE); p.frames(130); p.shot("88_countdown");
+    p.check(g.launching()->part == Part::Countdown && g.launching()->engine > 0, "Space starts the count");
+    p.key(SDL_SCANCODE_D, true);
+    p.check(p.wait(40, [&] { return g.launching()->end == End::Lost; }), "turning right all the time loses the rocket");
+    p.key(SDL_SCANCODE_D, false); p.frames(12); p.shot("89_lost"); p.frames(110); p.shot("90_try_again");
+    p.check(g.voyagePart() == 1 && g.buttonPoint(143).x > 0 && g.settings.beginning == 2, "it only offers another try");
+    p.click(g.buttonPoint(143)); p.frames(3);
+    p.check(g.launching() && g.launching()->part == Part::Ready, "the second try starts on the pad again");
+    std::set<SDL_Scancode> held;
+    const auto hold = [&](SDL_Scancode k, bool on) { if (on == bool(held.count(k))) return; p.key(k, on); if (on) held.insert(k); else held.erase(k); };
+    const auto letGo = [&] { for (SDL_Scancode k : std::set<SDL_Scancode>(held)) hold(k, false); };
+    const struct { float at; const char* name; } moments[] = {{1.2f, "91_lift_off"}, {5, "92_away"}, {11, "93_climbing"}, {18, "94_above_the_clouds"}, {31, "95_second_stage"}, {42, "96_thin_air"}, {52, "97_black_sky"}};
+    size_t m = 0; bool dropShown = false, staged = false;
+    for (int i = 0; i < 120 * 60 && g.launching() && g.launching()->end == End::Flying; i++) {
+        const Launch l = *g.launching();
+        const Stick s = launchPilot(l);
+        hold(SDL_SCANCODE_SPACE, s.burn); hold(SDL_SCANCODE_D, s.lean > 0.5f); hold(SDL_SCANCODE_A, s.lean < -0.5f);
+        g.update(1.f / 60);
+        if (i % 6 == 5) g.render(p.r, false);
+        if (m < std::size(moments) && l.time > moments[m].at) p.shot(moments[m++].name);
+        if (!dropShown && l.part == Part::Drop && l.waited > 0.1f) { dropShown = true; p.shot("98_empty_stage"); }
+        if (!staged && l.part == Part::Second && l.fuel < 0.97f) { staged = true; p.shot("99_stage_dropped"); }
+    }
+    letGo();
+    p.check(g.launching() && g.launching()->end == End::Space, "flown with A, D and Space it reaches space");
+    if (g.launching()) std::printf("  in space after %.0f s, at %.1f km/s\n", double(g.launching()->time), double(g.launching()->speed / 1000));
+    p.frames(30); p.shot("99a_in_space");
+    p.check(p.wait(10, [&] { return g.voyagePart() == 2; }), "the trip follows");
+    p.frames(70); p.shot("99b_good_bye_earth"); p.frames(190); p.shot("99c_towards_mars");
+    bool near = false, mid = false;
+    p.key(SDL_SCANCODE_D, true); p.frames(150); p.shot("99d_off_course"); p.key(SDL_SCANCODE_D, false);
+    p.check(g.crossing() && !g.crossing()->onCourse(), "the ship can leave its course");
+    for (int i = 0; i < 90 * 60 && g.crossing() && !g.crossing()->there(); i++) {
+        const float s = tripPilot(*g.crossing());
+        hold(SDL_SCANCODE_D, s > 0.5f); hold(SDL_SCANCODE_A, s < -0.5f);
+        g.update(1.f / 60);
+        if (i % 6 == 5) g.render(p.r, false);
+        if (!mid && g.crossing()->way > 0.6f) { mid = true; p.shot("99e_half_way"); }
+        if (!near && g.crossing()->way > 0.97f) { near = true; p.shot("99f_mars"); }
+    }
+    letGo();
+    if (g.crossing()) std::printf("  at Mars after %.0f days\n", double(g.crossing()->days()));
+    p.check(g.crossing() && g.crossing()->there() && g.crossing()->days() > 212 && g.crossing()->days() < 260, "off course it takes longer, but it arrives");
+    p.frames(20); p.shot("99g_arrived");
+    p.check(p.wait(10, [&] { return g.flying(); }) && g.flying()->pos.y > 430 && sim.tick() == 0, "and the landing begins");
+    Settings kept; kept.load(folder + "/settings.ini");
+    p.check(kept.beginning == 1, "next time the story is not told again");
+    p.frames(70); p.shot("99h_the_landing");
+    p.tap(SDL_SCANCODE_ESCAPE); p.frames(2); p.click(g.buttonPoint(142)); p.frames(200);
+    const i32 metals = sim.data().colony.start[Metals];
+    p.check(g.playing() && g.voyagePart() < 0 && sim.tick() > 40 && sim.colony(0).whole(Metals) >= metals - 1 && sim.colony(0).whole(Metals) < metals + 40, "then the colony, on Mars");
+    p.shot("99i_the_colony");
+    // Skipping
+    const auto again = [&] { p.tap(SDL_SCANCODE_ESCAPE); p.frames(2); p.click(g.buttonPoint(509)); p.frames(2); p.click(g.buttonPoint(501)); p.frames(2); p.click(g.buttonPoint(146)); p.frames(2); p.tap(SDL_SCANCODE_RETURN); p.frames(2); };
+    again();
+    p.check(g.voyagePart() == 0 && g.settings.beginning == 2, "the story can be asked for again");
+    bool each = true;
+    for (int i = 1; i <= 3; i++) { p.click(g.buttonPoint(150)); p.frames(2); each = each && g.voyagePart() == i; }
+    p.check(each, "each part can be skipped with one click");
+    again();
+    p.click(g.buttonPoint(150)); p.frames(3); p.tap(SDL_SCANCODE_ESCAPE); p.frames(2); p.shot("99j_launch_paused"); p.click(g.buttonPoint(509)); p.frames(2);
+    p.check(g.screen() == S::Main && g.voyagePart() < 0 && g.settings.beginning == 2, "from the launch pad to the main menu");
+    p.click(g.buttonPoint(501)); p.frames(2); p.tap(SDL_SCANCODE_RETURN); p.frames(2); p.tap(SDL_SCANCODE_ESCAPE); p.frames(2); p.click(g.buttonPoint(142)); p.frames(3);
+    p.check(g.playing() && g.voyagePart() < 0 && g.screen() == S::None && g.settings.beginning == 0 && sim.colony(0).whole(Metals) == metals, "and everything can be skipped at once");
+    p.frames(60);
+    p.check(Player::ears().mixer().loopVolume(Sound::Rocket) == 0, "the engines are silent afterwards");
     first.checks += p.checks; first.failures += p.failures;
 }
 
@@ -893,7 +997,7 @@ void sharedPart(Player& first, const std::string& data, u64 seed, uint32_t w, ui
 }
 } // namespace
 
-int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string& assets, const std::string& data, uint32_t w, uint32_t h) {
+int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string& assets, const std::string& data, uint32_t w, uint32_t h, bool wayOnly) {
     Game g(data, seed, 0);
     r.init(nullptr, false, assets, g.ground());
     const float density = 2; // like a Retina screen, so points and pixels differ
@@ -901,6 +1005,14 @@ int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string
     g.edgePan = false;
     g.start(r);
     Player p{&g, r, dir};
+    if (wayOnly) {
+        Player::ears().load(assets + "/sounds");
+        voyagePart(p, data, seed, w, h, density);
+        landingPart(p, data, seed, w, h, density);
+        std::printf("From Earth to Mars: %d checks, %d failed\n", p.checks, p.failures);
+        r.shutdown();
+        return p.failures ? 1 : 0;
+    }
     const glm::vec2 view(float(w) / density, float(h) / density), mid = view * 0.5f;
     std::printf("Playtest, map %llu, %zu rovers\n", static_cast<unsigned long long>(seed), g.sim().units().size());
     p.frames(30);
@@ -1003,6 +1115,7 @@ int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string
     marsPart(p, data, seed, w, h, density);
     matchPart(p, data, seed, w, h, density);
     menuPart(p, data, seed, w, h, density);
+    voyagePart(p, data, seed, w, h, density);
     landingPart(p, data, seed, w, h, density);
     sharedPart(p, data, seed, w, h, density);
     { const Mixer& m = Player::ears().mixer(); std::printf("Heard:"); for (size_t i = 0; i < size_t(Sound::Engine); i++) std::printf(" %s %zu", Mixer::name(Sound(i)), m.played[i]); std::printf("; loudest sample %.2f\n", double(Player::ears().peak)); }

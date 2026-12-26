@@ -47,16 +47,30 @@ Useful options: `--rivals 2 --difficulty hard --seed 7` (start at once on map 7 
 
 ## How to play
 
+### From Earth to Mars
+
+Not in version 0.2.0. Your first match alone begins on Earth: five short pictures tell why people leave, then you fly the
+rocket up, steer across to Mars and land. About three and a half minutes in all.
+
+- **Story**: goes on by itself, or with Space or a click.
+- **Launch**: Space starts the engines. Follow the green path as it bends, with **A** and **D**. When the first stage is
+  empty, Space drops it (after 6 seconds it drops by itself). Leave the path and the rocket is lost: try again, as often as you like.
+- **Trip**: keep Mars in the ring with A and D. Off course it only takes longer.
+- "Skip" at the top right jumps to the next part, and **Esc** offers to skip everything.
+- "Begin" on the start screen chooses: on Earth, at the landing, or on Mars. The story is told once by itself; after the
+  first landing, matches begin on Mars unless you choose otherwise. Shared matches always do.
+
+The numbers are in `data/voyage.ini`.
+
 ### Landing the ship
 
-Not in version 0.2.0. Your first match alone begins above the landing site: bring the ship down inside the green circle.
+Bring the ship down inside the green circle.
 
 - Hold **Space** (or W) to fire the engine. **A** and **D** (or the arrows) lean the ship, and the engine then pushes it that way.
 - Let it fall, and brake when the falling speed turns yellow. A line above the instruments says what to do next.
 - **Clean** (falling at most 3 m/s, 2 m/s sideways, upright): 40 extra metals. **Rough** (up to 7 and 4.5 m/s): no extra, no harm.
 - Outside the circle or harder than that, the ship is lost and you try again, as often as you like. It never ends the game.
-- **Esc** pauses, and skips the landing if you wish. After the first time it is off; "Land the ship yourself" on the
-  start screen brings it back. Shared matches begin on the ground.
+- **Esc** pauses, and skips the landing if you wish.
 
 The colony always stands at the middle of the circle, wherever in it you came down. The numbers are in `data/landing.ini`.
 
@@ -203,7 +217,7 @@ Every sound is computed by `tools/make_sounds.py`, which needs only Python; noth
 | Number (twice) | Select a group (and go to it) |
 | F10, the three bars at the top right, or Esc with nothing selected | Menu |
 | F5 | Quick save |
-| Space or W, A and D | While landing: fire the engine, lean |
+| Space or W, A and D | On the way to Mars: engines, turn or lean |
 | Space / X / Esc | Center on selection / stop / clear selection |
 | F / P / H | Full screen / speed display / this list |
 
@@ -228,14 +242,14 @@ macOS may reserve Ctrl+number for switching desktops; Option+number does the sam
 ctest --test-dir build -j 4
 ```
 
-85 tests, one to three minutes: the landing (flown by the computer on 20 maps, and by 400 clumsy imitation players), rules and repeatability, 500 rovers through a gap, 500 rovers across
+86 tests, one to three minutes: the launch (30 flights by the computer, 400 by imitation players) and the trip, the landing (flown by the computer on 20 maps, and by 400 clumsy imitation players), rules and repeatability, 500 rovers through a gap, 500 rovers across
 30 random maps, crews, gathering, placing, building, power, batteries, needs, weather, meteors and repairs, ages, research,
 camera and selection, a graphics check, sound files and mixing, fog, key sites, every way to win and to lose, fair landings on
 16 maps, whole matches between computer colonies at each difficulty, saving and going on
 exactly alike, damaged files, shared matches with delays, slow computers, people leaving and nonsense from strangers, a whole opening of 29 minutes on three maps played by commands
 (nobody may be lost), and a playtest that plays by itself with simulated clicks and keys (from landing
 to a small colony with research, then a night and a storm, then meteors, a repair, the reactor, the first steps and all ages, then matches with a win, a defeat and a lost colony, then every menu, saving,
-loading and deleting, then the landing: crashed, tried again, flown cleanly and skipped; then a match shared by two games) and saves pictures in `build/playtest`.
+loading and deleting, then the way from Earth: the story, a lost rocket, the launch, the trip and every way to skip; the landing: crashed, tried again, flown cleanly and skipped; then a match shared by two games) and saves pictures in `build/playtest`.
 
 A crowd passes if every rover stops and at least 98% are within 25 m of their own place.
 Late arrivals often stop at the edge of the group instead of driving right in: about one in eight
@@ -258,7 +272,8 @@ on map 2 the unluckiest colony lost 20, 20 and 10, another 7 and 15; on map 12 t
 
 ### Speed
 
-The landing, 3456x2234: 5.5 ms a frame, slowest 1% 7.2 ms; in a 2880x1800 window 120 frames/s (`--bench --landing`, `--landing --seconds 12`).
+From Earth to Mars, 3456x2234, a frame on average / slowest 1%: story 4.7 / 6.4 ms, launch 6.4 / 7.8 ms, trip 2.7 / 6.1 ms,
+landing 5.5 / 7.0 ms (`--bench --story`, `--launch`, `--trip`, `--landing`). In a 2880x1800 window launch and trip held 120 frames/s.
 
 Version 0.2.0, measured in turn with the version before: a match of 3 colonies after 40 minutes, 3456x2234, 7.3 to 9.4 ms
 a frame (106 to 137 frames/s) against 6.6 to 10.5 ms; the slowest 1% 12 to 27 ms against 11 to 19 ms. 1000 driving rovers in a
@@ -307,6 +322,8 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 
 ## Known limits
 
+- The launch is a game, not a simulation: real rockets take about nine minutes to orbit, and nothing here is to scale in time.
+- The sounds of launch and trip are those of the landing and the colony; there is no music and no voice.
 - The landing is flown in one plane, left and right only, and the ship passes through boulders.
 - The computer players rarely win by key sites and hardly ever by terraforming at the present numbers; you can.
 - Saved games of version 0.1.0 cannot be loaded, and both sides of a shared match need the same version.
@@ -334,6 +351,9 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 
 ## Not tested
 
+- Whether story, launch and trip are fun, and how hard the launch is for a person. Imitation players, careful and clumsy, lost none
+  of 400 flights; letting go of the keys loses the rocket after 27 seconds.
+- Earth and space on Windows: the new shader has only run on a Mac.
 - Whether the landing is fun, and how hard it is for a person. Imitation players with slow reactions landed 200 times out of 200
   when careful (a third cleanly) and crashed 85 times out of 200 when hasty.
 - The Mac app on any other Mac, or on a macOS older than 27.2 (it is built for 13 and newer, and the compiler checks that).
@@ -374,4 +394,6 @@ notice stays with it. That covers everything made for this game: code, models, s
 | App icon and install window | Made for this game (text in Inter), `tools/make_icon.py`, `tools/make_dmg_background.swift` | - |
 | All sounds | Made for this game, `tools/make_sounds.py` | - |
 | Rover, rock and space suit models | Made for this game, `tools/make_models.py` | - |
+| Rocket, launch tower, city blocks, oil pump, dead tree | Made for this game, `tools/make_earth.py` | - |
+| Earth, Mars, sky, clouds and stars | Calculated while playing, `shaders/earth.frag.hlsl` | - |
 | Lander, buildings, meteor, lamps, mast, plants, deposits, carried rocks, pipes, key-site mast and menu pictures | Made for this game, `tools/make_buildings.py` | - |

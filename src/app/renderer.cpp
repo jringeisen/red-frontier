@@ -146,6 +146,7 @@ void Renderer::makePipelines() {
     pGlass_ = make({"mesh.vert", "glass.frag", {0, 1}, {1, 1}, mb, ma, kHdr, true, true, false, true});
     pRock_ = make({"mesh.vert", "rock.frag", {0, 1}, {5, 1}, mb, ma, kHdr, true, true, true, false, false, true});
     pSky_ = make({"fullscreen.vert", "sky.frag", {}, {0, 2}, {}, {}, kHdr, true, true, false, false});
+    pEarth_ = make({"fullscreen.vert", "earth.frag", {}, {2, 2}, {}, {}, kHdr, true, true, false, false});
     pDecal_ = make({"decal.vert", "decal.frag", {0, 1}, {0, 1}, {{0, sizeof(DecalVertex), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0}}, {{0, 0, F3, 0}, {1, 0, F4, 12}, {2, 0, F4, 28}}, kHdr, true, true, false, true});
     pDust_ = make({"dust.vert", "dust.frag", {0, 1}, {0, 0}, {{0, sizeof(DustSprite), SDL_GPU_VERTEXINPUTRATE_INSTANCE, 0}}, {{0, 0, F4, 0}, {1, 0, F4, 16}}, kHdr, true, true, false, true, false, false, SDL_GPU_PRIMITIVETYPE_TRIANGLESTRIP});
     pLamp_ = make({"lamp.vert", "lamp.frag", {0, 1}, {0, 0}, {{0, sizeof(Lamp), SDL_GPU_VERTEXINPUTRATE_INSTANCE, 0}}, {{0, 0, F4, 0}, {1, 0, F4, 16}}, kHdr, false, false, false, true, false, false, SDL_GPU_PRIMITIVETYPE_TRIANGLESTRIP, true});
@@ -205,11 +206,12 @@ void Renderer::addTrack(const DecalVertex q[4]) { trackNew_.insert(trackNew_.end
 void Renderer::fitShadow(const Camera& cam, const Ground& g, FrameU& f) const {
     // Cover the ground in view, but not all the way to the horizon.
     const glm::vec3 sun = glm::normalize(glm::vec3(f.sunDir));
+    const auto at = [&](float x, float z) { return back.kind > 0 ? back.base : g.height(x, z); };
     const float reach = cam.dist * 2.4f + 70;
     glm::vec2 lo(1e9f), hi(-1e9f);
     for (float y : {0.f, 0.5f, 1.f}) for (float x : {0.f, 0.5f, 1.f}) {
         const glm::vec3 d = cam.ray({x * cam.viewport.x, y * cam.viewport.y});
-        float t = d.y < -0.01f ? (cam.eye.y - g.height(cam.focus.x, cam.focus.y) + 6) / -d.y : reach;
+        float t = d.y < -0.01f ? (cam.eye.y - at(cam.focus.x, cam.focus.y) + 6) / -d.y : reach;
         t = std::min(t, reach);
         const glm::vec3 p = cam.eye + d * t;
         lo = glm::min(lo, glm::vec2(p.x, p.z)); hi = glm::max(hi, glm::vec2(p.x, p.z));
@@ -217,7 +219,7 @@ void Renderer::fitShadow(const Camera& cam, const Ground& g, FrameU& f) const {
     const glm::vec2 mid = (lo + hi) * 0.5f;
     float radius = glm::length(hi - lo) * 0.5f + 8;
     radius = std::exp2(std::ceil(std::log2(radius) * 4) / 4);           // few distinct sizes, so edges do not crawl
-    const glm::vec3 centre(mid.x, g.height(mid.x, mid.y), mid.y);
+    const glm::vec3 centre(mid.x, at(mid.x, mid.y), mid.y);
     const glm::mat4 look = glm::lookAt(glm::vec3(0), -sun, glm::vec3(0, 1, 0));
     glm::vec3 c = glm::vec3(look * glm::vec4(centre, 1));
     const float texel = 2 * radius / float(kShadowSize);
@@ -331,7 +333,7 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
     f.sunDir = glm::vec4(glm::normalize(air.sunDir), 0);
     f.sunColor = glm::vec4(air.sun, 0);
     f.misc = {air.haze, 1.f / float(rw_), 1.f / float(rh_), air.exposure};
-    f.skyLow = glm::vec4(air.low, air.glow); f.skyHigh = glm::vec4(air.high, air.stars); f.ambient = glm::vec4(air.ambient, air.storm);
+    f.skyLow = glm::vec4(air.low, air.glow); f.skyHigh = glm::vec4(air.high, air.stars); f.ambient = glm::vec4(air.ambient, air.storm); f.place = {back.kind > 0 ? 1.f : 0.f, back.fire, 0, 0};
     f.lightArea = {cam.focus.x, cam.focus.y, 1.f / std::clamp(cam.dist * 2.4f + 50, 80.f, 800.f), lamps.empty() ? 0.f : air.lamps};
     fitShadow(cam, g, f);
 
@@ -439,10 +441,10 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
         s.viewProj = f.lightVP;
         SDL_PushGPUVertexUniformData(cb, 0, &s, sizeof s);
         SDL_GPURenderPass* rp = SDL_BeginGPURenderPass(cb, nullptr, 0, &dt);
-        SDL_BindGPUGraphicsPipeline(rp, pTerrainSh_);
-        drawTerrain(cb, rp, cam, g, &f.lightVP);
+        const bool mars = back.kind <= 0;
+        if (mars) { SDL_BindGPUGraphicsPipeline(rp, pTerrainSh_); drawTerrain(cb, rp, cam, g, &f.lightVP); }
         SDL_BindGPUGraphicsPipeline(rp, pMeshSh_);
-        drawRocks(rp, cam, g, &f.lightVP);
+        if (mars) drawRocks(rp, cam, g, &f.lightVP);
         drawUnits(rp, true);
         drawBatches(rp, crewCast_);
         SDL_BindGPUGraphicsPipeline(rp, pModelSh_);
@@ -477,18 +479,27 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
         SDL_BindGPUGraphicsPipeline(rp, pMesh_);
         SDL_BindGPUFragmentSamplers(rp, 0, few, 3);
         drawBatches(rp, solid_);
+        const bool mars = back.kind <= 0;
+        if (mars) {
         SDL_BindGPUGraphicsPipeline(rp, pRock_);
         SDL_BindGPUFragmentSamplers(rp, 0, tex, 5);
         drawRocks(rp, cam, g, nullptr);
         SDL_BindGPUGraphicsPipeline(rp, pTerrain_);
         SDL_BindGPUFragmentSamplers(rp, 0, tex, 6);
         drawTerrain(cb, rp, cam, g, nullptr);
-        SDL_BindGPUGraphicsPipeline(rp, pSky_);
+        }
+        SDL_BindGPUGraphicsPipeline(rp, mars ? pSky_ : pEarth_);
         const glm::mat4 inv = glm::inverse(cam.viewProj);
-        SDL_PushGPUFragmentUniformData(cb, 1, &inv, sizeof inv);
+        if (mars) SDL_PushGPUFragmentUniformData(cb, 1, &inv, sizeof inv);
+        else {
+            const struct { glm::mat4 inv; glm::vec4 what, where, ball[2]; } u{inv, {back.kind, back.height, 2 * std::tan(Camera::kFov / 2) / float(rh_), back.smog}, {back.shift.x, back.shift.y, back.spin, f.lightArea.w},
+                {glm::vec4(back.ball[0].centre, back.ball[0].mars), glm::vec4(back.ball[1].centre, back.ball[1].mars)}};
+            SDL_PushGPUFragmentUniformData(cb, 1, &u, sizeof u);
+            SDL_BindGPUFragmentSamplers(rp, 0, few, 2);
+        }
         SDL_DrawGPUPrimitives(rp, 3, 1, 0, 0);
         SDL_BindGPUGraphicsPipeline(rp, pDecal_);
-        if (trackUsed_) {
+        if (trackUsed_ && mars) {
             SDL_GPUBufferBinding vb{trackVb_, 0}, ib{trackIb_, 0};
             SDL_BindGPUVertexBuffers(rp, 0, &vb, 1);
             SDL_BindGPUIndexBuffer(rp, &ib, SDL_GPU_INDEXELEMENTSIZE_32BIT);

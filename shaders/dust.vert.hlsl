@@ -10,6 +10,7 @@ Out main(uint id : SV_VertexID, float4 a : TEXCOORD0, float4 b : TEXCOORD1) {
     float3 wp = a.xyz + (r * q.x + u * q.y) * a.w;
     float fwd = pow(saturate(dot(-f, sunDir.xyz)), 4.0);
     float3 lit = float3(0.375, 0.195, 0.110) * (float3(0.62, 0.5, 0.45) * ambient.rgb + sunColor.rgb * 0.22) + float3(0.30, 0.32, 0.36) * fwd * skyLow.w;
+    lit = lerp(lit, float3(0.80, 0.80, 0.80) * (float3(0.34, 0.38, 0.46) * ambient.rgb + sunColor.rgb * 0.17) + float3(5.0, 1.9, 0.5) * saturate(place.y), place.x);
     Out o;
     o.pos = mul(viewProj, float4(wp + f * a.w * 0.5, 1));
     o.uva = float4(c, b.y, floor(b.w * 7.0));

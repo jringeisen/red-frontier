@@ -2,7 +2,7 @@
 #pragma once
 #include "app/audio.h"
 #include "app/renderer.h"
-#include "client/landing.h"
+#include "client/voyage.h"
 #include "client/savefile.h"
 #include "client/selection.h"
 #include "net/session.h"
@@ -86,9 +86,15 @@ public:
     bool escMenu = false;                     // Escape opens the menu when there is nothing left to cancel
     bool guideOn = false;                     // the first steps may be shown
     // The landing before a solo match (flight.cpp)
-    bool landingOn = false;                   // may be offered
+    bool landingOn = false;                   // the way to Mars may be offered
     bool autoFly = false;                     // tests and pictures: the computer steers
-    void flyNow();
+    void flyNow(int part = 3);               // 0 story, 1 launch, 2 trip, 3 landing
+    enum class VoyagePart { Story, Launch, Trip };
+    bool flightPaused() const;
+    int voyagePart() const { return voyage_ ? int(voyage_->part) : flight_ ? 3 : -1; }
+    int voyagePage() const { return voyage_ ? voyage_->page : -1; }
+    const rf::Launch* launching() const { return voyage_ && voyage_->part == VoyagePart::Launch ? &voyage_->launch : nullptr; }
+    const Trip* crossing() const { return voyage_ && voyage_->part == VoyagePart::Trip ? &voyage_->trip : nullptr; }
     const rf::Landing* flying() const;        // null when there is none
     float flightHeight() const;
     bool netHere = false;                     // tests: only this computer
@@ -137,13 +143,39 @@ private:
         float after = 0;                      // seconds since touchdown
         float dist = 0, dust = 0;
         bool paused = false, lowFuel = false;
+        float fadeIn = 0;                     // seconds, after the trip
     };
+    // voyage.cpp
+    struct Voyage {
+        VoyagePart part;
+        int page;                             // of the story
+        rf::Launch launch; Trip trip;
+        float age = 0, after = 0;             // seconds in this part or page, and since its end
+        float along = 30, dist = 0;           // camera: how far up the rocket it looks, and from where
+        float dropped = 99, dropAxis = 0;     // the empty stage: seconds since, and where it pointed
+        float smokeDebt = 0, crossed = 0;
+        bool paused = false;
+    };
+    void startVoyage(int part);
+    void nextPart();
+    void nextPage();
+    void pressVoyage(int action);
+    bool voyageKey(SDL_Scancode k);
+    void updateVoyage(float dt);
+    void filmVoyage(float dt);
+    void drawVoyage(Renderer& r);
+    void drawVoyageUi(UiCanvas& ui);
+    glm::vec3 rocketAt() const;
+    std::unique_ptr<Voyage> voyage_;
+    VoyageRules voyageRules_;
+    void startBeginning();                    // from where the settings say
+    bool coming() const { return flight_ || voyage_; } // nobody is on Mars yet
     void startLanding();
     void finishLanding(bool clean);
     void pressLanding(int action);
     void pauseLanding();
     bool landingKey(SDL_Scancode k);
-    bool flightPaused() const;
+
     void updateLanding(float dt);
     void filmFlight(float dt);
     void drawFlight(Renderer& r);
@@ -266,7 +298,7 @@ private:
     std::vector<Rect> panels_;                // interface areas that swallow clicks
     bool overPanel(glm::vec2 p) const { for (const Rect& r : panels_) if (p.x >= r.x && p.y >= r.y && p.x < r.x + r.w && p.y < r.y + r.h) return true; return false; }
     // Colony view
-    enum Action { TakeDown = 100, IdleRovers = 101, Progress = 102, Advance = 103, Train = 104, Rivals = 110, Level = 120, Begin = 130, KeepPlaying = 131, Again = 132, Leave = 133, Volume = 134, Back = 135, MapLess = 136, MapMore = 137, MapRandom = 138, GuideOff = 139, GuideOn = 140, LandingChoice, LandingSkip, LandingRetry, LandingGo, LandingPause, Study = 200,
+    enum Action { TakeDown = 100, IdleRovers = 101, Progress = 102, Advance = 103, Train = 104, Rivals = 110, Level = 120, Begin = 130, KeepPlaying = 131, Again = 132, Leave = 133, Volume = 134, Back = 135, MapLess = 136, MapMore = 137, MapRandom = 138, GuideOff = 139, GuideOn = 140, LandingSkip = 142, LandingRetry, LandingGo, LandingPause, FromEarth, FromLanding, FromMars, VoyagePage, VoyageSkip, Study = 200,
         InfoBuilding = 300, InfoTech = 340, InfoIce = 380, InfoRegolith, InfoMetals, InfoPower, InfoOxygen, InfoFood, InfoPeople, InfoSky, InfoRover, InfoSite, CloseInfo = 399,
         OpenMenu = 500, NewGame, Continue, SharedGame, LoadList, OpenSettings, Resume, SaveNow, QuickSave, ToMain, HostGame, JoinGame, TypeName, TypeAddress, StartShared, PageBack, PageOn, ScrollEdge, FullScreen, DeleteNo,
         SetVolume = 530, SetLarge = 535, Computers = 540, Slot = 550, SlotDelete = 560, SlotDeleteYes = 570, FoundGame = 580 }; // 1..n: choose that building type
@@ -335,5 +367,5 @@ private:
     float skyTime_ = -1, stormShown_ = 0; bool skyStorm_ = false;
     std::string toast_; float toastAge_ = 99;
 };
-int runPlaytest(Renderer& r, u64 seed, const std::string& outDir, const std::string& assetDir, const std::string& dataDir, uint32_t w, uint32_t h);
+int runPlaytest(Renderer& r, u64 seed, const std::string& outDir, const std::string& assetDir, const std::string& dataDir, uint32_t w, uint32_t h, bool wayOnly = false); // wayOnly: just from Earth to Mars
 } // namespace rf
