@@ -131,6 +131,9 @@ void colonyPart(Player& first, const std::string& data, u64 seed, uint32_t w, ui
     p.check(place("solar", true, "09_can_place"), "a click on a good spot places it");
     p.check(metals() == before - 30, "and it is paid for");
     p.check(p.wait(40, [&] { return sim.buildings()[1].progress > sim.data().buildings[1].buildTicks * 50; }), "rovers drive over and build");
+    int builders = 0;
+    for (const Unit& u : sim.units()) for (int k = 0; k < kCrew; k++) builders += u.work.job == Job::Build && crewPose(u.work, k, sim.data().colony.loadTicks).what == CrewPose::Working;
+    p.check(builders >= 1, "their crews get out to build");
     p.shot("10_building_site");
     p.check(p.wait(40, [&] { return sim.buildings()[1].done; }) && sim.colony(0).powerMake == 50, "it finishes and adds 30 kW");
     p.frames(4);

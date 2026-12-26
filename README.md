@@ -125,8 +125,8 @@ measured in turn with step 3 for a fair comparison; each figure is the better of
 | Crowd (160 m) | 7.98 ms | 8.28 ms (121 frames/s) | 12.53 ms |
 | Whole area (340 m) | 5.19 ms | 5.35 ms (187 frames/s) | 11.61 ms |
 
-Other scenes, worst view of each (average / slowest 1%): the same crowd at night with headlights
-15.09 / 29.43 ms; through a base of 40 buildings in a storm 8.58 / 16.06 ms; 500 rovers gathering with up to
+Other scenes, worst view of each (average / slowest 1%): the crowd driving through a base of
+40 buildings at night with all lamps and headlights 7.39 / 12.53 ms, and in a storm 8.58 / 16.06 ms; 500 rovers gathering with up to
 136 people outside 9.18 / 14.23 ms by day and 9.12 / 12.82 ms at night (`--bench --base 14 --crews`).
 Placing a building while 500 rovers drive takes one step of up to 18 ms, and the placing preview adds
 0.4 ms a frame (14 ms at worst).
@@ -142,6 +142,7 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 - One deposit gets crowded: 3 rovers bring about 25 a minute each, 20 bring 20 each, 100 only 8 each.
 - Crews belong to their rover. The people counted in the bar live and work indoors and are not drawn.
 - Crews walk in a straight line: with many rovers at one deposit they can walk through each other or a rover.
+- In small windows the ages panel covers part of the messages at the top left.
 - When the stores are full, loaded rovers wait beside them.
 - The airlocks on the dome are decoration. Pipes lay themselves, are drawn straight and rovers drive over them.
 - In small windows the text in the build menu gets small.
@@ -149,6 +150,8 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 ## Not tested
 
 - Automatic resolution on a machine slow enough to need it. The switching itself is tested.
+- The playtest with clicks builds its colony under a calm afternoon sky; it sees night and a storm on a
+  ready-made base with a shortened day. The real day and storms were played by commands only.
 - How the balance feels to a person. The longest automatic game is 29 minutes and reaches the third age;
   the fourth has been tested only with supplies handed out.
 - Windows (the new shaders have not been compiled for Direct3D 12 either), any M1 or Intel Mac, and any other graphics chip.
