@@ -311,7 +311,7 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 | ENet 1.3.18 | https://github.com/lsalzman/enet | MIT |
 | Ground and rock textures: `gravelly_sand`, `sandy_gravel_02`, `red_laterite_soil_stones`, `cliff_side` | https://polyhaven.com/textures | CC0 |
 | Interface font image, made from Inter | https://rsms.me/inter, copy shipped with Blender | SIL Open Font License 1.1, text in `assets/ui/OFL-1.1.txt`. Copyright The Inter Project Authors |
-| App icon and install window | Made for this game, `tools/make_icon.py`, `tools/make_dmg_background.swift` | - |
+| App icon and install window | Made for this game (text in Inter), `tools/make_icon.py`, `tools/make_dmg_background.swift` | - |
 | All sounds | Made for this game, `tools/make_sounds.py` | - |
 | Rover, rock and space suit models | Made for this game, `tools/make_models.py` | - |
 | Lander, buildings, deposits, carried rocks, pipes, key-site mast and menu pictures | Made for this game, `tools/make_buildings.py` | - |
