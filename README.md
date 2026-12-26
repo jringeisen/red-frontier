@@ -2,10 +2,12 @@
 
 A real-time strategy game about settling Mars, written in C++20 without a game engine.
 
-**Current state: step 4 of 6.** Mars terrain, camera, rovers, crews in space suits, gathering,
+**Current state: step 5 of 6.** Mars terrain, camera, rovers, crews in space suits, gathering,
 building, power, the needs of people, ages, research, day and night, dust storms, computer rivals,
-fog of war, key sites, winning and losing, a small map, information cards and sound effects. There are no meteors, music, full menus,
-saving or multiplayer yet.
+fog of war, key sites, winning and losing, a small map, information cards, sound effects, menus, saved games
+and matches for 2 to 4 people over a network. There are no meteors or music yet, and no installable app.
+
+![The main menu](screenshots/menu.png)
 
 ![A match by night](screenshots/match.png)
 
@@ -28,7 +30,7 @@ cmake -S . -B build -G Ninja && cmake --build build
 build/red_frontier
 ```
 
-Useful options: `--seed 7` (another map), `--rivals 2 --difficulty hard` (start at once instead of choosing on screen), `--units 500` (a crowd), `--help` (all options).
+Useful options: `--rivals 2 --difficulty hard --seed 7` (start at once on map 7 instead of choosing on screen), `--load FILE`, `--host`, `--join ADDRESS`, `--home DIR` (keep saved games and settings there), `--units 500` (a crowd), `--help` (all options).
 
 ## How to play
 
@@ -62,7 +64,7 @@ Greenhouses and refineries leave a small reserve of ice and regolith for you to 
 
 ### Rivals and winning
 
-The first screen asks for 0 to 3 computer rivals and a difficulty. The first colony to do one of these wins:
+"New game" asks for a map, 0 to 3 computer rivals and a difficulty. The same map number always gives the same map. The first colony to do one of these wins:
 
 - have **50 people**;
 - make Mars breathable: **atmosphere plants** at full power for 25 minutes in all (two plants need half the time);
@@ -80,6 +82,33 @@ There is no fighting. Rivals compete for deposits, for ground and for key sites.
 as you, pay the same prices and see no more than you do. Difficulty changes how fast they decide, how many
 rovers they aim for and how hard they go for key sites. All of this is in `data/match.ini`.
 
+## Saving
+
+Open the menu (F10, the three bars at the top right, or Esc when nothing is selected) and choose "Save game", or
+press F5 for the quick save, which has one place and is overwritten each time. The game also keeps automatic copies
+every 5 minutes and when you leave a match; the last three stay. "Continue" in the main menu takes up the newest of
+all. A loaded game goes on exactly as it would have, with your view, groups and what you remember of the map.
+Saves and settings are in `~/Library/Application Support/Red Frontier/Red Frontier`. A damaged file is refused.
+A save from a version with other buildings, ages or research may not load.
+
+## Playing with others
+
+2 to 4 people, each on their own computer with the same version of the game:
+
+1. One chooses "Play with others", then "Host a game", and picks the map and any computer rivals.
+2. The others choose "Play with others". The game shows up in the list if they are on the same network;
+   otherwise they type the address shown on the host's screen.
+3. The host presses Start.
+
+- macOS may ask whether to allow incoming connections or to find devices on the network. Sharing needs both.
+- Over the internet the host's router must pass on UDP port 47630. This has not been tried. Anyone who knows the
+  address can then join until the match starts, and nothing is encrypted.
+- Everybody computes the same match; only orders travel. If one computer falls behind the others wait for it.
+- Menus do not stop a shared match. If somebody leaves, the computer runs their colony. If the host leaves,
+  everybody else can play on alone.
+- You can save a copy of a shared match, but only go on with it alone. Nobody can join a running match.
+
+To try it on one Mac, start the game twice (`build/red_frontier --home /tmp/second` for the second) and join `127.0.0.1`.
 
 **Windows:** the code and build files are written for Windows too (Direct3D 12, shaders compiled
 with `dxc` from the Windows SDK), but this has never been built or run there.
@@ -113,6 +142,8 @@ Every sound is computed by `tools/make_sounds.py`, which needs only Python; noth
 | Q and E, or drag with the middle button | Turn the camera |
 | Ctrl, Cmd or Option + number | Save the selection as a group |
 | Number (twice) | Select a group (and go to it) |
+| F10, the three bars at the top right, or Esc with nothing selected | Menu |
+| F5 | Quick save |
 | Space / X / Esc | Center on selection / stop / clear selection |
 | F / P / H | Full screen / speed display / this list |
 
@@ -122,7 +153,8 @@ macOS may reserve Ctrl+number for switching desktops; Option+number does the sam
 
 - `src/sim` - the game rules. Whole numbers only, 20 steps a second, no window or graphics.
   Everything that happens is a command, so the same seed and commands give the same game.
-- `src/client` - camera, picking, selection, drawn ground. Testable without a window.
+- `src/client` - camera, picking, selection, drawn ground, saved files. Testable without a window.
+- `src/net` - shared matches: the host collects orders into turns, 10 a second, and everybody plays the same turns.
 - `src/app` - window, input, drawing (SDL3 GPU), the playtest and the speed test.
 - `data/*.ini` - rover, map, building, gathering, needs, weather, age, research and match numbers; edit and restart, no rebuild needed.
 - `shaders` - one HLSL set for Metal and Direct3D 12.
@@ -135,12 +167,14 @@ macOS may reserve Ctrl+number for switching desktops; Option+number does the sam
 ctest --test-dir build -j 4
 ```
 
-63 tests, one to three minutes: rules and repeatability, 500 rovers through a gap, 500 rovers across
+80 tests, one to three minutes: rules and repeatability, 500 rovers through a gap, 500 rovers across
 30 random maps, crews, gathering, placing, building, power, batteries, needs, weather, ages, research,
 camera and selection, a graphics check, sound files and mixing, fog, key sites, every way to win and to lose, fair landings on
-16 maps, whole matches between computer colonies at each difficulty, a whole opening of 29 minutes on three maps played by commands
+16 maps, whole matches between computer colonies at each difficulty, saving and going on
+exactly alike, damaged files, shared matches with delays, slow computers, people leaving and nonsense from strangers, a whole opening of 29 minutes on three maps played by commands
 (nobody may be lost), and a playtest that plays by itself with simulated clicks and keys (from landing
-to a small colony with research, then a night and a storm, then matches with a win, a defeat and a lost colony) and saves pictures in `build/playtest`.
+to a small colony with research, then a night and a storm, then matches with a win, a defeat and a lost colony, then every menu, saving,
+loading and deleting, then a match shared by two games) and saves pictures in `build/playtest`.
 
 A crowd passes if every rover stops and at least 98% are within 25 m of their own place.
 Late arrivals often stop at the edge of the group instead of driving right in: about one in eight
@@ -163,6 +197,10 @@ with 2 rivals one colony on map 7 lost 1 (Easy) and 3 (Normal), the others nobod
 on dry ground: on map 2 one colony lost 20 at every difficulty and another 4 to 13, and on map 9 one lost 12 on Easy.
 
 ### Speed
+
+Step 5 runs as fast as the version before it: 500 driving rovers in a 2880x1800 window, taken in turn on battery
+power, 113 to 115 frames/s for both. Two copies sharing a match on one Mac each held 120 frames/s.
+A saved game is 1.5 to 19 KB. Another map is ready in about 0.1 s.
 
 Step 4, a match of 4 colonies after 40 minutes (63 rovers, 109 buildings), 3456x2234 at full 3D resolution:
 
@@ -206,7 +244,6 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 - The computer players never win by terraforming or key sites at the present numbers; you can.
 - A computer colony that lands far from ice can stay small.
 - Difficulty is not a promise on every map: a crowded map can hold a Hard rival back.
-- "Play again" uses the same map. Another map needs `--seed` until the menus come.
 - In a narrow window the scores hide while the controls list is open, and the small map moves to the left.
 
 - Gaps narrower than about 8 m count as closed, because crowds wedge there. Nothing on screen
@@ -216,7 +253,8 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 - Crews belong to their rover. The people counted in the bar live and work indoors and are not drawn.
 - Crews walk in a straight line: with many rovers at one deposit they can walk through each other or a rover.
 - In small windows the ages panel covers part of the messages at the top left, and a research card covers part of that panel.
-- The sound setting is not remembered between games yet.
+- Names and addresses take plain Latin letters only.
+- In a small window "Large" can make the interface only a little larger, because the panels must still fit.
 - When the stores are full, loaded rovers wait beside them.
 - The airlocks on the dome are decoration. Pipes lay themselves, are drawn straight and rovers drive over them.
 - In small windows the text in the build menu gets small.
@@ -226,11 +264,12 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 - Automatic resolution on a machine slow enough to need it. The switching itself is tested.
 - The playtest with clicks builds its colony under a calm afternoon sky; it sees night and a storm on a
   ready-made base with a shortened day. The real day and storms were played by commands only.
-- How the balance feels to a person, above all whether Easy is easy enough: no person has played against the rivals.
+- How the balance feels to a person, above all whether Easy is easy enough.
 - Windows (the new shaders have not been compiled for Direct3D 12 either), any M1 or Intel Mac, and any other graphics chip.
-- That two different kinds of processor compute exactly the same game (multiplayer needs this).
-- How the sounds are to the ear. They were checked by number only (loudness, clean ends, no cutting off, at the right
-  moment); nobody has listened to them yet.
+- A shared match between two real computers, over Wi-Fi or the internet. It was tested with two copies on one Mac and with
+  made-up delays. Finding games was tested on one Mac only. More than two people were tested without the drawn game only.
+- That two different kinds of processor compute exactly the same game (multiplayer needs this). If they ever differ,
+  the match notices and everybody plays on alone.
 - The thread that feeds the loudspeaker has had no thread check of its own.
 - Memory and thread checks (AddressSanitizer, ThreadSanitizer) found nothing in the rules or in one playtest,
   but have not run over a whole long match.
@@ -244,6 +283,7 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 | GLM 1.0.3 | https://github.com/g-truc/glm | MIT |
 | cgltf, commit 85cd623 | https://github.com/jkuhlmann/cgltf | MIT |
 | stb_image, stb_image_write, commit 2186693 | https://github.com/nothings/stb | MIT or public domain |
+| ENet 1.3.18 | https://github.com/lsalzman/enet | MIT |
 | Ground and rock textures: `gravelly_sand`, `sandy_gravel_02`, `red_laterite_soil_stones`, `cliff_side` | https://polyhaven.com/textures | CC0 |
 | Interface font image, made from Inter | https://rsms.me/inter, copy shipped with Blender | SIL Open Font License 1.1, text in `assets/ui/OFL-1.1.txt`. Copyright The Inter Project Authors |
 | All sounds | Made for this game, `tools/make_sounds.py` | - |

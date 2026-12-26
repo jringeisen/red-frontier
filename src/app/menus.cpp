@@ -8,11 +8,11 @@ namespace rf {
 static const uint32_t kSolid = rgba(0x120d0b, 0.94f), kText = rgba(0xf6ece4), kDim = rgba(0xcdb9ab), kAccent = rgba(0x7dffd0), kWarn = rgba(0xffc861);
 enum Typing { TName = 1, TAddress = 2 };
 static std::string num(i64 v) { return std::to_string(v); }
-static i64 nowSeconds() { SDL_Time t = 0; SDL_GetCurrentTime(&t); return i64(t / 1000000000); }
+static i64 nowMs() { SDL_Time t = 0; SDL_GetCurrentTime(&t); return i64(t / 1000000); }
 static std::string dateText(i64 when) {
     static const char* const month[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
     SDL_DateTime d{};
-    if (!SDL_TimeToDateTime(SDL_Time(when) * 1000000000, &d, true)) return "";
+    if (!SDL_TimeToDateTime(SDL_Time(when) * 1000000, &d, true)) return "";
     return num(d.day) + " " + month[std::clamp(d.month - 1, 0, 11)] + ", " + num(d.hour) + (d.minute < 10 ? ":0" : ":") + num(d.minute);
 }
 
@@ -49,7 +49,7 @@ bool Game::saveGame(SaveKind kind) {
     try {
         SaveFile f;
         const Colony& c = sim_.colony(me_);
-        f.info = {kind, nowSeconds(), sim_.seed(), sim_.tick(), u8(sim_.players()), c.people, sim_.data().ages[c.age].name, {}};
+        f.info = {kind, nowMs(), sim_.seed(), sim_.tick(), u8(sim_.players()), c.people, sim_.data().ages[c.age].name, {}};
         f.rules = sim_.data().digest(false);
         f.sim = sim_.save(); f.view = writeView();
         writeSave(savePath(folder + "/saves", kind, f.info.when), f);
@@ -211,9 +211,9 @@ bool Game::handleScreen(const SDL_Event& e) { // true: dealt with here
 void Game::menuButton(UiCanvas& ui, Rect r, const std::string& t, int action, bool on, float size, bool usable) {
     const float s = r.h / 40;
     const bool over = usable && mouse_.x >= r.x && mouse_.x < r.x + r.w && mouse_.y >= r.y && mouse_.y < r.y + r.h;
-    ui.rect(r.x, r.y, r.w, r.h, on && usable ? rgba(0x1f7a62, over ? 1.f : 0.92f) : rgba(0xffffff, over ? 0.17f : usable ? 0.09f : 0.04f));
+    ui.rect(r.x, r.y, r.w, r.h, on ? rgba(0x1f7a62, over ? 1.f : usable ? 0.92f : 0.45f) : rgba(0xffffff, over ? 0.17f : usable ? 0.09f : 0.04f));
     if (on && usable) ui.rect(r.x, r.y, r.w, 2 * s, kAccent);
-    ui.text(r.x + (r.w - ui.textWidth(size, t)) / 2, r.y + (r.h - size * 1.25f) / 2, size, usable ? kText : rgba(0xcdb9ab, 0.4f), t);
+    ui.text(r.x + (r.w - ui.textWidth(size, t)) / 2, r.y + (r.h - size * 1.25f) / 2, size, usable || on ? kText : rgba(0xcdb9ab, 0.4f), t);
     if (usable) buttons_.push_back({r, action});
 }
 void Game::textField(UiCanvas& ui, Rect r, const std::string& t, int action, bool active, float size) {

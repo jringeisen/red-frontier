@@ -8,7 +8,7 @@ namespace rf {
 enum class SaveKind : u8 { Own, Automatic, Quick };
 struct SaveInfo { // what the list shows
     SaveKind kind = SaveKind::Own;
-    i64 when = 0;             // seconds since 1970
+    i64 when = 0;             // milliseconds since 1970
     u64 seed = 0;
     u32 tick = 0;
     u8 players = 0;
