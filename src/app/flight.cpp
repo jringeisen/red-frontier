@@ -27,6 +27,7 @@ void Game::finishLanding(bool clean) {
     settings.landing = false; keepSettings();      // from now on only when asked for
     cfg_.gift = clean ? landingRules_.reward : Amounts{};
     restart(Sim(GameData(sim_.data()), cfg_));     // the same match, with what was saved
+    cfg_.gift = {};                                // for this match only
     playing_ = true;
     arriving_ = 2.6f;
     cam_.lookAt(toMetres(sim_.terrain().start()), 42, Approach::kYaw);

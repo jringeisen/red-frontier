@@ -707,7 +707,7 @@ void landingPart(Player& first, const std::string& data, u64 seed, uint32_t w, u
     const std::string folder = first.dir + "/flown";
     std::filesystem::remove_all(folder);
     Game g(data, seed, 0, Game::Mode::Match, {}, {1, 1, false, false, true});
-    g.resize(w, h, density); g.edgePan = false; g.start(first.r); g.useHome(folder); g.edgePan = false; g.escMenu = true; g.showHelp = false; g.landingOn = true;
+    g.resize(w, h, density); g.edgePan = false; g.start(first.r); g.useHome(folder); g.edgePan = false; g.escMenu = true; g.showHelp = false; g.landingOn = g.guideOn = true; // as somebody new has it
     g.audio = &Player::ears(); g.setVolume(2);
     Player p{&g, first.r, first.dir};
     const Sim& sim = g.sim();
@@ -718,6 +718,17 @@ void landingPart(Player& first, const std::string& data, u64 seed, uint32_t w, u
     p.tap(SDL_SCANCODE_RETURN); p.frames(6);
     p.check(g.screen() == S::Landing && g.flying() && sim.tick() == 0, "Start begins high above the landing site, and the match waits");
     p.shot("61_high_above");
+    for (SDL_Scancode k : {SDL_SCANCODE_F10, SDL_SCANCODE_H, SDL_SCANCODE_T, SDL_SCANCODE_B, SDL_SCANCODE_1, SDL_SCANCODE_I, SDL_SCANCODE_P, SDL_SCANCODE_F5, SDL_SCANCODE_DELETE, SDL_SCANCODE_X, SDL_SCANCODE_TAB, SDL_SCANCODE_RETURN}) p.tap(k);
+    p.click({float(w) * 0.5f, float(h) * 0.4f}); p.frames(2);
+    p.check(g.screen() == S::Landing && g.flying() && !g.showHelp && sim.tick() == 0 && listSaves(folder + "/saves").empty(), "the colony's keys do nothing up here");
+    const auto menuAndBack = [&](const char* what) { // from a panel of the landing
+        p.click(g.buttonPoint(509)); p.frames(2);
+        const bool gone = !g.flying() && g.screen() == S::Main && g.settings.landing && listSaves(folder + "/saves").empty();
+        p.click(g.buttonPoint(501)); p.frames(2); p.tap(SDL_SCANCODE_RETURN); p.frames(3);
+        p.check(gone && g.flying() && g.flying()->pos.y > 440 && g.screen() == S::Landing, what);
+    };
+    p.tap(SDL_SCANCODE_ESCAPE); p.frames(2);
+    menuAndBack("from the pause to the main menu, and a new landing");
     p.tap(SDL_SCANCODE_ESCAPE); p.frames(2);
     const float at = g.flying()->pos.y; p.frames(40);
     p.check(g.flying()->pos.y == at, "Escape stops everything");
@@ -727,6 +738,8 @@ void landingPart(Player& first, const std::string& data, u64 seed, uint32_t w, u
     p.check(p.wait(60, [&] { return g.flying()->end != End::Flying; }) && g.flying()->end == End::Crash, "without braking the ship is lost");
     p.frames(8); p.shot("63_crash"); p.frames(110); p.shot("64_try_again");
     p.check(g.screen() == S::Landing && g.buttonPoint(143).x > 0 && g.settings.landing, "a crash only offers another try");
+    menuAndBack("from the crash to the main menu, and a new landing");
+    p.check(p.wait(60, [&] { return g.flying()->end != End::Flying; }), "lost again"); p.frames(110);
     p.click(g.buttonPoint(143)); p.frames(3);
     p.check(g.flying() && g.flying()->end == End::Flying && g.flying()->pos.y > 400, "the second try starts at the top again");
     // The computer decides, but only through the keys
