@@ -4,12 +4,15 @@
 #pragma once
 #include "net/link.h"
 #include "sim/sim.h"
+#include <chrono>
 #include <deque>
 #include <map>
 
 namespace rf {
 constexpr u32 kTurnTicks = 2, kProtocol = 2, kCompareTicks = 100; // games are compared every 5 s
 constexpr u32 kMostBehind = 25;                                    // turns before the others wait
+constexpr u32 kMaxBuffered = 256;                                  // turns a guest will hold unplayed (far above any real backlog) before it gives up on a flooding host
+constexpr auto kHelloBy = std::chrono::seconds(3);                 // a visitor that never introduces itself is let go, freeing its slot (well under a joiner's own wait, so a real player gets the freed slot before giving up)
 
 struct MatchSetup { u64 seed = 1; u8 computers = 0, level = 1; };  // besides the people
 
@@ -48,6 +51,8 @@ private:
     void compare(u32 tick, u64 hash, bool own);
     void stop(std::string why) { if (phase_ != Phase::Over) { phase_ = Phase::Over; why_ = std::move(why); } }
     Member* member(int peer) { for (Member& m : members_) if (m.peer == peer) return &m; return nullptr; }
+    void forget(int peer) { for (auto it = pending_.begin(); it != pending_.end(); ++it) if (it->first == peer) { pending_.erase(it); return; } } // no longer an unknown visitor
+    void dropSilent();                            // host: let go of visitors that never said hello
 
     std::unique_ptr<Link> link_;
     bool host_, parted_ = false;
@@ -58,6 +63,7 @@ private:
     u8 me_ = 0;
     MatchSetup setup_;
     std::vector<Member> members_;                 // host: itself first
+    std::vector<std::pair<int, std::chrono::steady_clock::time_point>> pending_; // host: connected, not yet introduced
     std::vector<Command> open_;                   // host: orders for the next turn
     std::deque<std::vector<Command>> turns_;
     u32 sealed_ = 0, played_ = 0;

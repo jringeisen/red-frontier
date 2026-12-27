@@ -49,6 +49,9 @@ public:
         enet_host_flush(host);
     }
     void drop(int peer) override { if (const auto it = peers.find(peer); it != peers.end()) enet_peer_disconnect_later(it->second, 0); }
+    void kick(int peer) override { // frees the slot now; a silent peer would never agree to a polite disconnect
+        if (const auto it = peers.find(peer); it != peers.end()) { enet_peer_reset(it->second); it->second->data = nullptr; peers.erase(it); }
+    }
     int idOf(ENetPeer* p) {
         if (!p->data) { const int id = nextId++; p->data = reinterpret_cast<void*>(intptr_t(id) + 1); peers[id] = p; }
         return int(reinterpret_cast<intptr_t>(p->data)) - 1;

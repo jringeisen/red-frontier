@@ -22,6 +22,10 @@
 	<key>SURequireSignedFeed</key><true/>
 	<key>SUAllowsAutomaticUpdates</key><false/>
 	<key>SUEnableSystemProfiling</key><false/>
+	<key>SUAllowsPackageUpdates</key><false/>
+	<!-- SURequireFeedBundleIdentifier (reject a feed that does not name this app) is left off on purpose:
+	     turning it on means every release's appcast.xml MUST carry <sparkle:bundleIdentifier>, or installed
+	     games stop updating. Enable it only together with a check in tools/make_appcast.sh that the feed has it. -->
 	<key>NSLocalNetworkUsageDescription</key><string>Red Frontier looks for games on your network so that you can play with others.</string>
 </dict>
 </plist>

@@ -113,7 +113,12 @@ void Sim::checkLoaded(const std::vector<i32>& goals) const {
         must(w.job != Job::Gather || w.deposit || w.phase == Phase::Home || w.phase == Phase::Unload);
         last = u.id;
     }
-    for (const Colony& c : colonies_) must(c.age < std::max<size_t>(1, data_.ages.size()) && c.tech >= -1 && c.tech < static_cast<i32>(data_.techs.size()) && (data_.techs.size() >= 32 || !(c.techs >> data_.techs.size())));
+    for (const Colony& c : colonies_) {
+        must(c.age < std::max<size_t>(1, data_.ages.size()) && c.tech >= -1 && c.tech < static_cast<i32>(data_.techs.size()) && (data_.techs.size() >= 32 || !(c.techs >> data_.techs.size())));
+        // Keep the people and research bonuses within sane limits, so the economy maths cannot overflow.
+        must(c.people >= 0 && c.people <= 1000000 && c.advancing >= 0);
+        for (i32 perk : c.perks) must(perk >= 0 && perk <= 100000);
+    }
     for (const KeySite& s : sites_) must(inMap(s.pos) && someone(s.owner) && someone(s.claimant));
     for (const Brain& b : brains_) must(b.player < colonies_.size() && b.level < data_.match.levels.size());
     must(result_.how <= Win::Last && someone(result_.winner));

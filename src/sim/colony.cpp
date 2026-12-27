@@ -512,8 +512,8 @@ void Sim::stepEconomy(Colony& c, u8 player) {
         if (t.foodMake) { const i64 made = t.foodMake * speed * (100 + c.perks[PFood]) / 100; c.food = std::min(std::max(c.food, c.foodCapacity * kSupply), c.food + made); c.foodMake += static_cast<i32>(made / 1000); }
         if (t.oxygenMake) { c.oxygen = std::min(std::max(c.oxygen, c.oxygenCapacity * kSupply), c.oxygen + t.oxygenMake * speed); c.oxygenMake += static_cast<i32>(t.oxygenMake * speed / 1000); }
     }
-    c.oxygenUse = c.people * data_.colony.oxygenUse * (100 - std::min(90, c.perks[POxygen])) / 100;
-    c.foodUse = c.people * data_.colony.foodUse;
+    c.oxygenUse = static_cast<i32>(i64(c.people) * data_.colony.oxygenUse * (100 - std::min(90, c.perks[POxygen])) / 100);
+    c.foodUse = static_cast<i32>(i64(c.people) * data_.colony.foodUse);
     c.food = std::max<i64>(0, c.food - i64(c.foodUse) * 1000);
     c.stock[Ice] = std::max<i64>(0, c.stock[Ice] - i64(c.people) * data_.colony.waterUse * 1000);
     c.oxygen = std::max<i64>(0, c.oxygen - i64(c.oxygenUse) * 1000);
@@ -611,7 +611,7 @@ void Sim::stepMeteors() {
 }
 i32 Sim::topSpeed(const Unit& u) const {
     const Colony& c = colonies_[u.owner];
-    i32 v = typeOf(u).speed * (100 + c.perks[PSpeed]) / 100;
+    i32 v = static_cast<i32>(i64(typeOf(u).speed) * (100 + c.perks[PSpeed]) / 100);
     if (storm() && !c.perks[PSeals]) v = v * data_.sky.speedPct / 100;
     return v;
 }

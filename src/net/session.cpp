@@ -26,7 +26,8 @@ void Session::poll() {
     while (link_ && link_->next(e)) {
         try {
             if (host_) {
-                if (e.what == NetEvent::Joined) continue; // it has to say hello first
+                if (e.what == NetEvent::Joined) { pending_.push_back({e.peer, std::chrono::steady_clock::now()}); continue; } // it has to say hello first
+                forget(e.peer); // it spoke or left: no longer a silent visitor
                 if (e.what == NetEvent::Left) left(e.peer);
                 else hostData(e.peer, Reader{e.data});
             } else if (e.what == NetEvent::Joined) {
@@ -39,6 +40,15 @@ void Session::poll() {
             if (host_) { link_->drop(e.peer); left(e.peer); } else stop("The host sent something this game does not understand");
         }
         if (phase_ == Phase::Over && !host_) return;
+    }
+    if (host_) dropSilent();
+}
+// A visitor that connects but never says hello would otherwise hold one of the host's few slots forever.
+void Session::dropSilent() {
+    const auto now = std::chrono::steady_clock::now();
+    for (size_t i = 0; i < pending_.size();) {
+        if (now - pending_[i].second > kHelloBy) { if (link_) link_->kick(pending_[i].first); pending_.erase(pending_.begin() + i); }
+        else i++;
     }
 }
 void Session::all(const Bytes& b) { for (const Member& m : members_) if (m.peer >= 0 && !m.gone) link_->send(m.peer, b); }
@@ -155,6 +165,7 @@ void Session::guestData(Reader r) {
     case Msg::Begin: if (phase_ != Phase::Lobby) throw std::runtime_error("late"); phase_ = Phase::Loading; break;
     case Msg::Turn: {
         if (phase_ != Phase::Playing || r.get<u32>() != ++sealed_) throw std::runtime_error("a turn is missing");
+        if (turns_.size() >= kMaxBuffered) throw std::runtime_error("the host is sending turns faster than the game can play them");
         std::vector<Command> t;
         each(r, t, 1000, [](Reader& a, Command& c) { rf::archive(a, c); });
         turns_.push_back(std::move(t));

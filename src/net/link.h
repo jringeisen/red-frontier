@@ -12,6 +12,7 @@ public:
     virtual bool next(NetEvent& e) = 0;              // false: nothing more for now
     virtual void send(int peer, const Bytes& b) = 0;
     virtual void drop(int peer) = 0;                 // after what was sent has gone out
+    virtual void kick(int peer) { drop(peer); }      // at once, without waiting for the peer to agree (frees its slot even if it is silent)
 };
 // Real networks. Both throw std::runtime_error with a sentence for the player.
 std::unique_ptr<Link> hostLink(u16 port, bool thisComputerOnly = false, u16* used = nullptr); // port 0: any free one

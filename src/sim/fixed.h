@@ -33,7 +33,10 @@ inline u32 isqrt64(u64 v) {
 }
 inline i64 dist2(Vec2i a, Vec2i b) {
     const i64 dx = i64(a.x) - b.x, dy = i64(a.y) - b.y;
-    return dx * dx + dy * dy;
+    // Unsigned on purpose: defined even past i64 range, which only wild (corrupt) positions reach.
+    // Real positions stay in [0, kWorldSize), so the result is identical to dx*dx + dy*dy there.
+    const u64 d = u64(dx) * u64(dx) + u64(dy) * u64(dy);
+    return d > u64(INT64_MAX) ? INT64_MAX : i64(d);
 }
 inline i32 dist(Vec2i a, Vec2i b) { return static_cast<i32>(isqrt64(static_cast<u64>(dist2(a, b)))); }
 
