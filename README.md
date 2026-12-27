@@ -138,7 +138,8 @@ The meter above the build menu shows how far it has come and what the next chang
 - Rain dims solar fields a little, a thunderstorm much more and slows work outside. Neither damages anything. Dust storms get rarer and weaker.
 - At **100%** the air can be breathed. Crews leave their space suits in the rovers, and within a minute every habitat dome gives way
   to family houses, town houses or apartments, with their windows lit at night. New ones are built as houses from then on; homes hold,
-  cost and need what a dome did. **Oxygen is free**: nobody uses the tanks any more, and new people no longer wait for them to fill. Food,
+  cost and need what a dome did. Residents walk from door to
+  door, and the pipes sink into the ground; while you place a building, lines show where they run. **Oxygen is free**: nobody uses the tanks any more, and new people no longer wait for them to fill. Food,
   water and warmth are still needed.
 - After a win, "Keep playing" goes on with the same planet. Alone, 100% is also the moment you win by air, so that is where the houses are seen.
 
@@ -423,6 +424,7 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 - In a small window "Large" can make the interface only a little larger, because the panels must still fit.
 - When the stores are full, loaded rovers wait beside them.
 - Drones pass through each other, and through thin antennas, when many share one place.
+- Residents in the streets are decoration too: they are not counted, and step aside for rovers. At night and in rain fewer go out, in storms none.
 - The airlocks on the dome are decoration. Pipes lay themselves, are drawn straight and rovers drive over them.
 - In small windows the text in the build menu gets small.
 

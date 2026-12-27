@@ -2,6 +2,8 @@
 #include "client/autoscale.h"
 #include "client/mixer.h"
 #include "client/selection.h"
+#include "client/walks.h"
+#include <chrono>
 #include <map>
 #include <set>
 using namespace rf;
@@ -23,6 +25,32 @@ int main(int argc, char** argv) {
                 }
             }
             CHECK(tried > 35);
+        }},
+        {"streets: from door to door along the pavement, round what stands between", [] {
+            for (int style = 0; style < City::kStyles; style++) for (int turn = 0; turn < 4; turn++) for (u32 k = 0; k < 6; k++) {
+                const Door d = doorOf({100, 200}, turn, style, k); const glm::vec2 a = glm::abs(d.door - glm::vec2(100, 200)), g = glm::abs(d.gate - glm::vec2(100, 200));
+                CHECK(std::max(a.x, a.y) < Streets::kInner && std::abs(std::max(g.x, g.y) - 7) < 0.01f);
+                CHECK(std::min(std::abs(d.door.x - d.gate.x), std::abs(d.door.y - d.gate.y)) < 0.01f); // straight on from the door
+            }
+            // The same quarter turns as the models: the front of a home, +X, turned once points to -Z
+            CHECK(doorOf({0, 0}, 1, 2, 0).gate.y < -6.9f && doorOf({0, 0}, 2, 2, 0).gate.x < -6.9f);
+            Streets s; s.homes = {{0, 0}, {64, 0}}; s.blocks = {{{32, 0}, 12.3f}};
+            const glm::vec2 a = doorOf({0, 0}, 0, 2, 0).gate, b = doorOf({64, 0}, 0, 2, 0).gate;
+            const auto way = s.path(a, b);
+            CHECK(way.size() >= 3 && way.front() == a && way.back() == b);
+            for (size_t i = 1; i < way.size(); i++) CHECK(s.open(way[i - 1], way[i]));
+            Walk w; w.set(way);
+            CHECK(w.length() > 66 && w.length() < 95); // round both the block and the second home, without detours
+            glm::vec2 face, last = w.place(0, face); CHECK(glm::length(last - a) < 0.01f);
+            for (float m = 0.1f; m <= w.length(); m += 0.1f) { const glm::vec2 p = w.place(m, face); CHECK(glm::length(p - last) < 0.35f && std::abs(glm::length(face) - 1) < 0.01f); last = p; }
+            CHECK(glm::length(last - b) < 0.2f);
+            s.ground = [](glm::vec2 p) { return p.x < 30; }; CHECK(s.path(a, b).empty()); // a river without a bridge
+            s.ground = {}; CHECK(s.path(a, {400, 0}).empty());
+            Streets city; for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) { const glm::vec2 c(x * 20, y * 20); if ((x + y) % 3) city.blocks.push_back({c, 8.3f}); else city.homes.push_back(c); }
+            const auto t0 = std::chrono::steady_clock::now(); int n = 0, found = 0;
+            for (const glm::vec2& h : city.homes) for (const glm::vec2& o : city.homes) if (h != o && glm::length(h - o) < 65) { n++; found += !city.path(doorOf(h, 0, 2, 0).gate, doorOf(o, 1, 2, 0).gate).empty(); }
+            std::printf("  %d ways through a dense city, %.2f ms each\n", n, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / n);
+            CHECK(n > 50 && found == n);
         }},
         {"drawn ground stays close to the simulated ground", [] {
             World& w = world(); float worst = 0;

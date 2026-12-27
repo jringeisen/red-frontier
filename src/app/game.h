@@ -7,6 +7,7 @@
 #include "client/field.h"
 #include "client/grass.h"
 #include "client/voyage.h"
+#include "client/walks.h"
 #include "client/savefile.h"
 #include "client/selection.h"
 #include "net/session.h"
@@ -50,6 +51,8 @@ public:
     void setSky(float time, bool storm) { skyTime_ = time; skyStorm_ = storm; } // pictures: fixes the drawn sky. 0..1 day, 1..2 night
     int peopleOut() const;
     int suitsOut() const { int n = 0; for (const View& v : views_) for (const auto& c : v.crew) n += c.what != 0 && !c.look; return n; }
+    std::vector<glm::vec2> residentsOut() const;  // where they are
+    size_t pipesDrawn() const { return city_.buried(double(sim_.tick())) >= 1 ? 0 : pipes_.size(); }
     const City& city() const { return city_; }
     void showCity() { city_.found(); }        // for pictures: as if the air could be breathed
     int homesShown() const { int n = 0; for (const Building& b : shown_) if (const Look l = lookOf(b); l.home && l.up >= 1) n++; return n; }                    // crew members outside their rovers
@@ -146,6 +149,23 @@ private:
     void tickCrew(size_t i);
     bool taken(glm::vec2 spot, const View::Person* self) const;
     void drawCrews(Renderer& r);
+    // residents.cpp
+    struct Resident {
+        u32 home = 0, from = 0, to = 0, who = 0;  // from: where they are when indoors
+        float wait = 0, along = 0, before = 0;    // seconds left indoors, 0 while out; metres walked
+        Walk walk;
+    };
+    const Building* homeOf(u32 id) const;         // null unless finished homes stand there
+    Door frontDoor(const Building& b, u32 who) const;
+    void seeStreets();
+    void leaveHome(Resident& r);
+    void tickResidents();
+    bool residentAt(const Resident& r, glm::vec2& p, glm::vec2& face, float& walked) const;
+    void drawResidents(Renderer& r);
+    std::vector<Resident> residents_;
+    Streets streets_;
+    u64 streetsFor_ = 0;
+    u32 residentsBorn_ = 0;
     // drones.cpp
     float under(glm::vec2 p, bool landing);
     void tickDrone(size_t i);

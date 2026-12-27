@@ -405,6 +405,7 @@ int main(int argc, char** argv) {
                 begun += start < 10; if (first < 0) first = start; else apart |= std::abs(start - first) > 5;
             }
             CHECK(apart && begun < 25);
+            CHECK(c.buried(1000) == 0 && c.buried(1000 + 5 * kTicksPerSecond) > 0.3f && c.buried(1000 + City::kUp * kTicksPerSecond) == 1 && City{}.buried(9999) == 0);
             City old; CHECK(!old.look(1000, 50) && old.open() && old.stand(3, 50).homes == 1); // a saved game from then: all of it stands
             old.forget(); CHECK(!old.open() && old.stand(3, 50).dome == 1);
             int n[City::kStyles]{};

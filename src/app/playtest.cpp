@@ -772,6 +772,18 @@ void cityPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint
     p.check(p.wait(City::kSpread + City::kDown + City::kUp + 2, [&] { fewer = fewer && g.suitsOut() <= before; before = g.suitsOut(); return g.homesShown() == 2; }) && done() == 2, "houses replace both domes");
     p.check(sim.colony(0).housing == housing, "and just as many people live there");
     g.camera().lookAt(toMetres(home), 75, 0.55f); p.frames(60); p.shot("63b_houses");
+    p.check(!g.pipesDrawn(), "the pipes are under the ground");
+    p.check(p.wait(60, [&] { return g.residentsOut().size() >= 2; }), "residents go out");
+    bool clear = true, moved = false; size_t most = 0; std::vector<glm::vec2> last;
+    p.wait(40, [&] {
+        const auto now = g.residentsOut(); most = std::max(most, now.size());
+        for (const glm::vec2& q : now) { const glm::vec2 c = glm::abs(q - toMetres(home)); clear = clear && std::max(c.x, c.y) > float(sim.typeOf(sim.buildings()[0]).size) - 0.5f; } // a cell is 2 m
+        if (now.size() == last.size() && !now.empty()) moved = moved || glm::length(now[0] - last[0]) > 0.01f;
+        last = now; return false;
+    });
+    p.check(clear && moved && most <= 6, "they walk round the lander, not through it");
+    p.wait(40, [&] { return g.residentsOut().size() >= 3; });
+    if (!g.residentsOut().empty()) { g.camera().lookAt(g.residentsOut()[0], 28, 0.55f); p.frames(12); } p.shot("63f_residents");
     dig();
     p.check(p.wait(90, [&] { fewer = fewer && g.suitsOut() <= before; before = g.suitsOut(); return g.peopleOut() >= 2 && !g.suitsOut(); }) && fewer, "nobody puts on a space suit any more");
     g.camera().lookAt(toMetres(pile), 16, 0.9f); p.frames(12); p.shot("63c_everyday_clothes");

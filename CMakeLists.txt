@@ -183,7 +183,7 @@ target_link_libraries(gpu_smoke PRIVATE rf_gpu rf_flags)
 add_test(NAME gpu_smoke COMMAND gpu_smoke ${CMAKE_BINARY_DIR}/gpu_smoke.png)
 set_tests_properties(gpu_smoke PROPERTIES LABELS gpu)
 
-add_executable(red_frontier src/app/main.cpp src/app/game.cpp src/app/base.cpp src/app/garden.cpp src/app/info.cpp src/app/sounds.cpp src/app/audio.cpp src/app/match.cpp src/app/mars.cpp src/app/flight.cpp src/app/voyage.cpp src/app/menus.cpp src/app/shared.cpp src/app/people.cpp src/app/drones.cpp src/app/playtest.cpp src/app/renderer.cpp src/app/living.cpp src/app/testworld.cpp src/app/assets.cpp src/app/ui.cpp)
+add_executable(red_frontier src/app/main.cpp src/app/game.cpp src/app/base.cpp src/app/garden.cpp src/app/info.cpp src/app/sounds.cpp src/app/audio.cpp src/app/match.cpp src/app/mars.cpp src/app/flight.cpp src/app/voyage.cpp src/app/menus.cpp src/app/shared.cpp src/app/people.cpp src/app/residents.cpp src/app/drones.cpp src/app/playtest.cpp src/app/renderer.cpp src/app/living.cpp src/app/testworld.cpp src/app/assets.cpp src/app/ui.cpp)
 target_link_libraries(red_frontier PRIVATE rf_gpu rf_client rf_net rf_flags)
 target_compile_definitions(red_frontier PRIVATE RF_VERSION="${PROJECT_VERSION}")
 if(RF_APP AND APPLE) # the app for players can replace itself with a newer version

@@ -343,7 +343,10 @@ void Game::drawBase(Renderer& r) {
             if (least < 1e8f) lay(c, best + glm::normalize(best - c + 0.01f) * 2.f, b.owner);
         }
     }
-    r.models.insert(r.models.end(), pipes_.begin(), pipes_.end());
+    // Once the air can be breathed they sink into the ground. Whoever builds still sees where they run
+    const float buried = city_.buried(double(sim_.tick()) + double(acc_ * kTicksPerSecond));
+    if (buried < 1) for (ModelDraw m : pipes_) { m.pos.y -= 0.75f * buried; r.models.push_back(m); }
+    else if (ghostOn_) for (const Building& b : shown_) if (const Building* o = shown(b.pipeTo); o && b.owner == me_) strip(r.decals, toMetres(b.pos), toMetres(o->pos), wide(sitePoint(b.pos), 0.3f, 2.f), {0.3f, 0.9f, 1.2f, 0.45f});
     // Loads on the rovers' roofs
     for (size_t i = 0; i < views_.size(); i++) {
         const Work& w = sim_.units()[i].work;

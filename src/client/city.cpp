@@ -18,5 +18,6 @@ City::Stand City::stand(u32 id, double tick) const {
     if (t < kDown) return {float(std::clamp(1 - t / kDown, 0.001, 1.0)), 0};
     return {0, float(std::clamp((t - kDown) / kUp, 0.0, 1.0))};
 }
+float City::buried(double tick) const { return !open_ ? 0 : done_ ? 1 : float(std::clamp((tick - double(since_)) / kTicksPerSecond / kUp, 0.0, 1.0)); }
 int City::style(Vec2i at) { return int(mixed(u32(at.x / kMetre) * 73856093u ^ u32(at.y / kMetre) * 19349663u) % u32(kStyles)); }
 } // namespace rf

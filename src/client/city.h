@@ -16,6 +16,7 @@ public:
     bool open() const { return open_; }
     struct Stand { float dome = 1, homes = 0; };  // the part of each that stands, 0..1; never both
     Stand stand(u32 id, double tick) const;
+    float buried(double tick) const;              // how far the pipes have sunk into the ground, 0..1
     static int style(Vec2i at);                   // which homes go up in this place
 private:
     bool known_ = false, open_ = false, done_ = false; // done: it was so when the game was opened, and nothing is left to be seen of it

@@ -239,6 +239,7 @@ void Game::tickViews() {
     }
     if (sim_.hasColony()) { refreshShown(); seePlants(); }
     if (sim_.hasColony() && sim_.data().climate.on() && city_.look(sim_.air(), sim_.tick())) say("The air can be breathed! Oxygen is free, suits stay in the rovers, and houses replace the domes");
+    if (sim_.hasColony()) tickResidents();
 }
 
 void Game::update(float dt) {
@@ -433,7 +434,7 @@ void Game::render(Renderer& r, bool present) {
     drawLiving(r);
     if (voyage_) { drawMeteors(r); drawVoyage(r); }
     else if (flight_) { drawBase(r); drawFlight(r); drawMeteors(r); }
-    else if (sim_.hasColony()) { drawTown(r); drawBase(r); drawPlanting(r); drawCrews(r); drawDrones(r); drawSites(r); drawMeteors(r); }
+    else if (sim_.hasColony()) { drawTown(r); drawBase(r); drawPlanting(r); drawCrews(r); drawResidents(r); drawDrones(r); drawSites(r); drawMeteors(r); }
     if (air_.lamps > 0 && !coming()) drawLamps(r);
     if (!coming()) for (size_t i = 0; i < views_.size(); i++) {
         const View& v = views_[i];

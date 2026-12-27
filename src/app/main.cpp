@@ -277,6 +277,7 @@ int main(int argc, char** argv) {
             g.start(r);
             if (o.base) { g.demoBase(o.base); for (int i = 0; i < 60; i++) g.update(1.f / 60); }
             if (o.grow) { g.skip(o.grow * 60); for (int i = 0; i < 20; i++) g.update(1.f / 60); }
+            if (o.green >= 1000) { g.showCity(); g.skip(30); } // until people are about
             makeGreen(r, g, o);
             if (o.meteor > -50) { while (!g.sim().meteorComing()) g.skip(1); const u32 at = g.sim().meteor().at; while (float(g.sim().tick()) < float(at) + o.meteor * kTicksPerSecond) g.update(1.f / 60); g.camera().lookAt(toMetres(g.sim().meteor().where), o.dist > 0 ? o.dist : 90, o.yaw); for (int i = 0; i < 2; i++) g.update(1.f / 600); }
             if (o.run > 0) crowdDrive(g, openSpot(g, 260));
