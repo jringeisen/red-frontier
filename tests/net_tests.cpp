@@ -41,6 +41,7 @@ struct Computer {
     Rng rng{1};
     int orders = 0, stalled = 0;
     bool wild = false;
+    std::map<u32, u64>* trace = nullptr;          // what the match was like after each turn
     void round(bool step = true, int most = 3) {
         net->poll();
         if (net->phase() == At::Loading && !sim) {
@@ -55,6 +56,7 @@ struct Computer {
             for (Command& c : t) { c.tick = sim->tick(); sim->queue(c); }
             for (u32 i = 0; i < kTurnTicks; i++) sim->step();
             net->done(sim->tick(), sim->tick() % kCompareTicks ? 0 : sim->hash());
+            if (trace) (*trace)[sim->tick()] = sim->hash();
         }
         if (net->phase() == At::Playing && rng.next() % 6 == 0) {
             Command c;
@@ -127,6 +129,55 @@ int main(int argc, char** argv) {
             v[1].net->order(c);
             play(air, v, 60); settle(air, v);
             for (auto& o : v) { const Plant p = o.sim->plants()[size_t(Sim::squareOf(c.target))]; CHECK(p.kind == Moss && p.owner == 1 && o.sim->hash() == v[0].sim->hash()); }
+        }},
+        {"breathable air: linked games stay equal before, at and after 100%", [] {
+            GameData d = full();
+            d.buildings[0].terraform = d.match.terraform; // the landers alone make the air in a minute
+            d.colony.startOxygen = 30; d.buildings[0].housing = 12; d.match.levels[1].drones = 1;
+            for (auto [lo, hi] : {std::pair{1u, 3u}, {4u, 12u}}) {
+                Air air; air.least = lo; air.most = hi;
+                auto v = party(air, 3);
+                std::map<u32, u64> seen[3];
+                for (size_t i = 0; i < 3; i++) { v[i].data = &d; v[i].trace = &seen[i]; }
+                v[0].net->change({9, 1, 1}); v[0].net->begin();
+                const auto to = [&](auto f) { for (int r = 0; r < 9000 && !f(); r++) play(air, v, 1); return f(); };
+                CHECK(to([&] { return v[0].sim && v[0].sim->air() > 800; }) && !v[0].sim->breathable() && v[0].sim->colony(1).oxygenUse > 0);
+                CHECK(to([&] { return v[0].sim->breathable(); }));
+                const u32 at = v[0].sim->tick();
+                bool apart = false; // slow computers get there later, yet in the same step
+                for (auto& c : v) apart = apart || !c.sim->breathable();
+                CHECK(to([&] { return v[0].sim->tick() > at + 1500; }));
+                for (int r = 0; r < 60; r++) { air.now++; v[0].round(); v[1].round(); v[2].round(false); } // one computer hangs
+                CHECK(to([&] { return v[0].sim->tick() > at + 3000; }));
+                settle(air, v);
+                size_t same = 0, after = 0;
+                for (const auto& [tick, hash] : seen[0]) for (int i = 1; i < 3; i++) if (const auto it = seen[i].find(tick); it != seen[i].end()) { CHECK(it->second == hash); same++; after += tick > at; }
+                CHECK(same > 3000 && after > 1500);
+                for (auto& c : v) {
+                    CHECK(c.net->phase() == At::Playing && !c.net->parted() && c.sim->result().how == Win::Terraform && c.sim->save() == v[0].sim->save());
+                    for (u8 p = 0; p < 4; p++) CHECK(c.sim->colony(p).oxygenUse == 0 && c.sim->colony(p).lack[NOxygen] == 0);
+                }
+                // Somebody leaves the city: the computer runs their colony, everywhere alike
+                const u8 gone = v[1].net->me(), stays = v[2].net->me(); // on a slow network not always in the order they joined
+                v[1].net.reset();
+                play(air, v, 700); settle(air, v);
+                CHECK(gone != stays && v[0].sim->computer(gone) && !v[0].sim->computer(stays) && v[0].net->phase() == At::Playing && v[0].sim->tick() == v[2].sim->tick() && v[0].sim->save() == v[2].sim->save());
+                std::printf("  air ready at step %u%s, %zu moments compared, %zu of them later; step %u at the end\n", at, apart ? " on the host first" : "", same, after, v[0].sim->tick());
+            }
+        }},
+        {"breathable air: a version with the old rule is not let in", [] {
+            Air other; auto host = party(other, 1);
+            Air copy; Session s(std::make_unique<AirLink>(copy, 1), false, "Old", full().digest(true)); copy.now += 2; s.poll();
+            Bytes hello; for (const auto& p : copy.flying) if (p.to == 0 && p.what == NetEvent::Data) hello = p.data;
+            const auto greet = [&](u8 version) {
+                Bytes h = hello; bool put = false;
+                for (size_t i = 0; i + 4 <= h.size() && !put; i++) if (h[i] == u8(kProtocol) && !h[i + 1] && !h[i + 2] && !h[i + 3]) { h[i] = version; put = true; }
+                CHECK(put);
+                AirLink l(other, 2); l.send(0, h); play(other, host, 5);
+                bool out = false; NetEvent e; while (l.next(e)) out = out || e.what == NetEvent::Left;
+                return !out && host[0].net->people().size() == 2;
+            };
+            CHECK(!greet(2)); CHECK(greet(u8(kProtocol)));
         }},
         {"slow computer: the others wait, then go on", [] {
             Air air;

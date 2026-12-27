@@ -1273,6 +1273,70 @@ void sharedGarden(Player& first, const std::string& data, u64 seed, uint32_t w, 
     first.checks += p[0].checks + p[1].checks; first.failures += p[0].failures + p[1].failures;
 }
 
+// A shared match goes on past 100% air: the same rule and the same city for both, also while one still reads the result.
+void sharedCity(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
+    std::printf("Shared city\n");
+    using S = Game::Screen;
+    const auto change = [](GameData& d) { // breathable after a minute
+        d.sky = {}; d.colony.start = {900, 900, 900}; d.buildings[0].store = 2000; d.buildings[0].terraform = d.match.terraform; d.climate.gapMin = d.climate.gapMax = 1000000;
+        for (BuildingType& t : d.buildings) if (t.id == "dome") { t.age = 0; t.buildTicks = 100; }
+    };
+    std::unique_ptr<Game> g[2]; std::vector<Player> p;
+    for (int i = 0; i < 2; i++) {
+        g[i] = std::make_unique<Game>(data, seed, 0, Game::Mode::Match, change, Game::Setup{1, 1, false, false, true, seed});
+        g[i]->resize(w, h, density); g[i]->edgePan = false; g[i]->showHelp = false; g[i]->start(first.r); g[i]->netHere = true; g[i]->settings.name = i ? "Bob" : "Ann";
+        p.push_back({g[i].get(), first.r, first.dir});
+    }
+    Game &a = *g[0], &b = *g[1];
+    std::map<u32, u64> ha; bool same = true; int before = 0, after = 0;
+    const auto both = [&](float seconds, const std::function<bool()>& done) {
+        for (int i = 0; i < int(seconds * 60); i++) {
+            a.update(1.f / 60); if (a.playing()) ha[a.sim().tick()] = a.sim().hash();
+            b.update(1.f / 60);
+            if (const auto it = ha.find(b.sim().tick()); b.playing() && it != ha.end()) { (b.sim().breathable() ? after : before)++; same = same && it->second == b.sim().hash(); }
+            if (done()) return true;
+            SDL_Delay(1);
+        }
+        return done();
+    };
+    a.host(0, true); b.join("127.0.0.1:" + std::to_string(a.port()));
+    both(10, [&] { return a.net()->people().size() == 2; });
+    a.render(first.r, false); p[0].click(a.buttonPoint(514));
+    p[0].check(both(30, [&] { return a.playing() && b.playing() && b.sim().tick() > 20; }), "another match for two begins");
+    if (!a.playing() || !b.playing()) { first.checks += p[0].checks; first.failures += p[0].failures; return; }
+    const u8 dome = typeId(a, "dome");
+    Vec2i home[2];
+    for (const Building& o : a.sim().buildings()) if (o.type == 0 && o.owner < 2) home[o.owner] = o.pos;
+    for (int n = 0; n < 2; n++) { // two domes each
+        for (int i = 0; i < 2; i++) {
+            const Sim& s = g[i]->sim();
+            Command c; c.type = CommandType::Place; c.building = dome;
+            for (const Unit& u : s.units()) if (u.owner == i) c.units.push_back(u.id);
+            for (i32 r = 4; r < 20 && !c.target.x; r++) for (i32 y = -r; y <= r && !c.target.x; y++) for (i32 x = -r; x <= r; x++)
+                if (const Vec2i q = s.snap(dome, {home[i].x + x * 4 * kMetre, home[i].y + y * 4 * kMetre}); s.canPlace(u8(i), dome, q) == Placing::Ok) { c.target = q; break; }
+            g[i]->issue(c);
+        }
+        both(1, [] { return false; });
+    }
+    p[0].check(both(90, [&] { return a.screen() == S::End && b.screen() == S::End; }) && a.sim().breathable() && b.sim().breathable(), "the air can be breathed on both computers");
+    a.render(first.r, false); p[0].click(a.buttonPoint(131)); // Ann plays on; Bob still reads
+    const u32 at = b.sim().tick();
+    both(5, [] { return false; });
+    p[0].check(a.screen() == S::None && b.screen() == S::End && a.net() && b.net() && b.sim().tick() > at + 60, "one plays on while the other still reads the result");
+    b.render(first.r, false); p[1].click(b.buttonPoint(131));
+    p[1].check(both(City::kSpread + City::kDown + City::kUp + 5, [&] { return a.homesShown() == b.homesShown() && a.homesShown() >= 2 && a.pipesDrawn() + b.pipesDrawn() == 0; }), "domes turn into houses for both");
+    p[1].check(both(60, [&] { return !a.residentsOut().empty() && !b.residentsOut().empty(); }), "and residents walk in both cities");
+    b.camera().lookAt(toMetres(home[1]), 75, 0.55f); for (int i = 0; i < 12; i++) both(0.1f, [] { return false; });
+    b.render(first.r, false); p[1].shot("49_shared_city");
+    p[1].check(a.net() && b.net() && same && before > 100 && after > 300 && a.sim().colony(1).oxygenUse == 0 && b.sim().colony(0).oxygenUse == 0, "and both games are still equal, step by step");
+    std::printf("          compared %d times before and %d times after 100%%\n", before, after);
+    g[1].reset();
+    bool over = false;
+    for (int i = 0; i < 900 && !over; i++) { a.update(1.f / 60); SDL_Delay(1); over = a.sim().computer(1); }
+    p[0].check(over && a.sim().breathable(), "when Bob leaves the computer runs his city");
+    first.checks += p[0].checks + p[1].checks; first.failures += p[0].failures + p[1].failures;
+}
+
 // Two games on this computer play one match, through the same network code as two computers.
 void sharedPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
     std::printf("Shared match\n");
@@ -1510,6 +1574,7 @@ int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string
     landingPart(p, data, seed, w, h, density);
     sharedPart(p, data, seed, w, h, density);
     sharedGarden(p, data, seed, w, h, density);
+    sharedCity(p, data, seed, w, h, density);
     { const Mixer& m = Player::ears().mixer(); std::printf("Heard:"); for (size_t i = 0; i < size_t(Sound::Engine); i++) std::printf(" %s %zu", Mixer::name(Sound(i)), m.played[i]); std::printf("; loudest sample %.2f\n", double(Player::ears().peak)); }
     p.check(Player::ears().peak > 0.2f && Player::ears().peak < 1, "the sound is neither faint nor cut off");
     std::printf("Playtest: %d checks, %d failed, %zu commands sent, final state %016llx\n", p.checks, p.failures, g.commandsSent, static_cast<unsigned long long>(g.sim().hash()));
