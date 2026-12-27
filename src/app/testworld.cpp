@@ -69,7 +69,7 @@ void greenWorld(Renderer& r, const Terrain& t, const Ground& g, int green, float
         const float land = float(noise2(x, z, 13, 11)) / 46000 * 0.36f + float(noise2(x, z, 5, 12)) / 46000 * 0.16f + damp, rich = land + (k - 0.62f) * 0.95f; // about -1..1
         const uint8_t kind = rich > 0.36f ? 3 : rich > 0.17f ? 2 : rich > -0.06f ? 1 : 0;
         const float since = rich - (kind == 3 ? 0.36f : kind == 2 ? 0.17f : -0.06f);
-        cells[size_t(z) * Renderer::kPlantSide + size_t(x)] = {kind, uint8_t(std::clamp(95 + since * 850, 0.f, 255.f))};
+        cells[size_t(z) * Renderer::kPlantSide + size_t(x)] = {kind, uint8_t(std::clamp(95 + since * 850, 0.f, 255.f)), uint8_t(std::clamp((rich + 0.30f) * 700, 0.f, 255.f))};
     }
     r.setWater(std::move(water), river.points.empty() ? std::vector<Stream>{} : std::vector<Stream>{river});
     r.setPlants(std::move(cells), std::move(keepOut));

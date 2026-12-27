@@ -61,7 +61,6 @@ void Game::handle(const SDL_Event& e) {
         mouse_ = p;
         mouseIn_ = true;
         if (mapDrag_) lookOnMap(mouse_);
-        if (stroke_) plantHere(false);
         if (leftDown_ && glm::length(mouse_ - press_) > 6 * density_) dragging_ = true;
         break;
     }
@@ -82,7 +81,7 @@ void Game::handle(const SDL_Event& e) {
             break;
         }
         if (e.button.button != SDL_BUTTON_MIDDLE && overPanel(mouse_)) break;
-        if (planting_ && e.button.button != SDL_BUTTON_MIDDLE) { if (e.button.button == SDL_BUTTON_LEFT) plantHere(true); else planting_ = 0; break; }
+        if (planting_ && e.button.button != SDL_BUTTON_MIDDLE) { if (e.button.button == SDL_BUTTON_LEFT) beginField(); else if (stroke_) stroke_ = false; else planting_ = 0; break; }
         if (placing_) {
             if (e.button.button == SDL_BUTTON_LEFT) { placeHere(mod(SDL_KMOD_SHIFT)); break; }
             if (e.button.button == SDL_BUTTON_RIGHT) { placing_ = 0; break; }
@@ -94,7 +93,7 @@ void Game::handle(const SDL_Event& e) {
     }
     case SDL_EVENT_MOUSE_BUTTON_UP:
         mouse_ = glm::vec2(e.button.x, e.button.y) * density_;
-        if (e.button.button == SDL_BUTTON_LEFT) { mapDrag_ = false; endStroke(); }
+        if (e.button.button == SDL_BUTTON_LEFT) { mapDrag_ = false; endField(); }
         if (e.button.button == SDL_BUTTON_LEFT && leftDown_) { leftRelease(mouse_); leftDown_ = dragging_ = false; }
         if (e.button.button == SDL_BUTTON_MIDDLE) middleDown_ = false;
         break;

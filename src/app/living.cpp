@@ -50,7 +50,7 @@ std::vector<uint8_t> Renderer::allDry() {
 }
 void Renderer::clearLiving() {
     climate = {}; climateNew_ = true;
-    cells_.clear(); cellsNew_.clear(); keepOut_.clear(); grown_.clear(); plantsNew_.clear(); plantCount_ = 0;
+    cells_.clear(); cellsNew_.clear(); keepOut_.clear(); stood_.clear(); grown_.clear(); plantsNew_.clear(); plantCount_ = 0;
     surface_.clear(); rivers_.clear(); deep_.clear(); carve_.clear(); cut_.clear(); deepNew_ = allDry(); coverNew_.assign(size_t(kPlantSide) * kPlantSide * 2, 0);
     for (SDL_GPUBuffer* old : {water_.vb, water_.ib}) if (old) SDL_ReleaseGPUBuffer(gpu.dev, old);
     water_ = {};
@@ -261,9 +261,9 @@ void Renderer::updateWater(const Ground& g) {
 
 // ---- plants ---------------------------------------------------------------------------
 void Renderer::setPlants(std::vector<PlantCell> cells, std::vector<glm::vec4> keepOut) {
-    if (cells.size() != size_t(kGrow) * kGrow || std::none_of(cells.begin(), cells.end(), [](const PlantCell& c) { return c.kind && c.growth; })) cells.clear();
+    if (cells.size() != size_t(kGrow) * kGrow || std::none_of(cells.begin(), cells.end(), [](const PlantCell& c) { return (c.kind && c.growth) || c.grass; })) cells.clear();
     if (cells.empty() && cells_.empty() && cellsNew_.empty()) return;
-    if (keepOut != keepOut_) { keepOut_ = std::move(keepOut); plantsAll_ = true; }
+    keepOut_ = std::move(keepOut);
     cellsNew_ = std::move(cells); plantsStale_ = true;
 }
 
@@ -278,40 +278,56 @@ void Renderer::updatePlants(const Ground& g) {
     coverNew_.assign(cells_.size() * 2, 0);                         // moss and grass under all of it; shade under bushes and trees
     for (size_t i = 0; i < cells_.size(); i++) {
         const PlantCell c = cells_[i];
+        if (c.grass) coverNew_[i * 2] = uint8_t(std::min(225.f, 30 + float(c.grass) * 0.76f));
         if (!c.kind || c.kind > 3) continue;
-        coverNew_[i * 2] = uint8_t(std::min(255.f, 40 + float(c.growth) * (c.kind == 1 ? 0.84f : 0.72f)));
+        coverNew_[i * 2] = std::max(coverNew_[i * 2], uint8_t(std::min(255.f, 40 + float(c.growth) * (c.kind == 1 ? 0.84f : 0.72f))));
         coverNew_[i * 2 + 1] = c.kind == 1 ? 0 : uint8_t(float(c.growth) * (c.kind == 3 ? 1.f : 0.5f));
     }
     constexpr int per = kPatch / 8;
     constexpr float metres = float(kQuads) / kGrow;
+    // What stands in or near each patch: only where that changed do its plants have to be placed again
+    std::vector<std::vector<glm::vec4>> stands(size_t(kPatches) * kPatches);
+    for (const glm::vec4& k : keepOut_) {
+        const auto patch = [](float v) { return std::clamp(int(std::floor(v / kPatch)), 0, kPatches - 1); };
+        for (int z = patch(k.y - 4); z <= patch(k.w + 4); z++) for (int x = patch(k.x - 4); x <= patch(k.z + 4); x++) stands[size_t(z) * kPatches + size_t(x)].push_back(k);
+    }
+    stood_.resize(stands.size());
+    std::vector<glm::vec4> close;
     const auto covered = [&](float x, float z, float r) {
-        for (const glm::vec4& k : keepOut_) if (x > k.x - r && z > k.y - r && x < k.z + r && z < k.w + r) return true;
+        for (const glm::vec4& k : close) if (x > k.x - r && z > k.y - r && x < k.z + r && z < k.w + r) return true;
         return false;
     };
     for (int pz = 0; pz < kPatches; pz++) for (int px = 0; px < kPatches; px++) {
         const size_t p = size_t(pz) * kPatches + size_t(px);
-        bool changed = all;
+        bool changed = all || stands[p] != stood_[p];
+        close = stands[p];
         for (int z = pz * per; z < (pz + 1) * per && !changed; z++) for (int x = px * per; x < (px + 1) * per; x++) {
             const PlantCell a = cells_[size_t(z) * kGrow + size_t(x)], b = old[size_t(z) * kGrow + size_t(x)];
-            changed = changed || a.kind != b.kind || a.growth / 8 != b.growth / 8;
+            changed = changed || a.kind != b.kind || a.growth / 8 != b.growth / 8 || a.grass / 64 != b.grass / 64;
         }
         if (!changed) continue;
         for (auto& v : grown_[p]) v.clear();
         for (int z = pz * per; z < (pz + 1) * per; z++) for (int x = px * per; x < (px + 1) * per; x++) {
             const PlantCell c = cells_[size_t(z) * kGrow + size_t(x)];
-            if (!c.kind || c.kind > 3 || !c.growth) continue;
-            const float grow = float(c.growth / 8 * 8 + 7) / 255;
+            float grow = float(c.growth / 8 * 8 + 7) / 255;
             const auto put = [&](int k, int sort, float full) { // k: which of the plants of this square; always the same place for it
                 const uint32_t s = 100 + uint32_t(k) * 7;
                 const glm::vec2 q((float(x) + (float(k & 1) + 0.08f + 0.84f * hash3(x, z, s)) / 2) * metres + (hash3(x, z, s + 1) - 0.5f) * 1.5f, (float(z) + (float((k >> 1) & 1) + 0.08f + 0.84f * hash3(x, z, s + 2)) / 2) * metres);
                 if (q.x < 2 || q.y < 2 || q.x > kQuads - 2 || q.y > kQuads - 2 || g.normal(q.x, q.y).y < 0.88f) return;
                 const size_t i = size_t(q.y + .5f) * kSide + size_t(q.x + .5f);
-                if ((!deep_.empty() && deep_[i] > -0.18f) || covered(q.x, q.y, sort < 3 ? 0.9f : 1.6f)) return;
+                if ((!deep_.empty() && deep_[i] > -0.18f) || covered(q.x, q.y, sort == kTuft ? 0.5f : sort < 3 ? 0.9f : 1.6f)) return;
                 const float cut = carve_.empty() ? 0 : carve_[i], size = full * (0.72f + 0.56f * hash3(x, z, s + 3)) * (0.22f + 0.78f * grow);
                 grown_[p][size_t(sort)].push_back({{q.x, g.height(q.x, q.y) - cut - 0.05f, q.y, size}, {hash3(x, z, s + 4) * glm::two_pi<float>(), hash3(x, z, s + 5), hash3(x, z, s + 6) * glm::two_pi<float>(), 0}});
             };
             const float stand = soft(float(x) / 6.5f, float(z) / 6.5f, 41), any = hash3(x, z, 42); // one sort leads in a stand, others mix in
             const auto pick = [&](int k) { const float w = glm::mix(stand, hash3(x, z, 50 + uint32_t(k)), 0.45f); return w < 0.42f ? 0 : w < 0.58f ? 1 : 2; };
+            if (c.kind < 2 && c.grass) { // tufts stand closer as it thickens
+                const float moss = grow;
+                grow = float(c.grass / 64 + 1) / 4;
+                for (int k = 0; k < 2 + c.grass / 64 * 2; k++) if (hash3(x, z, 80 + uint32_t(k)) < 0.85f) put(8 + k, kTuft, 1.f);
+                grow = moss;
+            }
+            if (!c.kind || c.kind > 3 || !c.growth) continue;
             if (c.kind == 1) { if (grow > 0.35f && any < 0.7f) put(int(any * 5.7f), 2, 0.85f); }
             else if (c.kind == 2) { for (int k = 0; k < 4; k++) if (grow > 0.18f * float(k) && (k < 3 || any > 0.4f)) put(k, pick(k), 1.15f); }
             else {
@@ -323,6 +339,7 @@ void Renderer::updatePlants(const Ground& g) {
             }
         }
     }
+    stood_ = std::move(stands);
     // One list for all: by sort, then by row, so neighbours can be drawn together
     plantsNew_.clear();
     for (int s = 0; s < kSorts; s++) {
@@ -337,7 +354,7 @@ void Renderer::updatePlants(const Ground& g) {
 }
 
 void Renderer::drawPlants(SDL_GPURenderPass* rp, const Camera& cam, const Ground& g, const glm::mat4* light) {
-    int8_t lod[kPatches * kPatches], low[kPatches * kPatches]; // of trees and of bushes; -1: not drawn
+    int8_t lod[kPatches * kPatches], low[kPatches * kPatches], turf[kPatches * kPatches]; // of trees, of bushes and of grass; -1: not drawn
     for (int z = 0; z < kPatches; z++) for (int x = 0; x < kPatches; x++) {
         const auto& b = g.bounds[z * kPatch / Ground::kChunk * Ground::kChunks + x * kPatch / Ground::kChunk];
         const glm::vec2 m((float(x) + .5f) * kPatch, (float(z) + .5f) * kPatch);
@@ -359,9 +376,10 @@ void Renderer::drawPlants(SDL_GPURenderPass* rp, const Camera& cam, const Ground
             low[i] = int8_t(d > 480 ? -1 : l);
         }
         lod[i] = int8_t(l);
+        turf[i] = int8_t(light || d > 150 ? -1 : l < 0 ? -1 : d < 16 ? 0 : d < 60 ? 1 : 2); // too small to throw shadows; far away the colour of the ground does
     }
     for (int s = 0; s < kSorts; s++) for (int l = 0; l < 3; l++) {
-        const int8_t* const use = s < 3 ? low : lod;
+        const int8_t* const use = s == kTuft ? turf : s < 3 ? low : lod;
         const Mesh& m = plant_[s][l];
         bool bound = false;
         for (size_t p = 0; p < grown_.size();) {

@@ -29,41 +29,63 @@ bool Game::plantTarget(Vec2i& at) const {
     at = toSim(glm::clamp(glm::vec2(hit.x, hit.z), glm::vec2(1), glm::vec2(Ground::kQuads - 1)));
     return true;
 }
-void Game::plantHere(bool first) {
-    Vec2i to;
-    if (!plantTarget(to)) return;
-    if (first) { stroke_ = true; planted_.clear(); strokeAt_ = to; }
-    const Vec2i from = strokeAt_;
-    strokeAt_ = to;
-    const int steps = 1 + dist(from, to) / (4 * kMetre);
-    for (int n = 1; n <= steps; n++) { // a quick hand leaves no gaps
-        const Vec2i at{from.x + i32(i64(to.x - from.x) * n / steps), from.y + i32(i64(to.y - from.y) * n / steps)};
-        const i32 square = Sim::squareOf(at);
-        if (std::find(planted_.begin(), planted_.end(), square) != planted_.end()) continue;
-        if (ordersAt_ != sim_.tick()) { ordersAt_ = sim_.tick(); orders_ = 0; }
-        bool pays = orders_ < 40;
-        const auto& cost = sim_.data().climate.plants[planting_].cost;
-        for (size_t r = 0; r < kResources; r++) pays = pays && sim_.colony(me_).whole(Resource(r)) >= cost[r] * (orders_ + 1);
-        if (!pays || sim_.canPlant(me_, planting_, at) != Placing::Ok) { if (first && n == steps) hear(Sound::Refuse, 0.6f); continue; } // the reason is shown at the cursor
-        Command c;
-        c.type = CommandType::Plant; c.building = planting_; c.target = at;
-        issue(c);
-        if (planted_.empty()) hear(Sound::Place, 0.5f);
-        planted_.push_back(square); orders_++;
-    }
-}
-void Game::endStroke() {
-    if (stroke_ && !planted_.empty() && !mod(SDL_KMOD_SHIFT)) planting_ = 0;
-    stroke_ = false;
-}
-void Game::drawPlanting(Renderer& r) {
+void Game::beginField() {
     Vec2i at;
     if (!plantTarget(at)) return;
-    const Placing ok = sim_.canPlant(me_, planting_, at);
-    const bool mineNow = stroke_ && std::find(planted_.begin(), planted_.end(), Sim::squareOf(at)) != planted_.end();
-    const glm::vec2 c = squareAt(Sim::squareOf(at));
-    const glm::vec3 color = ok == Placing::Ok || mineNow ? glm::vec3(0.25f, 1.2f, 0.75f) : glm::vec3(1.5f, 0.22f, 0.12f), p(c.x, ground_.height(c.x, c.y), c.y);
-    outline(r.decals, c, 3.9f, std::max(0.25f, 2.5f * density_ / cam_.pixelsPerMetre(p)), glm::vec4(color, 0.9f));
+    corner_ = cornerTo_ = at; stroke_ = true; field_ = {}; fieldAt_ = ~0u;
+    followField();
+}
+void Game::followField() {
+    if (!stroke_ || !planting_) return;
+    Vec2i at = cornerTo_;
+    plantTarget(at); // over a panel or the sky it stays where it was
+    const bool same = Sim::squareOf(at) == Sim::squareOf(cornerTo_);
+    cornerTo_ = at;
+    if (same && fieldAt_ == sim_.tick()) return; // at most 20 times a second, and when another square is reached
+    fieldAt_ = sim_.tick();
+    std::vector<i32> waiting; Amounts owed{};
+    for (const Seed& s : seeds_) { waiting.push_back(s.square); for (size_t r = 0; r < kResources; r++) owed[r] += sim_.data().climate.plants[s.kind].cost[r]; }
+    field_ = Field::plan(sim_, me_, planting_, corner_, cornerTo_, cam_.yaw, waiting, owed);
+}
+void Game::endField() {
+    if (!stroke_) return;
+    followField();
+    stroke_ = false;
+    if (!planting_) return;
+    if (!field_.pays) { hear(Sound::Refuse, 0.6f); return; } // the reason was shown at the cursor
+    for (size_t i = 0; i < field_.pays; i++) seeds_.push_back({planting_, field_.open[i]});
+    hear(Sound::Place, 0.5f);
+    if (!mod(SDL_KMOD_SHIFT)) planting_ = 0;
+}
+void Game::sow() { // a host takes no more than 60 orders of one player in a turn of two steps
+    if (seeds_.empty() || sownAt_ == sim_.tick()) return;
+    sownAt_ = sim_.tick();
+    const size_t n = std::min<size_t>(seeds_.size(), 20);
+    for (size_t i = 0; i < n; i++) {
+        Command c;
+        c.type = CommandType::Plant; c.building = seeds_[i].kind;
+        c.target = {seeds_[i].square % Sim::kFog * Sim::kFogCell + Sim::kFogCell / 2, seeds_[i].square / Sim::kFog * Sim::kFogCell + Sim::kFogCell / 2};
+        if (sim_.canPlant(me_, c.building, c.target) == Placing::Ok) issue(c); // something may have come up there since
+    }
+    seeds_.erase(seeds_.begin(), seeds_.begin() + std::ptrdiff_t(n));
+}
+void Game::drawPlanting(Renderer& r) {
+    const glm::vec3 good(0.25f, 1.2f, 0.75f), wrong(1.5f, 0.22f, 0.12f), poor(1.3f, 0.75f, 0.2f);
+    const auto box = [&](i32 square, glm::vec3 color, float alpha, float half) {
+        const glm::vec2 c = squareAt(square);
+        const glm::vec3 p(c.x, ground_.height(c.x, c.y), c.y);
+        if (cam_.visible(p, 8)) outline(r.decals, c, half, std::max(0.25f, 2.5f * density_ / cam_.pixelsPerMetre(p)), glm::vec4(color, alpha));
+    };
+    for (const Seed& s : seeds_) box(s.square, good, 0.5f, 3.4f);
+    Vec2i at;
+    if (!stroke_) { if (plantTarget(at)) box(Sim::squareOf(at), sim_.canPlant(me_, planting_, at) == Placing::Ok ? good : wrong, 0.9f, 3.9f); return; }
+    if (field_.squares <= 1) { box(Sim::squareOf(cornerTo_), field_.pays ? good : wrong, 0.9f, 3.9f); return; }
+    for (size_t i = 0; i < field_.open.size(); i++) box(field_.open[i], i < field_.pays ? good : poor, i < field_.pays ? 0.8f : 0.5f, 3.4f);
+    // The rectangle itself
+    const glm::vec2 a = toMetres(corner_), b = toMetres(cornerTo_), u(std::cos(cam_.yaw), std::sin(cam_.yaw)), along = u * glm::dot(b - a, u), q[4] = {a, a + along, b, b - along};
+    const glm::vec2 m = (a + b) * 0.5f;
+    const float wide = std::max(0.3f, 3 * density_ / cam_.pixelsPerMetre({m.x, ground_.height(m.x, m.y), m.y}));
+    for (int i = 0; i < 4; i++) strip(r.decals, q[i], q[(i + 1) % 4], wide, glm::vec4(field_.pays ? glm::vec3(0.9f, 1.1f, 1.0f) : wrong, 0.8f));
 }
 
 // ---- interface ------------------------------------------------------------------------
@@ -124,14 +146,25 @@ float Game::drawGarden(UiCanvas& ui, float x, float bottom, float w) {
 std::string Game::gardenHint() const {
     const auto costs = [&](int kind) { const auto& c = sim_.data().climate.plants[size_t(kind)].cost; return num(c[Ice]) + " ice and " + num(c[Regolith]) + " regolith a square"; };
     if (const int over = buttonAt(mouse_) - PlantKind0; over >= Moss && over < kPlantKinds) return std::string(kPlants[over]) + (sim_.stage(stageOf(over)) ? ": " + costs(over) : (over == Moss ? " needs more air: " : " need more air: ") + percent(sim_.data().climate.at[size_t(stageOf(over))]));
-    return planting_ ? std::string(kPlants[planting_]) + ": click or drag over the ground · Shift: go on · Esc cancels" : "";
+    return planting_ ? std::string(kPlants[planting_]) + ": click, or drag over an area · Shift: go on · Esc cancels" : "";
 }
-std::string Game::plantRefusal() const { // at the cursor
+std::string Game::plantNote(bool& bad) const { // at the cursor
     Vec2i at;
-    if (!plantTarget(at) || (stroke_ && std::find(planted_.begin(), planted_.end(), Sim::squareOf(at)) != planted_.end())) return "";
-    const Placing ok = sim_.canPlant(me_, planting_, at);
-    if (ok >= Placing::Ice && ok <= Placing::Metals) { const size_t r = size_t(ok) - size_t(Placing::Ice); return "Needs " + num(sim_.data().climate.plants[planting_].cost[r]) + (r == Ice ? " ice" : r == Regolith ? " regolith" : " metals"); }
-    return refusal(ok);
+    bad = true;
+    if (!planting_ || (!stroke_ && !plantTarget(at))) return "";
+    const auto& cost = sim_.data().climate.plants[planting_].cost;
+    static const char* const names[kResources] = {"ice", "regolith", "metals"};
+    const auto lack = [](Placing p) { return p >= Placing::Ice && p <= Placing::Metals; };
+    const auto why = [&](Placing p) { const size_t r = size_t(p) - size_t(Placing::Ice); return lack(p) ? "Needs " + num(cost[r]) + " " + names[r] : refusal(p); };
+    if (!stroke_) return why(sim_.canPlant(me_, planting_, at));
+    if (!field_.pays) return why(field_.why);
+    if (field_.squares <= 1) return "";
+    const i64 n = i64(field_.pays);
+    if (field_.pays < field_.open.size()) return "Enough " + std::string(names[size_t(field_.why) - size_t(Placing::Ice)]) + " for " + num(n) + " of " + num(i64(field_.open.size())) + " squares";
+    bad = false;
+    std::string s = num(n) + (n == 1 ? " square" : " squares");
+    for (size_t r = 0, k = 0; r < kResources; r++) if (cost[r]) s += (k++ ? ", " : ": ") + num(n * cost[r]) + " " + names[r];
+    return s;
 }
 std::string Game::refusal(Placing p) const {
     switch (p) {
@@ -165,18 +198,36 @@ Game::Card Game::climateCard(int topic) const {
     if (!k.on()) return {};
     const auto when = [&](Stage s) { return percent(k.at[s]); };
     if (topic == InfoAir) return {"Air of Mars", "The whole planet", "Everybody breathes life into the same air: greenhouses a little, plants outdoors more, atmosphere plants most. The thicker it gets, the more can live in it, and it goes on after the match is won.", 28,
-        {"Moss from " + when(SMoss) + ", bushes from " + when(SBushes) + ", trees from " + when(STrees), "Clouds from " + when(SClouds) + ", rain from " + when(SRain) + ", thunderstorms from " + when(SThunder),
+        {"Moss from " + when(SMoss) + ", bushes from " + when(SBushes) + ", trees from " + when(STrees), "Grass comes up by itself from " + percent(k.grass.from) + ", first on low ground and beside water", "Clouds from " + when(SClouds) + ", rain from " + when(SRain) + ", thunderstorms from " + when(SThunder),
          sim_.hasWater() && sim_.waterFallen() ? "Rain has filled the lakes and rivers to " + percent(sim_.waterShare()) : "Rain will gather in lakes and rivers, and pumps can take water from them",
          "Rain makes plants grow faster; solar fields fall to " + num(k.rainSolar) + "%, in a thunderstorm to " + num(k.thunderSolar) + "%", "Dust storms get rarer and weaker", "Your own share is the planet in the list of goals"}, {}};
     const int kind = topic - InfoAir;
     const PlantType& t = k.plants[size_t(kind)];
     static const char* const text[kPlantKinds] = {"", "The first life outdoors. It is cheap, creeps over open ground by itself and prepares the way for bigger plants.", "They follow moss, or start on bare ground. Slower than moss, but each square gives the air twice as much.", "The slowest and the best: nothing outdoors gives more air and oxygen."};
     return {kPlants[kind], "Plant, from " + when(stageOf(kind)) + " air", text[kind], -kind,
-        {"Choose it above the build menu, or with V. Click, or drag over the ground", "Grown after " + num(t.growTicks / (60 * kTicksPerSecond)) + " to " + num(t.growTicks * 100 / std::max(1, k.nightPct) / (60 * kTicksPerSecond) + 1) + " min, then it spreads", "Needs one of your buildings within " + num(k.reach / kMetre) + " m",
+        {"Choose it above the build menu, or with V. Click, or drag over an area", "Grown after " + num(t.growTicks / (60 * kTicksPerSecond)) + " to " + num(t.growTicks * 100 / std::max(1, k.nightPct) / (60 * kTicksPerSecond) + 1) + " min, then it spreads", "Needs one of your buildings within " + num(k.reach / kMetre) + " m",
          "100 squares make " + num(t.oxygen) + " oxygen a minute", "Rovers drive over it. A new building clears it", "Dust storms set young plants back"}, t.cost};
 }
 
 // ---- the picture -------------------------------------------------------------------------
+// Wild grass follows the air and the water, in small steps. True if it changed.
+bool Game::growGrass() {
+    const GrassParams& p = sim_.data().climate.grass;
+    const i32 air = sim_.air() < p.from ? 0 : std::min(sim_.air(), p.full) / 4 * 4 + 1;
+    const bool fresh = !grass_.founded();
+    if (!fresh && air == grassAir_ && (!air || grassWet_ == sim_.waterNow())) return false;
+    if (fresh) grass_.found(sim_.terrain(), sim_.seed(), p);
+    if (!fresh && air && !grassAir_) say("Grass is coming up by itself in the best places");
+    grassAir_ = air; grassWet_ = sim_.waterNow();
+    std::vector<u8> wet;
+    if (air && sim_.hasWater() && sim_.climateWet()) {
+        wet.assign(size_t(Sim::kFog) * Sim::kFog, 0);
+        for (i32 c = 0; c < kCells * kCells; c++) if (const Vec2i q = Terrain::cellCentre(c); sim_.wetAt(q) != Wet::Dry) wet[size_t(Sim::squareOf(q))] = 1;
+    }
+    static_assert(Grass::kSide == Sim::kFog);
+    turf_ = grass_.grown(air ? std::max(sim_.air(), p.from) : 0, wet);
+    return true;
+}
 // Plants out of sight stay as they were last seen.
 void Game::seePlants() {
     const auto& now = sim_.plants();
@@ -184,7 +235,10 @@ void Game::seePlants() {
     if (!fresh && sim_.tick() % 40) return;
     if (fresh) plantsSeen_.assign(now.size(), {});
     if (now.empty()) return;
-    u64 h = 11;
+    if (growGrass()) mapStale_ = true;
+    u64 h = 11 + u64(grassAir_) * 7919;
+    for (u8 n : grassWet_.lake) h = h * 31 + n;
+    for (u8 n : grassWet_.river) h = h * 31 + n;
     const bool all = !sim_.isMatch();
     for (size_t i = 0; i < now.size(); i++) {
         if (all || (sim_.sightMap(me_)[i] & (fresh ? Sim::Explored : Sim::Visible))) plantsSeen_[i] = now[i];
@@ -196,7 +250,8 @@ void Game::seePlants() {
 float Game::leafy(glm::vec2 at) const {
     if (plantsSeen_.empty() || at.x < 0 || at.y < 0 || at.x >= Ground::kQuads || at.y >= Ground::kQuads) return 0;
     const Plant& p = plantsSeen_[size_t(Sim::squareOf(toSim(at)))];
-    return p.kind ? float(p.growth) / 255 : 0;
+    const float wild = turf_.empty() ? 0 : float(turf_[size_t(Sim::squareOf(toSim(at)))]) / 255;
+    return std::max(wild, p.kind ? float(p.growth) / 255 : 0);
 }
 // Lakes and rivers. Working out a new surface takes a while, so several rises are shown together.
 void Game::drawWater(Renderer& r) {
@@ -240,7 +295,7 @@ void Game::drawLiving(Renderer& r) {
     if ((h |= 1) == livingFor_) return;
     livingFor_ = h;
     std::vector<PlantCell> cells(plantsSeen_.size());
-    for (size_t i = 0; i < cells.size(); i++) cells[i] = {plantsSeen_[i].kind, plantsSeen_[i].growth};
+    for (size_t i = 0; i < cells.size(); i++) cells[i] = {plantsSeen_[i].kind, plantsSeen_[i].growth, i < turf_.size() ? turf_[i] : u8(0)};
     std::vector<glm::vec4> built;
     const auto keep = [&](glm::vec2 c, float half) { built.push_back({c.x - half, c.y - half, c.x + half, c.y + half}); };
     for (const Building& b : shown_) {

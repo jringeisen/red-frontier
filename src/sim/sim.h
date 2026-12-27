@@ -138,6 +138,7 @@ public:
     static constexpr i32 kFog = 128, kFogCell = kWorldSize / kFog; // squares of 8 m
     enum : u8 { Explored = 1, Visible = 2 };
     u8 sight(u8 player, Vec2i p) const { return match_ ? sight_[player][static_cast<size_t>(std::clamp(p.y / kFogCell, 0, kFog - 1) * kFog + std::clamp(p.x / kFogCell, 0, kFog - 1))] : u8(Explored | Visible); }
+    bool sandbox() const { return sandbox_; }
     bool explored(u8 player, Vec2i p) const { return sight(player, p) & Explored; }
     bool visible(u8 player, Vec2i p) const { return sight(player, p) & Visible; }
     const std::vector<u8>& sightMap(u8 player) const { return sight_[player]; }

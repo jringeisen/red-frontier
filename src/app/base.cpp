@@ -231,6 +231,7 @@ void Game::readEvents() {
 }
 void Game::updateBase(float dt) {
     if (!sim_.hasColony()) return;
+    followField(); sow();
     for (Message& m : messages_) m.age += dt;
     std::erase_if(messages_, [](const Message& m) { return m.age > 9; });
     if (building_ && !shown(building_)) building_ = 0;
@@ -629,10 +630,11 @@ void Game::buildBaseUi(UiCanvas& ui) {
     else if (!sel_.ids().empty() && mine(hoverBuilding_) && sim_.typeOf(*mine(hoverBuilding_)).dropOff) {
         for (UnitId id : sel_.ids()) if (sim_.find(id)->work.cargo) { hint = "Right-click to unload here"; break; }
     }
-    if (const std::string why = ghostOn_ && check_.ok != Placing::Ok ? reason(check_.ok, sim_, placing_, me_) : plantRefusal(); !why.empty()) {
+    bool bad = true;
+    if (const std::string why = ghostOn_ && check_.ok != Placing::Ok ? reason(check_.ok, sim_, placing_, me_) : plantNote(bad); !why.empty()) {
         const float w = ui.textWidth(14.5f * s, why) + 18 * s, hx = std::min(mouse_.x + 18 * s, size_.x - w - pad), hy = std::max(bar + 4 * s, mouse_.y - 34 * s);
-        ui.rect(hx, hy, w, 26 * s, rgba(0x3a120b, 0.9f));
-        ui.text(hx + 9 * s, hy + 4.5f * s, 14.5f * s, kBad, why);
+        ui.rect(hx, hy, w, 26 * s, bad ? rgba(0x3a120b, 0.9f) : rgba(0x120d0b, 0.9f));
+        ui.text(hx + 9 * s, hy + 4.5f * s, 14.5f * s, bad ? kBad : kText, why);
     }
     if (!hint.empty()) {
         const float w = ui.textWidth(14.5f * s, hint) + 24 * s, hx = std::clamp(mx + (cw * float(across) - w) / 2, pad, std::max(pad, size_.x - pad - w));

@@ -113,8 +113,17 @@ def heath(l): # a tuft of grass with a few flowers
         an = R.uniform(0, 6.283); m = 0.42 * math.sqrt(R.random()); p.leaf(Vector((math.cos(an) * m, math.sin(an) * m, R.uniform(0.34, 0.54))), Vector((math.cos(an) * 0.3, math.sin(an) * 0.3, 1)), (0.13, 0.18, 0.24)[l], (0.06, 0.10, 0.15)[l], Vector((0, 0, 0)), 1, BLOOM)
     return p
 
+def grass(l): # a loose patch of wild grass: a few clumps of thin blades that bend outwards
+    p = Plant(71); R = p.R
+    clumps = [(0.0, 0.0, 1.0), (0.85, 0.30, 0.8), (-0.55, 0.75, 0.9), (-0.75, -0.50, 0.7), (0.35, -0.90, 0.85)]
+    for x, y, tall in clumps:
+        for i in range((22, 8, 3)[l]):
+            an = R.uniform(0, 6.283); m = 0.34 * math.sqrt(R.random()); d = Vector((math.cos(an) * (0.25 + m), math.sin(an) * (0.25 + m), 0.85)); mat = STRAW if R.random() < 0.28 else LIGHT if R.random() < 0.55 else WILLOW
+            p.leaf(Vector((x + math.cos(an) * m, y + math.sin(an) * m, 0)), d, tall * R.uniform(0.34, 0.70), (0.045, 0.095, 0.20)[l], Vector((x, y, -0.4)), 0.85, mat, 0.2)
+    return p
+
 made = []
-for f in (willow, juniper, heath, pine, birch, spruce):
+for f in (willow, juniper, heath, pine, birch, spruce, grass):
     for l in range(3):
         p = f(l); name = f"{f.__name__}_lod{l}"; me = bpy.data.meshes.new(name); me.from_pydata(p.v, [], p.f)
         for m in MATS: me.materials.append(m)

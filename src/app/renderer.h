@@ -33,7 +33,7 @@ struct Backdrop {
 };
 // A Mars that comes alive. All zero is the red Mars, which then costs nothing extra.
 struct Living { float air = 0, cloud = 0, rain = 0, thunder = 0; }; // 0..1 each. The picture eases towards them
-struct PlantCell { uint8_t kind = 0, growth = 0; }; // a square of 8 m. kind: 0 bare, 1 moss, 2 bushes, 3 trees
+struct PlantCell { uint8_t kind = 0, growth = 0, grass = 0; }; // a square of 8 m. kind: 0 none, 1 moss, 2 bushes, 3 trees; grass: how well it grows there besides
 struct Stream { std::vector<glm::vec4> points; };    // x, height of the surface, z, width, in metres; from the spring down
 struct DecalVertex { glm::vec3 pos; glm::vec4 uvk; glm::vec4 color; };
 struct DustSprite { glm::vec4 a, b; };
@@ -165,12 +165,13 @@ private:
     std::vector<DecalVertex> trackNew_;
     std::vector<uint8_t> fogNew_, mapNew_, townNew_;
     // Living Mars
-    static constexpr int kPatch = 32, kPatches = Ground::kQuads / kPatch, kSorts = 6; // plants are kept by squares of 32 m; three bushes, three trees
+    static constexpr int kPatch = 32, kPatches = Ground::kQuads / kPatch, kSorts = 7, kTuft = 6; // plants are kept by squares of 32 m; three bushes, three trees, tufts of grass
     struct PlantInstance { glm::vec4 a, b; };  // place, size; turn, tint, moment of the sway, -
     Living now_; bool climateNew_ = true; float wet_ = 0, flash_ = 0, lastTime_ = 0;
     Mesh plant_[kSorts][3], water_;
     std::vector<PlantCell> cells_, cellsNew_;
     std::vector<glm::vec4> keepOut_;
+    std::vector<std::vector<glm::vec4>> stood_; // the same by patches, as last used
     std::vector<std::array<std::vector<PlantInstance>, kSorts>> grown_;
     std::vector<PlantInstance> plantsNew_;
     std::vector<Range> plantRange_[kSorts];

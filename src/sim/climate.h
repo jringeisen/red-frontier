@@ -15,6 +15,7 @@ struct PlantType {
     i32 air = 0, oxygen = 0;            // of 100 grown squares a minute: thousandths of a point, units
     std::array<i32, 3> cost{};          // of one square
 };
+struct GrassParams { i32 from = 0, full = 0, share = 0; }; // only to look at (client/grass.h): not part of the rules, nor of their digest
 struct ClimateParams { // growTicks 0: no climate at all
     std::array<i32, kStages> at{};      // air each stage needs, per mille of breathable
     std::array<PlantType, kPlantKinds> plants{};
@@ -24,6 +25,7 @@ struct ClimateParams { // growTicks 0: no climate at all
     i32 thunderPct = 0, rainSolar = 100, thunderSolar = 100, thunderWork = 100, water = 0;
     i32 calmPct = 0, weakPct = 0;       // at breathable air: how much longer between dust storms, and how much weaker they are
     i32 rivalGap = 0, rivalMost = 0;
+    GrassParams grass;
     bool on() const { return plants[Moss].growTicks > 0; }
 };
 

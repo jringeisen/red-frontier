@@ -104,6 +104,7 @@ void Game::updateFog(float dt) {
         const size_t f = size_t(y * n / m) * n + size_t(x * n / m), i = size_t(y) * m + size_t(x);
         const float k = 0.07f + 0.42f * float(fogPixels_[f * 2 + 1]) / 255 + 0.51f * float(fogPixels_[f * 2]) / 255;
         glm::vec3 land = mapBase_[i];
+        if (!turf_.empty() && turf_[f]) land = glm::mix(land, glm::vec3(0.52f, 0.56f, 0.28f) * (0.4f + 0.6f * land.x), 0.60f * float(turf_[f]) / 255);
         if (!plantsSeen_.empty() && plantsSeen_[f].kind) land = glm::mix(land, (plantsSeen_[f].kind == Moss ? glm::vec3(0.46f, 0.58f, 0.27f) : glm::vec3(0.20f, 0.44f, 0.22f)) * (0.4f + 0.6f * land.x), 0.35f + 0.5f * float(plantsSeen_[f].growth) / 255);
         if (const Wet w = sim_.wetAt(toSim(glm::vec2((float(x) + .5f) * per, (float(y) + .5f) * per))); w != Wet::Dry) land = w == Wet::Lake ? glm::vec3(0.16f, 0.42f, 0.62f) : glm::vec3(0.26f, 0.52f, 0.68f);
         const glm::vec3 c = glm::clamp(land * k, 0.f, 1.f) * 255.f;

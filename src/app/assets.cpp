@@ -109,7 +109,7 @@ void Renderer::loadModels(const std::string& dir) {
     }
     cgltf_free(rocks);
     cgltf_data* plants = open("plants.glb");
-    static const char* const sorts[kSorts] = {"willow", "juniper", "heath", "pine", "birch", "spruce"}; // three bushes, three trees
+    static const char* const sorts[kSorts] = {"willow", "juniper", "heath", "pine", "birch", "spruce", "grass"}; // three bushes, three trees
     for (int v = 0; v < kSorts; v++) for (int l = 0; l < 3; l++) {
         MeshData m;
         const std::string want = std::string(sorts[v]) + "_lod" + std::to_string(l);

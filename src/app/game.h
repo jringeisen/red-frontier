@@ -3,6 +3,8 @@
 #include "app/audio.h"
 #include "app/renderer.h"
 #include "app/updates.h"
+#include "client/field.h"
+#include "client/grass.h"
 #include "client/voyage.h"
 #include "client/savefile.h"
 #include "client/selection.h"
@@ -54,6 +56,7 @@ public:
     u8 placing() const { return placing_; }
     u8 planting() const { return planting_; } // which PlantKind; 0: none
     bool ownLiving = true;                    // off: someone else decides about plants, weather and water in the picture
+    const std::vector<u8>& grassShown() const { return turf_; }
     const std::vector<Plant>& plantsShown() const { return plantsSeen_; } // as last seen from here
     u32 selectedBuilding() const { return building_; }
     bool told(const std::string& part) const { for (const Message& m : messages_) if (m.text.find(part) != std::string::npos) return true; return false; }
@@ -268,13 +271,15 @@ private:
     void startPlanting(u8 kind);
     void nextPlant();
     bool plantTarget(Vec2i& at) const;        // the ground under the mouse while planting
-    void plantHere(bool first);               // at the mouse, and on the way there from the last place
-    void endStroke();
+    void beginField();                        // the mouse button goes down: a corner
+    void followField();                       // to where the mouse is now
+    void endField();                          // the button is let go: plant
+    void sow();                               // hand on what was planted, a few orders at a time
     void drawPlanting(Renderer& r);
     void plantGlyph(UiCanvas& ui, int kind, float x, float y, float size, float alpha) const;
     float drawGarden(UiCanvas& ui, float x, float bottom, float w);
     std::string gardenHint() const;
-    std::string plantRefusal() const;
+    std::string plantNote(bool& bad) const;   // at the cursor
     std::string refusal(Placing p) const;
     void climateEvent(const Event& e);
     Card climateCard(int topic) const;
@@ -347,6 +352,9 @@ private:
     std::unordered_map<u32, u8> townAge_;     // of buildings, when last seen
     float greenShown_ = 0;
     std::vector<Plant> plantsSeen_;           // squares as last seen
+    Grass grass_; std::vector<u8> turf_;      // wild grass: how good the ground is, and how well it grows now
+    i32 grassAir_ = -1; WaterState grassWet_; // for which it was worked out
+    bool growGrass();
     void drawWater(Renderer& r);
     const Renderer* drawnOn_ = nullptr;       // knows how deep the rivers have cut
     float bed(glm::vec2 q) const { return ground_.height(q.x, q.y) - (drawnOn_ ? drawnOn_->carved(q.x, q.y) : 0); } // the ground as drawn
@@ -355,8 +363,10 @@ private:
     float thunderSince_ = 99;                 // seconds since the last flash
     u8 planting_ = 0;                         // PlantKind being planted; 0 none
     bool stroke_ = false;                     // the button is held down
-    std::vector<i32> planted_; Vec2i strokeAt_; // squares of this stroke, and where it has got to
-    u32 ordersAt_ = 0; i32 orders_ = 0;       // orders not carried out yet
+    Vec2i corner_, cornerTo_;                 // of the rectangle being dragged
+    Field field_; u32 fieldAt_ = 0;           // what can be planted in it, and the step for which that was worked out
+    struct Seed { u8 kind; i32 square; };
+    std::vector<Seed> seeds_; u32 sownAt_ = 0; // still to be ordered, and when the last orders went out
     u64 townFor_ = 0;
     Marker burst_{{}, 99};                    // the last strike
     bool seenAges_ = false;                   // the panel of ages has been opened
@@ -364,7 +374,7 @@ private:
     std::vector<Bit> bits_;                   // stones thrown up by a meteor
     std::vector<glm::vec2> scorches_;
     float smokeDebt_ = 0;
-    void clearMars() { townFor_ = 0; townAge_.clear(); bits_.clear(); scorches_.clear(); burst_.age = 99; falling_ = seenAges_ = false; greenShown_ = 0; plantsSeen_.clear(); greenFor_ = livingFor_ = 0; wetSent_ = false; planting_ = 0; stroke_ = false; cam_.shake = {}; }
+    void clearMars() { townFor_ = 0; townAge_.clear(); bits_.clear(); scorches_.clear(); burst_.age = 99; falling_ = seenAges_ = false; greenShown_ = 0; plantsSeen_.clear(); grass_ = {}; turf_.clear(); grassAir_ = -1; greenFor_ = livingFor_ = 0; wetSent_ = false; planting_ = 0; stroke_ = false; seeds_.clear(); cam_.shake = {}; }
     bool falling_ = false;                    // its sound has begun
     u64 pipesFor_ = 0;
     u8 placing_ = 0, turn_ = 0;               // building type being placed; 0 none

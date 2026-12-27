@@ -670,15 +670,16 @@ void gardenPart(Player& first, const std::string& data, u64 seed, uint32_t w, ui
     p.check(sim.stage(SMoss) && !sim.stage(SBushes) && g.buttonPoint(161).x > 0, "thicker air opens a row for planting");
     p.click(g.buttonPoint(162)); p.frames(2);
     p.check(!g.planting(), "bushes still wait for more air");
+    p.check(!g.grassShown().empty() && std::none_of(g.grassShown().begin(), g.grassShown().end(), [](u8 n) { return n > 0; }), "and so does the grass");
     p.click(g.buttonPoint(390)); p.frames(2);
     p.check(g.infoOpen() == 390, "the air has a card"); p.shot("58_card_air");
     p.tap(SDL_SCANCODE_ESCAPE); p.frames(2);
     p.frames(60); // the view has come to rest
-    // A stroke over free ground
+    // An area of free ground: a rectangle between two corners
     glm::vec2 a(-1), b(-1);
     for (float y = view.y * 0.2f; y < view.y * 0.6f && a.x < 0; y += 12) for (float x = view.x * 0.25f; x < view.x * 0.7f && a.x < 0; x += 12) {
-        bool good = true; for (int i = 0; i <= 8; i++) good = good && spot({x + float(i) * 14, y}) == Placing::Ok;
-        if (good) { a = {x, y}; b = {x + 112, y}; }
+        bool good = true; for (int i = 0; i <= 8; i++) for (int k = 0; k <= 4; k++) good = good && spot({x + float(i) * 18, y + float(k) * 18}) == Placing::Ok;
+        if (good) { a = {x, y}; b = {x + 144, y + 72}; }
     }
     p.check(a.x > 0, "there is room for plants near the lander");
     p.click(g.buttonPoint(161)); p.frames(2);
@@ -686,19 +687,31 @@ void gardenPart(Player& first, const std::string& data, u64 seed, uint32_t w, ui
     p.move(g.screenPoint(g.sitePoint(home))); p.frames(4);
     p.shot("59_cannot_plant");
     const i32 ice = sim.colony(0).whole(Ice);
-    p.drag(a, b, "60_planting"); p.frames(8);
+    p.move(a); p.button(a, SDL_BUTTON_LEFT, true); p.move(b); p.frames(2); p.button(b, SDL_BUTTON_RIGHT, true); p.button(b, SDL_BUTTON_LEFT, false); p.frames(8);
+    p.check(!count(Moss) && g.planting() == Moss, "a right-click takes the area back, and nothing is planted");
+    p.drag(a, b, "60_planting"); p.frames(30);
     const int planted = count(Moss);
-    p.check(planted >= 3 && sim.colony(0).whole(Ice) <= ice - planted * sim.data().climate.plants[Moss].cost[Ice] + 5, "one stroke plants several squares, each paid for");
+    p.check(planted >= 8 && sim.colony(0).whole(Ice) <= ice - planted * sim.data().climate.plants[Moss].cost[Ice] + 5, "dragging plants a whole area, each square paid for");
     p.check(!g.planting(), "and ends planting");
     p.tap(SDL_SCANCODE_V); p.check(g.planting() == Moss, "V plants too");
     p.click(g.screenPoint(g.sitePoint(home))); p.frames(6);
     p.check(count(Moss) == planted, "nothing grows on a building");
     p.tap(SDL_SCANCODE_ESCAPE); p.check(!g.planting() && g.screen() == S::None, "Escape cancels planting");
+    // A big area, around the lander
+    p.tap(SDL_SCANCODE_V); g.camera().lookAt(toMetres(home), 120, 0.55f); p.frames(12);
+    const i32 left = sim.colony(0).whole(Ice), each = sim.data().climate.plants[Moss].cost[Ice];
+    p.drag({view.x * 0.22f, view.y * 0.2f}, {view.x * 0.8f, view.y * 0.6f}, "60_planting_much");
+    p.check(count(Moss) < planted + 25, "a big area is ordered bit by bit"); p.frames(60);
+    const int more = count(Moss) - planted, spent = left - sim.colony(0).whole(Ice);
+    std::printf("          %d squares more for %d ice\n", more, spent);
+    p.check(more > 40 && std::abs(spent - more * each) <= 10 && sim.plantAt(Sim::squareOf(home)).kind == 0, "and all of it is planted, around the lander");
+    g.camera().lookAt(toMetres(home), 70, 0.55f); p.frames(12);
     // The air thickens until it rains
     p.check(p.wait(200, [&] { return sim.raining() && sim.rain() > 500; }), "clouds come, and the first rain");
     p.frames(60); p.check(first.r.climate.rain > 0.5f && first.r.climate.cloud > 0.5f, "and they can be seen"); p.shot("61_first_rain");
     p.wait(60, [&] { return false; });
     p.check(first.r.stats().plants > 0 && count(Moss) >= planted, "what was planted can be seen growing");
+    p.check(std::any_of(g.grassShown().begin(), g.grassShown().end(), [](u8 n) { return n > 0; }), "grass comes up by itself as the air thickens");
     p.shot("62_green_ground");
     for (int i = 0; i < 40 && g.screen() == S::None; i++) g.skip(20);
     p.check(g.screen() == S::End && sim.result().winner == 0 && sim.result().how == Win::Terraform, "a full share of the air wins");

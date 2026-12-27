@@ -221,6 +221,10 @@ static void parseClimate(GameData& d, const std::string& ini) {
             w.fordPct = get("ford_speed_pct", 10, 100); w.pumpReach = get("pump_reach_m", 2, 100) * kMetre;
             w.landerDry = get("lander_dry_m", 0, 200) * kMetre; w.depositDry = get("deposit_dry_m", 0, 200) * kMetre; w.siteDry = get("site_dry_m", 0, 200) * kMetre;
             if (w.lakeMin > w.lakeMax || w.widthMin > w.widthMax) throw std::runtime_error(cf + " [water] numbers do not fit together");
+        } else if (s.first == "grass") {
+            seen |= 256;
+            c.grass = {get("air", 1, 1000), get("full_air", 1, 1000), get("share_pct", 0, 100)};
+            if (c.grass.from >= c.grass.full) throw std::runtime_error(cf + " [grass] numbers do not fit together");
         } else if (s.first == "rivals") { seen |= 8; c.rivalGap = sec("gap_s"); c.rivalMost = get("most", 0, 16384); }
         else for (u8 k = Moss; k < kPlantKinds; k++) if (s.first == names[k]) {
             seen |= 8 << k;
@@ -231,7 +235,7 @@ static void parseClimate(GameData& d, const std::string& ini) {
             t.air = get("air_make", 0, 100000); t.oxygen = get("oxygen_make", 0, 10000);
         }
     }
-    if (seen != 255) throw std::runtime_error(cf + " needs [air], [moss], [bushes], [trees], [planting], [weather], [water] and [rivals]");
+    if (seen != 511) throw std::runtime_error(cf + " needs [air], [moss], [bushes], [trees], [grass], [planting], [weather], [water] and [rivals]");
     if (d.colony.pipeRange == 0 || d.match.levels.empty()) throw std::runtime_error(cf + " needs colony.ini and match.ini");
     if (c.at[SMoss] > c.at[SBushes] || c.at[SBushes] > c.at[STrees]) throw std::runtime_error(cf + " must need more air for bushes than for moss, and most for trees");
 }

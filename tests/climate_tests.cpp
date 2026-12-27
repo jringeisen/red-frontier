@@ -1,8 +1,11 @@
 // The shared air, planting, plants that spread, rain, and playing on after a win.
 #include "check.h"
+#include "client/field.h"
+#include "client/grass.h"
 #include "sim/sim.h"
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
@@ -35,6 +38,7 @@ int main(int argc, char** argv) {
             CHECK(message(with("night_pct = ", "night_pct = 9")).find("night_pct must be") != std::string::npos);
             CHECK(message(with("clouds_air = ", "clouds_air = 9")).find("do not fit") != std::string::npos);
             CHECK(message(with("grow_s = ", "grow_s = 0\nx = ")).find("grow_s must be") != std::string::npos);
+            CHECK(message(with("full_air = 300", "full_air = 50")).find("[grass] numbers do not fit") != std::string::npos);
             GameData d = full(); d.climate.plants[Trees].cost[0]++; CHECK(d.digest(true) != full().digest(true) && d.digest(false) == full().digest(false));
             d = full(); d.climate.at[SRain]++; CHECK(d.digest(true) != full().digest(true));
         }},
@@ -216,6 +220,35 @@ int main(int argc, char** argv) {
             CHECK(both.result().how == Win::Terraform && both.colony(0).terraform >= e.match.terraform * kSupply && both.tick() > 590);
             run(s, 60); CHECK(s.colony(0).terraform == 0 && s.result().how == Win::None);
         }},
+        {"grass: comes with the air, thickens, and leaves some ground bare", [] {
+            const GrassParams p = full().climate.grass;
+            for (u64 seed : {1, 4, 9}) {
+                const Sim s(full(), cfg(seed, 2)); Grass g, again; g.found(s.terrain(), seed, p); again.found(s.terrain(), seed, p);
+                const auto share = [&](const std::vector<u8>& v, u8 least) { int n = 0; for (u8 a : v) n += a >= least; return n * 100 / int(v.size()); };
+                CHECK(share(g.grown(0, {}), 1) == 0 && share(g.grown(p.from - 1, {}), 1) == 0);
+                std::vector<u8> last(size_t(Sim::kFog) * Sim::kFog, 0);
+                for (i32 air = p.from; air <= 1000; air += 5) {
+                    const auto v = g.grown(air, {});
+                    for (size_t i = 0; i < v.size(); i++) CHECK(v[i] >= last[i]); // never less in thicker air
+                    CHECK(v == again.grown(air, {}));
+                    last = v;
+                }
+                const auto half = g.grown((p.from + p.full) / 2, {});
+                std::printf("  map %d: grass on %d%% of the ground half way, on %d%% in the end\n", int(seed), share(half, 1), share(last, 1));
+                CHECK(share(half, 1) > 20 && share(half, 1) < p.share && std::abs(share(last, 255) - p.share) <= 1 && share(g.grown(p.full, {}), 255) == share(last, 255));
+            }
+        }},
+        {"grass: water brings it sooner, and only near the water", [] {
+            const GrassParams p = full().climate.grass; const Sim s(full(), cfg(4, 2)); Grass g; g.found(s.terrain(), 4, p);
+            std::vector<u8> wet(size_t(Sim::kFog) * Sim::kFog, 0); const i32 x0 = 0, y0 = 60; // at the edge of the map
+            for (i32 y = 0; y < 5; y++) wet[size_t((y0 + y) * Sim::kFog + x0)] = 1;
+            int more = 0;
+            for (i32 air = p.from; air <= p.full; air += 25) {
+                const auto dry = g.grown(air, {}), damp = g.grown(air, wet);
+                for (i32 i = 0; i < i32(dry.size()); i++) { const i32 x = i % Sim::kFog, y = i / Sim::kFog; CHECK(damp[size_t(i)] >= dry[size_t(i)]); if (x > x0 + 2 || y < y0 - 2 || y > y0 + 6) CHECK(damp[size_t(i)] == dry[size_t(i)]); more += damp[size_t(i)] > dry[size_t(i)]; }
+            }
+            CHECK(more > 0);
+        }},
         {"rivals plant, and the same match twice is the same", [] {
             u64 h[2]; int n = 0, own[3] = {};
             for (u64& v : h) { Sim s(full(), cfg(4, 2, 2, true)); run(s, 45 * 60); v = s.hash(); n = squares(s); for (u8 p = 0; p < 3; p++) own[p] = s.leaves(p).squares; }
@@ -269,6 +302,46 @@ int main(int argc, char** argv) {
             }
             std::printf("  %d of 300 changed saves refused\n", no);
             CHECK(no > 100);
+        }},
+        {"field: a rectangle is planted from its first corner on, whichever way it is dragged", [] {
+            GameData d = airy(calm(), SMoss); d.colony.start = {900, 900, 900}; d.buildings[0].store = 2000;
+            Sim s(d, cfg(1, 0)); run(s, 1);
+            const Vec2i h = home(s, 0), a{h.x - 40 * kMetre, h.y - 40 * kMetre}, b{h.x + 40 * kMetre, h.y + 40 * kMetre};
+            const Field f = Field::plan(s, 0, Moss, a, b, 0), back = Field::plan(s, 0, Moss, b, a, 0);
+            CHECK(f.squares >= 100 && f.squares <= 144 && f.open.size() > 20 && i32(f.open.size()) < f.squares && f.pays == f.open.size()); // not under the lander
+            CHECK(back.squares == f.squares && back.open.size() == f.open.size() && back.open.front() != f.open.front());
+            for (i32 q : f.open) CHECK(s.canPlant(0, Moss, middle(q)) == Placing::Ok);
+            // The same drag across a turned view: a box as seen on the screen, never a thin strip, and a click is one square
+            for (float yaw = -7; yaw < 7; yaw += 0.37f) {
+                const auto on = [&](i32 right, i32 down) { return Vec2i{h.x + i32((float(right) * std::cos(yaw) - float(down) * std::sin(yaw)) * kMetre), h.y + i32((float(right) * std::sin(yaw) + float(down) * std::cos(yaw)) * kMetre)}; };
+                const i32 n = Field::plan(s, 0, Moss, on(-32, -16), on(32, 16), yaw).squares; // 64 by 32 m, and half a square around it: 45
+                CHECK(n >= 36 && n <= 54);
+                CHECK(Field::plan(s, 0, Moss, on(-32, 0), on(32, 0), yaw).squares >= 8);
+                CHECK(Field::plan(s, 0, Moss, a, a, yaw).squares == 1);
+            }
+            i64 last = 0; const i32 sa = Sim::squareOf(a);
+            for (i32 q : f.open) { const i64 x = q % Sim::kFog - sa % Sim::kFog, y = q / Sim::kFog - sa / Sim::kFog; CHECK(x * x + y * y >= last); last = x * x + y * y; }
+            for (i32 q : f.open) plant(s, 0, Moss, middle(q));
+            s.step();
+            CHECK(squares(s) == int(f.open.size()) && !count(s.takeEvents(), EventType::Refused));
+            CHECK(Field::plan(s, 0, Moss, a, b, 0).open.empty() && !Field::plan(s, 0, Moss, a, b, 0).pays);
+        }},
+        {"field: what is lacking, what is waiting, and corners outside the map", [] {
+            GameData d = airy(calm(), SMoss); d.colony.start = {900, 900, 900}; d.buildings[0].store = 2000;
+            const i32 ice = d.climate.plants[Moss].cost[Ice];
+            Sim s(d, cfg(1, 0)); run(s, 1);
+            const Vec2i h = home(s, 0), a{h.x - 40 * kMetre, h.y - 40 * kMetre}, b{h.x + 40 * kMetre, h.y + 40 * kMetre};
+            const Field all = Field::plan(s, 0, Moss, a, b, 0);
+            Amounts owed{}; owed[Ice] = s.colony(0).whole(Ice) - 3 * ice - 1; // enough for three
+            const Field few = Field::plan(s, 0, Moss, a, b, 0, {all.open[0]}, owed);
+            CHECK(few.pays == 3 && few.why == Placing::Ice && few.open.size() == all.open.size() - 1 && few.open[0] == all.open[1]);
+            owed[Ice] = INT32_MAX; CHECK(!Field::plan(s, 0, Moss, a, b, 0, {}, owed).pays);
+            const Field map = Field::plan(s, 0, Moss, {-500 * kMetre, INT32_MIN}, {INT32_MAX, INT32_MAX}, 0); // the whole of it
+            CHECK(map.squares == Sim::kFog * Sim::kFog && map.open.size() >= all.open.size());
+            CHECK(Field::plan(s, 0, Trees, a, b, 0).why == Placing::ThinAir && !Field::plan(s, 0, NoPlant, a, b, 0).pays && !Field::plan(s, 0, 200, a, b, 0).pays);
+            const auto t0 = std::chrono::steady_clock::now();
+            for (int i = 0; i < 20; i++) (void)Field::plan(s, 0, Moss, {0, 0}, {kWorldSize - 1, kWorldSize - 1}, 0.55f);
+            std::printf("  the whole map: %.2f ms\n", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 20);
         }},
     }, argc, argv);
 }

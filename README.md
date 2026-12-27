@@ -125,10 +125,13 @@ All colonies breathe life into one atmosphere: greenhouses a little, plants outd
 The meter above the build menu shows how far it has come and what the next change brings: **moss**, clouds,
 **bushes**, rain, **trees**, thunderstorms.
 
-- Plant from the row under the meter, or with **V**: click, or drag over the ground (Shift: go on). It costs ice and regolith,
-  and needs one of your own buildings within 80 m.
+- Plant from the row under the meter, or with **V**: click a square, or drag over an area and let go. The squares and what
+  they cost together are shown first; if you cannot pay for all, those nearest to where you began are planted. Shift keeps
+  planting, a right-click takes the area back. It costs ice and regolith, and needs one of your own buildings within 80 m.
 - Plants grow, spread by themselves to ground that suits them, and give air and some oxygen. Bushes may take the place of
   moss, and trees that of both. At night they grow more slowly, in rain faster. Dust storms set young plants back.
+- **Grass** comes up by itself from 5% air: first in patches on low ground and beside water, until at 30% it covers about four fifths of
+  the land. It is free, belongs to nobody, and gives neither air nor oxygen. When and how much is in `data/climate.ini`, `[grass]`.
 - Rovers drive over plants. A building clears the ground it stands on.
 - Rain dims solar fields a little, a thunderstorm much more and slows work outside. Neither damages anything. Dust storms get rarer and weaker.
 - After a win, "Keep playing" goes on with the same planet.
@@ -253,7 +256,7 @@ Every sound is computed by `tools/make_sounds.py`, which needs only Python; noth
 | Small round **i**, or a supply in the bar | Information card: what it is, what it does, what it costs. Esc closes it |
 | M, or the speaker in the bar | Sound: full, low, off |
 | T, the star in the bar, or a research lab | Ages and research |
-| V, or the row above the build menu | Moss, bushes, trees, none: then click or drag over the ground |
+| V, or the row above the build menu | Moss, bushes, trees, none: then click a square or drag over an area |
 | Build menu, or B then 1-9, 0, -, =, \, ] | Choose a building, then click to place it (Shift+click: several) |
 | R / right-click or Esc | While placing: turn it / cancel |
 | Click or drag on the small map / right-click on it | Look there / send the selected rovers there |
@@ -292,10 +295,10 @@ macOS may reserve Ctrl+number for switching desktops; Option+number does the sam
 ctest --test-dir build -j 4
 ```
 
-126 tests, two to five minutes: the launch (30 flights by the computer, 400 by imitation players) and the trip, the landing (flown by the computer on 20 maps, and by 400 clumsy imitation players), rules and repeatability, 500 rovers through a gap, 500 rovers across
+130 tests, two to five minutes: the launch (30 flights by the computer, 400 by imitation players) and the trip, the landing (flown by the computer on 20 maps, and by 400 clumsy imitation players), rules and repeatability, 500 rovers through a gap, 500 rovers across
 30 random maps, crews, gathering, placing, building, power, batteries, needs, weather, meteors and repairs, ages, research, drones,
 camera and selection, a graphics check, sound files and mixing, fog, key sites, every way to win and to lose, fair landings on
-16 maps, whole matches between computer colonies at each difficulty, the air, planting, plants that spread, dust and rain, lakes and rivers on 60 maps and in whole matches (nobody may drown or be cut off), pumps, fords, playing on after a win, saving and going on
+16 maps, whole matches between computer colonies at each difficulty, the air, planting, plants that spread, wild grass, dust and rain, lakes and rivers on 60 maps and in whole matches (nobody may drown or be cut off), pumps, fords, playing on after a win, saving and going on
 exactly alike, damaged files, shared matches with delays, slow computers, people leaving and nonsense from strangers, a whole opening of 29 minutes on three maps played by commands
 (nobody may be lost), and a playtest that plays by itself with simulated clicks and keys (from landing
 to a small colony with research, then a night and a storm, then meteors, a repair, the reactor, the first steps and all ages, planting and the first rain, lakes, a pump and a ford, then matches with a win, a defeat and a lost colony, then every menu, saving,
@@ -325,8 +328,8 @@ Eight were won by air, two by people. Nobody died in any of them. Moss could be 
 ### Speed
 
 This source against version 0.4.0, measured in turn on an M2 Max: 500 driving rovers at 2880x1800 the same within 2% (93 to 246 frames/s from near
-to far); a base of 14 buildings with 500 rovers at work 0 to 15% slower a frame; a match of 3 colonies after 55 minutes, with plants and lakes,
-2 to 8% slower (140 to 178 frames/s). A made-up Mars that is green all over, in heavy rain, takes 6.5 ms a frame from 340 m against 5.1 ms for a
+to far); a base of 14 buildings with 500 rovers at work 0 to 15% slower a frame; a match of 3 colonies after 55 minutes, with plants, grass and lakes,
+3 to 13% slower (134 to 176 frames/s). A made-up Mars that is green all over, in heavy rain, takes 6.5 ms a frame from 340 m against 5.1 ms for a
 red one (`--green 1000 --rain 1`). A rising lake costs one step of about 12 ms, 22 ms at worst. Finding the places for the water takes about 0.13 s when a map starts.
 
 
@@ -404,6 +407,7 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 - Lakes and rivers never fall again, and routes do not avoid fords although they are slower.
 - River beds cut into the drawn ground only, so banks can look jagged at cliffs, and lakes have a hard red rim. Pines and birches show dark
   balls from very near, and rain at night is hard to see.
+- Tufts of grass are drawn up to about 150 m away; beyond that only the ground is green.
 - Crowds park loosely (see Tests).
 - One deposit gets crowded: 3 rovers bring about 25 a minute each, 20 bring 20 each, 100 only 8 each.
 - Crews belong to their rover. The people counted in the bar live and work indoors and are not drawn.
@@ -435,7 +439,7 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
   ready-made base with a shortened day. The real day and storms were played by commands only.
 - A meteor during a live shared match (repeatability and saving across a strike are tested), and that one on unseen ground stays hidden.
 - Whether planting is fun, and whether green ground, rain and thunderstorms come at the right time for a person: the numbers
-  in `data/climate.ini` were set with matches between computer colonies. The same goes for lakes, pumps and the worth of drones.
+  in `data/climate.ini` were set with matches between computer colonies. The same goes for grass, lakes, pumps and the worth of drones.
 - How long the battery lasts now. The game holds 60 frames/s on battery power and 15 while another window is in front; neither the
   real running time nor the limit for the window behind has been measured.
 - How often meteors should fall, and whether the first steps are clear to somebody who has never played: only a person can tell.
