@@ -72,6 +72,7 @@ bool Game::turnHere() {
     if (!net_->take(orders)) return false;
     for (Command& c : orders) {
         if (c.type == CommandType::Handover && c.player != me_ && c.player < sim_.players()) say(colonyName(c.player) + " has left. The computer runs that colony now", true);
+        if (c.type == CommandType::Plant && c.player == me_) sown(c);
         c.tick = sim_.tick();
         sim_.queue(std::move(c));
     }

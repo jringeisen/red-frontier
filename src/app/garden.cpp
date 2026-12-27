@@ -57,17 +57,31 @@ void Game::endField() {
     hear(Sound::Place, 0.5f);
     if (!mod(SDL_KMOD_SHIFT)) planting_ = 0;
 }
-void Game::sow() { // a host takes no more than 60 orders of one player in a turn of two steps
+// A host takes no more than 60 orders of one player in a turn, and drops the rest. A computer that has fallen behind sends many
+// steps' worth at once, so in a shared match the next squares wait until the last ones are back; 20 orders are left for rovers.
+void Game::sow() {
+    if (!net_) sownOut_ = 0;
     if (seeds_.empty() || sownAt_ == sim_.tick()) return;
-    sownAt_ = sim_.tick();
-    const size_t n = std::min<size_t>(seeds_.size(), 20);
-    for (size_t i = 0; i < n; i++) {
+    if (sownOut_ && sim_.tick() - sownAt_ < 5 * kTicksPerSecond) return; // later than that they are lost: once more
+    sownAt_ = sim_.tick(); sownOut_ = 0;
+    const size_t most = net_ ? 40 : 20;
+    std::vector<Seed> rest;
+    for (const Seed& s : seeds_) {
         Command c;
-        c.type = CommandType::Plant; c.building = seeds_[i].kind;
-        c.target = {seeds_[i].square % Sim::kFog * Sim::kFogCell + Sim::kFogCell / 2, seeds_[i].square / Sim::kFog * Sim::kFogCell + Sim::kFogCell / 2};
-        if (sim_.canPlant(me_, c.building, c.target) == Placing::Ok) issue(c); // something may have come up there since
+        c.type = CommandType::Plant; c.building = s.kind;
+        c.target = {s.square % Sim::kFog * Sim::kFogCell + Sim::kFogCell / 2, s.square / Sim::kFog * Sim::kFogCell + Sim::kFogCell / 2};
+        if (sownOut_ >= most) { rest.push_back(s); continue; }
+        if (sim_.canPlant(me_, s.kind, c.target) != Placing::Ok) continue; // something may have come up there since
+        sownOut_++;
+        if (net_) rest.push_back(s);
+        issue(c);
     }
-    seeds_.erase(seeds_.begin(), seeds_.begin() + std::ptrdiff_t(n));
+    seeds_ = std::move(rest);
+}
+void Game::sown(const Command& c) {
+    const auto end = seeds_.begin() + std::ptrdiff_t(std::min(sownOut_, seeds_.size()));
+    const auto it = std::find_if(seeds_.begin(), end, [&](const Seed& s) { return s.kind == c.building && s.square == Sim::squareOf(c.target); });
+    if (it != end) { seeds_.erase(it); sownOut_--; }
 }
 void Game::drawPlanting(Renderer& r) {
     const glm::vec3 good(0.25f, 1.2f, 0.75f), wrong(1.5f, 0.22f, 0.12f), poor(1.3f, 0.75f, 0.2f);

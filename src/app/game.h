@@ -55,6 +55,7 @@ public:
     glm::vec2 buttonPoint(int action) const;  // middle of a button on screen, in window points; negative if not there
     u8 placing() const { return placing_; }
     u8 planting() const { return planting_; } // which PlantKind; 0: none
+    size_t toPlant() const { return seeds_.size(); } // squares still to be planted
     bool ownLiving = true;                    // off: someone else decides about plants, weather and water in the picture
     const std::vector<u8>& grassShown() const { return turf_; }
     const std::vector<Plant>& plantsShown() const { return plantsSeen_; } // as last seen from here
@@ -275,6 +276,7 @@ private:
     void followField();                       // to where the mouse is now
     void endField();                          // the button is let go: plant
     void sow();                               // hand on what was planted, a few orders at a time
+    void sown(const Command& c);              // one of them has come back from the host
     void drawPlanting(Renderer& r);
     void plantGlyph(UiCanvas& ui, int kind, float x, float y, float size, float alpha) const;
     float drawGarden(UiCanvas& ui, float x, float bottom, float w);
@@ -366,7 +368,8 @@ private:
     Vec2i corner_, cornerTo_;                 // of the rectangle being dragged
     Field field_; u32 fieldAt_ = 0;           // what can be planted in it, and the step for which that was worked out
     struct Seed { u8 kind; i32 square; };
-    std::vector<Seed> seeds_; u32 sownAt_ = 0; // still to be ordered, and when the last orders went out
+    std::vector<Seed> seeds_; u32 sownAt_ = 0; // still to be planted, and when the last orders went out
+    size_t sownOut_ = 0;                      // in a shared match: so many of them, from the front, are on their way to the host
     u64 townFor_ = 0;
     Marker burst_{{}, 99};                    // the last strike
     bool seenAges_ = false;                   // the panel of ages has been opened
@@ -374,7 +377,7 @@ private:
     std::vector<Bit> bits_;                   // stones thrown up by a meteor
     std::vector<glm::vec2> scorches_;
     float smokeDebt_ = 0;
-    void clearMars() { townFor_ = 0; townAge_.clear(); bits_.clear(); scorches_.clear(); burst_.age = 99; falling_ = seenAges_ = false; greenShown_ = 0; plantsSeen_.clear(); grass_ = {}; turf_.clear(); grassAir_ = -1; greenFor_ = livingFor_ = 0; wetSent_ = false; planting_ = 0; stroke_ = false; seeds_.clear(); cam_.shake = {}; }
+    void clearMars() { townFor_ = 0; townAge_.clear(); bits_.clear(); scorches_.clear(); burst_.age = 99; falling_ = seenAges_ = false; greenShown_ = 0; plantsSeen_.clear(); grass_ = {}; turf_.clear(); grassAir_ = -1; greenFor_ = livingFor_ = 0; wetSent_ = false; planting_ = 0; stroke_ = false; seeds_.clear(); sownOut_ = 0; cam_.shake = {}; }
     bool falling_ = false;                    // its sound has begun
     u64 pipesFor_ = 0;
     u8 placing_ = 0, turn_ = 0;               // building type being placed; 0 none

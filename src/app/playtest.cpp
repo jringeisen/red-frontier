@@ -1146,6 +1146,60 @@ void voyagePart(Player& first, const std::string& data, u64 seed, uint32_t w, ui
     first.checks += p.checks; first.failures += p.failures;
 }
 
+// Two people plant big areas in a shared match, at the same time and while one computer hangs: every square arrives.
+void sharedGarden(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
+    std::printf("Shared garden\n");
+    const glm::vec2 view(float(w) / density, float(h) / density);
+    const auto change = [](GameData& d) { d.climate.at[SMoss] = d.climate.at[SBushes] = 0; d.climate.plants[Moss].spreadTicks = d.climate.plants[Bushes].spreadTicks = 1 << 28; d.sky = {}; d.colony.start = {4000, 4000, 900}; d.buildings[0].store = 4000; }; // nothing spreads: what grows was planted
+    std::unique_ptr<Game> g[2]; std::vector<Player> p;
+    for (int i = 0; i < 2; i++) {
+        g[i] = std::make_unique<Game>(data, seed, 0, Game::Mode::Match, change, Game::Setup{1, 1, false, false, true, seed});
+        g[i]->resize(w, h, density); g[i]->edgePan = false; g[i]->showHelp = false; g[i]->start(first.r); g[i]->netHere = true; g[i]->settings.name = i ? "Bob" : "Ann";
+        p.push_back({g[i].get(), first.r, first.dir});
+    }
+    Game &a = *g[0], &b = *g[1];
+    const auto both = [&](float seconds, const std::function<bool()>& done) { for (int i = 0; i < int(seconds * 60); i++) { a.update(1.f / 60); b.update(1.f / 60); if (done()) return true; SDL_Delay(1); } return done(); };
+    a.host(0, true); b.join("127.0.0.1:" + std::to_string(a.port()));
+    both(10, [&] { return a.net()->people().size() == 2; });
+    a.render(first.r, false); p[0].click(a.buttonPoint(514));
+    p[0].check(both(30, [&] { return a.playing() && b.playing() && b.sim().tick() > 40; }), "a match for two begins");
+    if (!a.playing() || !b.playing()) { first.checks += p[0].checks; first.failures += p[0].failures; return; }
+    const auto count = [&](const Game& in, u8 who) { int n = 0; for (const Plant& q : in.sim().plants()) n += q.kind && q.owner == who; return n; };
+    const auto ice = [&](u8 who) { return a.sim().colony(who).whole(Ice); };
+    // Drags a box around the lander; the squares that are to be planted
+    const auto drag = [&](int i, glm::vec2 from, glm::vec2 to) {
+        Player& q = p[size_t(i)]; const glm::vec2 l = from * view, r = to * view;
+        q.tap(SDL_SCANCODE_V); q.move(l); q.button(l, SDL_BUTTON_LEFT, true); q.move(r); g[i]->update(1.f / 60);
+        q.button(r, SDL_BUTTON_LEFT, false);
+        return int(g[i]->toPlant());
+    };
+    for (int i = 0; i < 2; i++) for (const Building& o : g[i]->sim().buildings()) if (o.owner == i && o.type == 0) g[i]->camera().lookAt(toMetres(o.pos), 120, 0.55f);
+    both(0.3f, [] { return false; }); a.render(first.r, false); b.render(first.r, false);
+    const int ice0 = ice(0), ice1 = ice(1), wantA = drag(0, {0.22f, 0.2f}, {0.8f, 0.6f}), wantB = drag(1, {0.22f, 0.2f}, {0.8f, 0.6f}), each = a.sim().data().climate.plants[Moss].cost[Ice];
+    both(4, [] { return false; });
+    std::printf("          Ann %d of %d squares, Bob %d of %d\n", count(a, 0), wantA, count(a, 1), wantB);
+    p[1].check(wantA > 45 && wantB > 45 && count(a, 0) == wantA && count(a, 1) == wantB, "both plant a big area at once, and every square arrives");
+    p[1].check(ice0 - ice(0) >= wantA * each && ice0 - ice(0) <= wantA * each + 10 && ice1 - ice(1) >= wantB * each && ice1 - ice(1) <= wantB * each + 10, "each square is paid for once");
+    b.render(first.r, false); p[1].shot("48_shared_garden");
+    // Then bushes in place of the moss, while a computer hangs: orders pile up and arrive all at once
+    const auto bushes = [&](const Game& in, u8 who) { int n = 0; for (const Plant& q : in.sim().plants()) n += q.kind == Bushes && q.owner == who; return n; };
+    const auto lag = [&](int i, int other, const char* what) {
+        p[size_t(i)].tap(SDL_SCANCODE_V); // moss; the next one is for bushes
+        for (int n = 0; n < 150 && other != i; n++) { g[other]->update(1.f / 60); SDL_Delay(1); } // i has fallen behind
+        const int more = drag(i, {0.1f, 0.15f}, {0.9f, 0.62f});
+        for (int n = 0; n < 6; n++) { for (int k = 0; k < 12; k++) { g[i]->update(1.f / 60); SDL_Delay(1); } g[1 - i]->update(0.2f); } // and the other one stutters
+        both(6, [] { return false; });
+        std::printf("          %s: %d of %d squares\n", what, bushes(a, u8(i)), more);
+        p[size_t(i)].check(more > 80 && bushes(a, u8(i)) == more && bushes(b, u8(i)) == more, std::string("nothing is lost when ") + what);
+    };
+    lag(1, 0, "the guest has fallen behind");
+    lag(0, 1, "the host stutters");
+    std::map<u32, u64> ha; bool same = true; int compared = 0;
+    for (int i = 0; i < 200; i++) { a.update(1.f / 60); ha[a.sim().tick()] = a.sim().hash(); b.update(1.f / 60); SDL_Delay(1); if (const auto it = ha.find(b.sim().tick()); it != ha.end()) { compared++; same = same && it->second == b.sim().hash(); } }
+    p[1].check(a.net() && b.net() && same && compared > 30, "and both games are still equal, step by step");
+    first.checks += p[0].checks + p[1].checks; first.failures += p[0].failures + p[1].failures;
+}
+
 // Two games on this computer play one match, through the same network code as two computers.
 void sharedPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
     std::printf("Shared match\n");
@@ -1381,6 +1435,7 @@ int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string
     voyagePart(p, data, seed, w, h, density);
     landingPart(p, data, seed, w, h, density);
     sharedPart(p, data, seed, w, h, density);
+    sharedGarden(p, data, seed, w, h, density);
     { const Mixer& m = Player::ears().mixer(); std::printf("Heard:"); for (size_t i = 0; i < size_t(Sound::Engine); i++) std::printf(" %s %zu", Mixer::name(Sound(i)), m.played[i]); std::printf("; loudest sample %.2f\n", double(Player::ears().peak)); }
     p.check(Player::ears().peak > 0.2f && Player::ears().peak < 1, "the sound is neither faint nor cut off");
     std::printf("Playtest: %d checks, %d failed, %zu commands sent, final state %016llx\n", p.checks, p.failures, g.commandsSent, static_cast<unsigned long long>(g.sim().hash()));
