@@ -11,11 +11,11 @@ A real-time strategy game about settling Mars, written in C++20 without a game e
 You need a Mac with an Apple chip (M1 or newer) and macOS 13 or newer. The app is signed and checked by Apple. There is no
 Windows version yet.
 
-**Current state: version 0.4.0 is the one to download. This source already holds more: many more deposits, cargo drones, planting, clouds, rain,
-lakes and rivers, and longer battery life.** A playable way from Earth to Mars, Mars terrain, camera, rovers, crews in space suits, gathering,
+**Current state: version 0.5.0 is the one to download. New in it: many more deposits, cargo drones, planting, grass, clouds, rain,
+lakes and rivers, and fewer pictures a second to save the battery.** A playable way from Earth to Mars, Mars terrain, camera, rovers, crews in space suits, gathering,
 building, power (solar and nuclear), the needs of people, ages that change how a colony looks, research, day and night, dust storms, meteors, computer rivals,
 fog of war, key sites, winning and losing, a small map, information cards, sound effects, menus, saved games
-and matches for 2 to 4 people over a network. There is no music. The Mac app of version 0.4.0 is signed and checked by Apple.
+and matches for 2 to 4 people over a network. There is no music. The Mac app of version 0.5.0 is signed and checked by Apple.
 
 ![The main menu](screenshots/menu.png)
 
@@ -327,7 +327,7 @@ Eight were won by air, two by people. Nobody died in any of them. Moss could be 
 
 ### Speed
 
-This source against version 0.4.0, measured in turn on an M2 Max: 500 driving rovers at 2880x1800 the same within 2% (93 to 246 frames/s from near
+Version 0.5.0 against version 0.4.0, measured in turn on an M2 Max: 500 driving rovers at 2880x1800 the same within 2% (93 to 246 frames/s from near
 to far); a base of 14 buildings with 500 rovers at work 0 to 15% slower a frame; a match of 3 colonies after 55 minutes, with plants, grass and lakes,
 3 to 13% slower (134 to 176 frames/s). A made-up Mars that is green all over, in heavy rain, takes 6.5 ms a frame from 340 m against 5.1 ms for a
 red one (`--green 1000 --rain 1`). A rising lake costs one step of about 12 ms, 22 ms at worst. Finding the places for the water takes about 0.13 s when a map starts.
@@ -432,8 +432,9 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 - Whether the landing is fun, and how hard it is for a person. Imitation players with slow reactions landed 200 times out of 200
   when careful (a third cleanly) and crashed 85 times out of 200 when hasty.
 - The Mac app on any other Mac, or on a macOS older than 27.2 (it is built for 13 and newer, and the compiler checks that).
-- Starting the signed app on somebody else's Mac. Versions 0.2.0 and 0.3.0 are signed and passed Apple's check, and macOS accepts
+- Starting the signed app on somebody else's Mac. Versions 0.2.0 to 0.5.0 are signed and passed Apple's check, and macOS accepts
   a copy marked as downloaded on the Mac that made it.
+- An installed 0.4.0 replacing itself with 0.5.0, the first update of this kind. The files online are checked: signed, and the same as here.
 - Automatic resolution on a machine slow enough to need it. The switching itself is tested.
 - The playtest with clicks builds its colony under a calm afternoon sky; it sees night and a storm on a
   ready-made base with a shortened day. The real day and storms were played by commands only.
