@@ -96,6 +96,7 @@ int main(int argc, char** argv) {
         {"rules: the digest notices a changed number", [] {
             GameData d = full();
             CHECK(d.digest(true) == full().digest(true) && d.digest(false) == full().digest(false));
+            { GameData e = full(); e.colony.droneLoadTicks++; CHECK(e.digest(true) != d.digest(true)); }
             d.buildings[2].cost[0]++;
             CHECK(d.digest(true) != full().digest(true) && d.digest(false) == full().digest(false));
             d.buildings.pop_back();
@@ -167,6 +168,53 @@ int main(int argc, char** argv) {
             { std::ofstream o(dir / "settings.ini", std::ios::trunc); o << "volume=9\nname=\n=\nnonsense\nlarge=1\r\n"; }
             Settings o; o.load(d + "/settings.ini"); CHECK(o.volume == 2 && o.name == "Player" && o.large && o.beginning == 2);
             fs::remove_all(dir);
+        }},
+        {"drones in the air and grounded: loading goes on exactly the same", [] {
+            Sim s(full(), cfg(4, 2));
+            int air = 0, down = 0, loads = 0;
+            for (int i = 0; i < 70 * 1200 && s.result().how == Win::None && (air < 4 || down < 2); i++) {
+                s.step();
+                int up = 0, held = 0, full0 = 0;
+                for (auto& u : s.units()) if (s.flies(u)) { up += u.state == UnitState::Moving && !u.grounded; held += u.grounded; full0 += u.work.cargo > 0; }
+                if (i % 211 || !((up && air < 4) || (held && down < 2))) continue;
+                air += up > 0; down += held > 0; loads += full0;
+                const Bytes b = s.save(); Sim copy = Sim::load(full(), b);
+                CHECK(copy.save() == b && copy.hash() == s.hash());
+                bool same = true;
+                for (int k = 0; k < 900; k++) { s.step(); copy.step(); same = same && copy.hash() == s.hash(); }
+                CHECK(same && copy.save() == s.save());
+            }
+            std::printf("  saved %d times in flight, %d times in a storm, %d loads on board\n", air, down, loads);
+            CHECK(air >= 4 && down >= 1);
+        }},
+        {"drones: impossible ones in a save are refused, and orders about them that make no sense do nothing", [] {
+            GameData d = full(); d.colony.start = {900, 900, 900}; d.buildings[0].store = 5000; d.colony.droneTicks = 20; for (auto& b : d.buildings) b.age = 0;
+            SimConfig c; c.seed = 3; c.colony = c.sandbox = true;
+            Sim s(d, c);
+            u8 pad = 0; for (size_t i = 0; i < d.buildings.size(); i++) if (d.buildings[i].drones) pad = u8(i);
+            const Vec2i at = s.buildings()[0].pos;
+            for (i32 r = 4; r < 20 && s.buildings().size() < 2; r++) for (i32 x = -r; x <= r && s.buildings().size() < 2; x++) { Command o; o.tick = s.tick(); o.type = CommandType::Place; o.building = pad; o.target = {at.x + x * 4 * kMetre, at.y + r * 4 * kMetre}; s.queue(o); s.step(); }
+            CHECK(s.buildings().size() == 2);
+            Command t; t.type = CommandType::Train; t.object = s.buildings()[1].id;
+            for (int i = 0; i < 3; i++) { t.tick = s.tick(); s.queue(t); for (int k = 0; k < 60; k++) s.step(); }
+            CHECK(s.fleet(0, true) == 3);
+            Rng r{31};
+            for (int i = 0; i < 3000; i++) {
+                Command o; o.tick = s.tick(); o.type = CommandType(r.next() % 12); if (o.type == CommandType::Handover || o.type == CommandType::Demolish) continue;
+                o.units = {7, 8, 9, u32(r.next())}; o.object = u32(r.next() % 2 ? r.next() % 60 : r.next()); o.building = u8(r.next());
+                o.target = r.next() % 2 ? Vec2i{i32(r.next()), i32(r.next())} : Vec2i{i32(r.next() % kWorldSize), i32(r.next() % kWorldSize)};
+                s.queue(o); s.step(); s.step();
+                for (auto& u : s.units()) if (s.flies(u)) CHECK(!u.field && u.work.job != Job::Build && u.pos.x >= 0 && u.pos.y >= 0 && u.pos.x < kWorldSize && u.pos.y < kWorldSize);
+            }
+            // Bytes of the units changed: refused, or still something the game can run
+            const Bytes b = s.save(); int no = 0;
+            for (int i = 0; i < 400; i++) {
+                Bytes x = b;
+                for (int k = 0; k < 2; k++) x[size_t(r.next() % std::min<size_t>(x.size(), 4000))] = u8(r.next());
+                try { Sim q = Sim::load(d, x); if (q.tick() < 1000000) for (int k = 0; k < 40; k++) q.step(); } catch (const std::runtime_error&) { no++; }
+            }
+            std::printf("  %d of 400 changed saves refused\n", no);
+            CHECK(no > 100);
         }},
     }, argc, argv);
 }

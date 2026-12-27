@@ -7,7 +7,6 @@
 namespace rf {
 static const uint32_t kPanel = rgba(0x120d0b, 0.86f), kText = rgba(0xf6ece4), kDim = rgba(0xcdb9ab), kAccent = rgba(0x7dffd0), kWarn = rgba(0xffc861);
 static float half(const Sim& s, const Building& b) { return float(s.typeOf(b).size) * kCellSize / kMetre / 2; }
-static float dice(u32 a, u32 b) { Rng r{(u64(a) << 32 | b) * 0x9E3779B97F4A7C15ull + 7}; return float(r.next() >> 40) / float(1 << 24); } // the same for the same building
 static glm::vec4 yaw(float a) { return {0, std::sin(a / 2), 0, std::cos(a / 2)}; }
 
 // ---- what is done to the ground --------------------------------------------------------
@@ -23,19 +22,15 @@ void Game::paint(int what, glm::vec2 a, glm::vec2 b, glm::vec2 h, bool round, fl
     }
 }
 float Game::greenShare() const {
-    if (!sim_.isMatch()) return 0;
-    const float all = float(std::max<i64>(1, i64(sim_.data().match.terraform) * kSupply / 1000));
-    float most = 0;
-    for (size_t p = 0; p < sim_.players(); p++) most = std::max(most, float(sim_.colony(u8(p)).terraform / 1000) / all);
-    return std::min(1.f, most);
+    return std::sqrt(float(sim_.air()) / 1000); // the first changes count for more than the last
 }
 
 // Landing: buildings on bare ground. Outpost: trodden yards, and lamps along the pipes.
-// Colony: paved ways and a mast. Terraforming: moss and plants, more as the air thickens.
+// Colony: paved ways and a mast. Yards turn green with the air, whatever the age.
 void Game::drawTown(Renderer& r) {
     if (sim_.data().ages.empty()) return;
-    static const int lamp = r.model("lamp_post"), mast = r.model("antenna"), plant = r.model("shrub");
-    if (lamp < 0 || mast < 0 || plant < 0) fatal("Models of the ages missing");
+    static const int lamp = r.model("lamp_post"), mast = r.model("antenna");
+    if (lamp < 0 || mast < 0) fatal("Models of the ages missing");
     u64 now = 7;
     const int grown = int(greenShown_ * 12);
     for (const Building& b : shown_) {
@@ -47,7 +42,7 @@ void Game::drawTown(Renderer& r) {
     for (const glm::vec2& c : scorches_) now = (now ^ (u64(c.x * 16) << 32 | u64(c.y * 16))) * 0x100000001b3ull;
     if (now != townFor_) {
         townFor_ = now;
-        posts_.clear(); plants_.clear();
+        posts_.clear();
         town_.assign(size_t(Renderer::kTownSide) * Renderer::kTownSide * 4, 0);
         const float rad = float(sim_.data().sky.meteorRadius) / kMetre;
         for (const glm::vec2& c : scorches_) paint(Burnt, c, c, glm::vec2(rad * 1.1f), true);
@@ -74,19 +69,14 @@ void Game::drawTown(Renderer& r) {
             }
             if (b.type == 0 && paved) { const glm::vec2 q = c + glm::vec2(h - 1.1f, -(h - 1.1f)); posts_.push_back({mast, {q.x, baseHeight(b) + 0.1f, q.y}, yaw(0.5f), kTeam[b.owner % 4], 1, 800, true}); }
             const BuildingType& t = sim_.typeOf(b);
-            if (age >= 3 && (t.housing || t.foodMake || t.terraform)) {
+            if (sim_.stage(SMoss) && (t.housing || t.foodMake || t.terraform)) {
                 const float g = 0.15f + 0.85f * float(grown) / 12, reach = h + 3 + 11 * g;
                 paint(Green, c, c, glm::vec2(reach), true, 0.55f + 0.45f * g);
-                for (u32 k = 0; k < u32(5 + 22 * g); k++) {
-                    const float a = dice(b.id, k * 3) * glm::two_pi<float>(), m = h + 1.2f + (reach - h) * dice(b.id, k * 3 + 1);
-                    const glm::vec2 q = c + glm::vec2(std::cos(a), std::sin(a)) * m;
-                    if (!covered(q, 0.7f) && q.x > 2 && q.y > 2 && q.x < 1020 && q.y < 1020) plants_.push_back({plant, {q.x, ground_.height(q.x, q.y) - 0.03f, q.y}, yaw(a * 3), glm::vec3(1), 0.7f + 0.9f * dice(b.id, k * 3 + 2), 800, false, true});
-                }
             }
         }
         r.setTown(town_);
     }
-    for (const auto* list : {&posts_, &plants_}) for (const ModelDraw& m : *list) if (cam_.visible(m.pos, 15) && (m.model == mast || cam_.pixelsPerMetre(m.pos) > 3)) r.models.push_back(m);
+    for (const ModelDraw& m : posts_) if (cam_.visible(m.pos, 15) && (m.model == mast || cam_.pixelsPerMetre(m.pos) > 3)) r.models.push_back(m);
     if (air_.lamps > 0) for (const ModelDraw& m : posts_) if (m.model == lamp && cam_.visible(m.pos, 10)) r.lamps.push_back({{m.pos.x, m.pos.z, 7.5f, 0}, {glm::vec3(1.9f, 1.15f, 0.55f), 0}});
 }
 

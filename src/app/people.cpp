@@ -141,19 +141,14 @@ void Game::updateSky(float dt) {
     stormShown_ += std::clamp(want - stormShown_, -dt / 7, dt / 7);
     if (skyStorm_) stormShown_ = 1;
     air_ = lightAt(t, stormShown_, cam_.dist);
-    // Thicker air scatters more blue: the sky changes as the planet does
-    greenShown_ += (greenShare() - greenShown_) * std::min(1.f, dt > 1 ? 1.f : dt * 0.5f);
-    if (const float g = greenShown_ * 0.75f * (1 - stormShown_); g > 0) {
-        const float light = std::max({air_.low.x, air_.low.y, air_.low.z}) / 0.80f, up = std::max({air_.high.x, air_.high.y, air_.high.z}) / 0.30f;
-        air_.low = glm::mix(air_.low, glm::vec3(0.58f, 0.68f, 0.80f) * light, g);
-        air_.high = glm::mix(air_.high, glm::vec3(0.12f, 0.22f, 0.42f) * up, g);
-        air_.ambient *= glm::mix(glm::vec3(1), glm::vec3(0.92f, 1.02f, 1.16f), g);
-    }
+    wetAge_ += dt;
+    greenShown_ += (greenShare() - greenShown_) * std::min(1.f, dt > 1 ? 1.f : dt * 0.5f); // the renderer colours the sky
 }
 void Game::drawLamps(Renderer& r) {
     const glm::vec3 warm(2.9f, 1.75f, 0.85f), white(3.0f, 2.6f, 2.0f);
     for (const View& v : views_) {
         if (!v.seen || !cam_.visible(v.pos, 24)) continue;
+        if (sim_.flies(sim_.units()[size_t(&v - views_.data())])) { if (!v.landed) r.lamps.push_back({{v.pos.x, v.pos.z, 7, 0}, {white * 0.4f, 0}}); continue; } // a pool of light below
         const glm::vec3 f = v.rot * glm::vec3(1, 0, 0);
         r.lamps.push_back({{v.pos.x + f.x * 1.8f, v.pos.z + f.z * 1.8f, 21, 1}, {white, std::atan2(f.z, f.x)}});
         for (const auto& c : v.crew) if (c.what != CrewPose::Inside) { glm::vec3 p; glm::vec2 face; crewSpot(v, c, p, face); r.lamps.push_back({{p.x + face.x, p.z + face.y, 4.2f, 0}, {white * 0.42f, 0}}); }

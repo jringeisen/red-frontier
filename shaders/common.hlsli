@@ -16,6 +16,8 @@ cbuffer Frame : register(b0, space1)
     float4 ambient;   // light from all around, 1 in daylight. w: storm
     float4 place;     // x: 0 on Mars, 1 on Earth or in space: no red dust, white smoke
     float4 lightArea; // map of lamp light: centre x,z, 1/half size, strength (0 by day)
+    float4 life;      // clouds, rain, wet ground, lightning; all 0 on the red Mars
+    float4 life2;     // xy: wind, z: air
 };
 
 static const float PI = 3.14159265;
@@ -42,7 +44,21 @@ float3 applyHaze(float3 c, float3 wp) {
     return lerp(c, h * 0.86, a);
 }
 #ifdef FRAG
-float shadowAt(Texture2D shadowMap, SamplerComparisonState shadowSmp, float3 wp, float3 n) {
+float hash21(float2 p) { p = frac(p * float2(123.34, 456.21)); p += dot(p, p + 45.32); return frac(p.x * p.y); }
+float vnoise(float2 p) {
+    float2 i = floor(p), f = frac(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return lerp(lerp(hash21(i), hash21(i + float2(1, 0)), f.x), lerp(hash21(i + float2(0, 1)), hash21(i + float2(1, 1)), f.x), f.y);
+}
+// Clouds drift 260 m up. p: a place in their layer, in metres. 0 clear, 1 thick
+float cloudAt(float2 p, float torn) { // torn: finer edges, for the sky itself
+    float2 q = (p - life2.xy * camPos.w) / 150.0;
+    float n = vnoise(q) * 0.62 + vnoise(q * 2.6 + 5.2) * 0.38, edge = lerp(0.76, 0.02, life.x * life.x);
+    if (torn > 0.0) n += (vnoise(q * 6.1 + 1.7) - 0.5) * torn;
+    return smoothstep(edge, edge + 0.24, n) * saturate(life.x * 5.0);
+}
+float cloudShade(float3 wp) { return life.x > 0.0 ? 1.0 - (0.70 + 0.20 * life.x * life.x) * cloudAt(wp.xz + sunDir.xz / max(sunDir.y, 0.25) * 260.0, 0.0) : 1.0; }
+float shadowMapAt(Texture2D shadowMap, SamplerComparisonState shadowSmp, float3 wp, float3 n) {
     float3 p = wp + n * sunColor.w * 2.0 + sunDir.xyz * sunColor.w * 1.2;
     float4 s = mul(lightVP, float4(p, 1));
     float2 uv = s.xy * float2(0.5, -0.5) + 0.5;
@@ -53,6 +69,7 @@ float shadowAt(Texture2D shadowMap, SamplerComparisonState shadowSmp, float3 wp,
     float2 e = saturate((0.5 - abs(uv - 0.5)) * 14.0);
     return lerp(1.0, r / 9.0, e.x * e.y);
 }
+float shadowAt(Texture2D shadowMap, SamplerComparisonState shadowSmp, float3 wp, float3 n) { return shadowMapAt(shadowMap, shadowSmp, wp, n) * cloudShade(wp); }
 float3 shade(float3 wp, float3 n, float3 albedo, float rough, float metal, float ao, float shadow) {
     float3 v = normalize(camPos.xyz - wp), l = sunDir.xyz, h = normalize(v + l);
     float nl = saturate(dot(n, l)), nv = saturate(dot(n, v)) + 1e-3, nh = saturate(dot(n, h)), vh = saturate(dot(v, h));
@@ -90,10 +107,12 @@ float3 fogOfWar(Texture2D t, SamplerState s, float3 c, float3 wp) {
     float3 known = lerp(l * float3(0.92, 0.96, 1.10), c, 0.35) * 0.34;     // remembered: grey and dim
     return lerp(lerp(float3(0.011, 0.009, 0.010) + l * 0.012, known, f.y), c, f.x);
 }
-float hash21(float2 p) { p = frac(p * float2(123.34, 456.21)); p += dot(p, p + 45.32); return frac(p.x * p.y); }
-float vnoise(float2 p) {
-    float2 i = floor(p), f = frac(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return lerp(lerp(hash21(i), hash21(i + float2(1, 0)), f.x), lerp(hash21(i + float2(0, 1)), hash21(i + float2(1, 1)), f.x), f.y);
+// Rings where drops hit water: xy tilts the surface, z is brightness
+float3 dropRings(float2 xz, float size) {
+    float2 q = xz / size, i = floor(q), f = frac(q) - 0.5;
+    float h = hash21(i + 0.37), t = camPos.w * 1.15 + h * 7.0, age = frac(t);
+    f -= (float2(hash21(i + floor(t) * 1.7), hash21(i + 9.1 + floor(t) * 2.3)) - 0.5) * 0.44;
+    float r = length(f), k = (r - age * 0.26) * 26.0, ring = exp(-k * k) * (1.0 - age) * step(h, life.y);
+    return float3(f / max(r, 0.01) * ring, ring);
 }
 #endif

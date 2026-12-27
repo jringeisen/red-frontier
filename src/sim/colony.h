@@ -54,12 +54,15 @@ struct Colony {
     i32 wholeOxygen() const { return static_cast<i32>(oxygen / kSupply); }
 };
 
-enum class Placing : u8 { Ok, Outside, Occupied, Uneven, OnDeposit, NeedsIce, TooFar, BlocksWay, Locked, Ice, Regolith, Metals, Unseen, KeySite };
+enum class Placing : u8 { Ok, Outside, Occupied, Uneven, OnDeposit, NeedsIce, TooFar, BlocksWay, Locked, Ice, Regolith, Metals, Unseen, KeySite,
+    ThinAir, Planted, TooFarOut, // for plants
+    RiverBed, NeedsWater };
 enum class EventType : u8 { Refused, Finished, DepositEmpty, Arrived, Lost, Lacking, AgeReached, TechDone, RoverBuilt, StormSoon, StormBegan, StormOver, Nightfall,
     MeteorSoon, MeteorFell, Damaged, // sky news has player kNobody: it is for everyone. Damaged: object is the building, player its owner
-    SiteTaken, SiteLost, HoldsAll, ColonyOut, GameOver }; // object: site. GameOver: player is the winner, detail how
+    SiteTaken, SiteLost, HoldsAll, ColonyOut, GameOver,
+    StageReached, RainSoon, RainBegan, RainOver, WaterCame }; // for everyone too. WaterCame: object 0 the first lake, 1 the first river. object: which stage; 1 for the first rain ever. detail: thunder. SiteTaken, SiteLost: object: site. GameOver: player is the winner, detail how
 constexpr u8 kNobody = 255;
-constexpr bool forEveryone(EventType t) { return t >= EventType::StormSoon && t <= EventType::MeteorFell; }
+constexpr bool forEveryone(EventType t) { return (t >= EventType::StormSoon && t <= EventType::MeteorFell) || t >= EventType::StageReached; }
 struct KeySite { Vec2i pos; u8 owner = kNobody, claimant = kNobody; i32 claim = 0; }; // claim: steps the claimant has gathered
 enum class Win : u8 { None, Terraform, People, Sites, Last };
 struct Result { Win how = Win::None; u8 winner = kNobody; u32 tick = 0; };

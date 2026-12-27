@@ -108,7 +108,16 @@ void Renderer::loadModels(const std::string& dir) {
         rock_[v][l] = upload(m);
     }
     cgltf_free(rocks);
-    for (const char* file : {"buildings.glb", "earth.glb"}) {
+    cgltf_data* plants = open("plants.glb");
+    static const char* const sorts[kSorts] = {"willow", "juniper", "heath", "pine", "birch", "spruce"}; // three bushes, three trees
+    for (int v = 0; v < kSorts; v++) for (int l = 0; l < 3; l++) {
+        MeshData m;
+        const std::string want = std::string(sorts[v]) + "_lod" + std::to_string(l);
+        for (size_t n = 0; n < plants->nodes_count; n++) if (plants->nodes[n].name && want == plants->nodes[n].name) append(m, plants->nodes[n], 0);
+        plant_[v][l] = upload(m);
+    }
+    cgltf_free(plants);
+    for (const char* file : {"buildings.glb", "earth.glb", "drone.glb", "pump.glb"}) {
     cgltf_data* base = open(file);
     for (size_t n = 0; n < base->nodes_count; n++) {
         const std::string name = base->nodes[n].name ? base->nodes[n].name : "";

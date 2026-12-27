@@ -9,8 +9,8 @@
 namespace rf {
 enum class Sound : uint8_t { Click, Card, Order, Refuse, Place, Unload, Wrench, Weld, Built, RoverReady, Arrived, Research, Age, Warning, StormWarning, Lost, Night, Claimed, Win, Lose, Meteor, Impact,
     DigIce, DigSoil, DigMetal, Hammer, Thunder,   // these have several versions
-    Engine, Wind, Storm, Hum, Rocket, Count };            // these go round for ever
-constexpr size_t kSounds = size_t(Sound::Count), kLoops = 5;
+    Engine, Wind, Storm, Hum, Rocket, Rain, Count };            // these go round for ever
+constexpr size_t kSounds = size_t(Sound::Count), kLoops = 6;
 
 class Mixer {
 public:

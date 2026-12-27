@@ -9,21 +9,28 @@ template <class A> static void list(A& a, GameData& d, bool numbers) { // what a
     WorldParams& w = d.world;
     for (i32* v : {&w.hillHeight, &w.plateauHeight, &w.plateau2Height, &w.duneHeight, &w.craters, &w.craterMaxRadius, &w.boulders, &w.maxStep}) a(*v);
     rest(w.startRovers);
-    each(a, d.units, 99, [&](A& b, UnitType& t) { b(t.id); rest(t.radius, t.speed, t.accel, t.sight, t.turnSin, t.turnCos); });
+    each(a, d.units, 99, [&](A& b, UnitType& t) { b(t.id); rest(t.radius, t.speed, t.accel, t.sight, t.turnSin, t.turnCos, t.flies); });
     each(a, d.buildings, 255, [&](A& b, BuildingType& t) {
         b(t.id); b(t.size);
-        rest(t.buildTicks, t.powerMake, t.powerUse, t.crew, t.housing, t.store, t.oxygenStore, t.oxygenMake, t.age, t.solar, t.heat, t.battery, t.foodMake, t.foodStore, t.arrivePct, t.sight, t.terraform, t.cost, t.make, t.use, t.dropOff, t.onIce, t.garage, t.lab);
+        rest(t.buildTicks, t.powerMake, t.powerUse, t.crew, t.housing, t.store, t.oxygenStore, t.oxygenMake, t.age, t.solar, t.heat, t.battery, t.foodMake, t.foodStore, t.arrivePct, t.sight, t.terraform, t.cost, t.make, t.use, t.dropOff, t.onIce, t.atWater, t.garage, t.lab, t.drones);
     });
     each(a, d.ages, 99, [&](A& b, AgeType& t) { b(t.id); rest(t.cost, t.ticks, t.buildings, t.people, t.techs); });
     each(a, d.techs, 32, [&](A& b, TechType& t) { b(t.id); rest(t.age, t.ticks, t.percent, t.after, t.effect, t.cost); });
     MatchParams& m = d.match;
-    each(a, m.levels, 99, [&](A& b, RivalLevel& t) { b(t.id); rest(t.thinkTicks, t.gapTicks, t.rovers, t.plants, t.siteRovers); });
+    each(a, m.levels, 99, [&](A& b, RivalLevel& t) { b(t.id); rest(t.thinkTicks, t.gapTicks, t.rovers, t.plants, t.siteRovers, t.drones); });
     rest(m.people, m.terraform, m.relief, m.sites, m.siteAge, m.siteRadius, m.claimTicks, m.holdTicks, m.apart, m.depositsPct);
     if (numbers) each(a, m.plan, 9999, [](A& b, u8& v) { b(v); });
     ColonyParams& c = d.colony;
-    rest(c.start, c.startOxygen, c.startPeople, c.load, c.loadTicks, c.unloadTicks, c.nearAmount, c.farAmount, c.farDeposits, c.pipeRange, c.flat, c.startFood, c.oxygenUse, c.saveIce, c.saveRegolith, c.waterUse, c.foodUse, c.arriveTicks, c.lossTicks, c.grace, c.roverCost, c.roverTicks, c.roverMost);
+    rest(c.start, c.startOxygen, c.startPeople, c.load, c.loadTicks, c.unloadTicks, c.nearAmount, c.farAmount, c.farDeposits, c.homeAmount, c.fieldDeposits, c.fieldNear, c.fieldFar, c.fieldFarPct, c.pipeRange, c.flat, c.startFood, c.oxygenUse, c.saveIce, c.saveRegolith, c.waterUse, c.foodUse, c.arriveTicks, c.lossTicks, c.grace, c.roverCost, c.roverTicks, c.roverMost, c.droneCost, c.droneTicks, c.droneMost, c.droneLoad, c.droneLoadTicks, c.dronePower);
     SkyParams& s = d.sky;
     rest(s.dayTicks, s.sunTicks, s.startTicks, s.firstStorm, s.gapMin, s.gapMax, s.stormMin, s.stormMax, s.warning, s.solarPct, s.speedPct);
+    ClimateParams& k = d.climate;
+    rest(k.at, k.greenhouse, k.airMost, k.oxygenMost, k.reach, k.nightPct, k.rainPct, k.stormHarm, k.gapMin, k.gapMax, k.rainMin, k.rainMax, k.warning, k.thunderPct, k.rainSolar, k.thunderSolar, k.thunderWork, k.water, k.calmPct, k.weakPct, k.rivalGap, k.rivalMost);
+    // Where lakes and rivers lie follows from these, so a save needs them too
+    WaterParams& q = d.water;
+    for (i32* v : {&q.lakes, &q.steps, &q.lakeMin, &q.lakeMax, &q.minDepth, &q.apart, &q.landPct, &q.cutOffPct, &q.rivers, &q.riverMin, &q.widthMin, &q.widthMax, &q.maxCut}) a(*v);
+    rest(q.full, q.fordPct, q.landerDry, q.depositDry, q.siteDry, q.pumpReach);
+    for (PlantType& t : k.plants) rest(t.growTicks, t.spreadTicks, t.share, t.air, t.oxygen, t.cost);
     rest(s.meteorFirst, s.meteorGapMin, s.meteorGapMax, s.meteorWarning, s.meteorRadius, s.meteorDamage);
 }
 u64 GameData::digest(bool numbers) const { Writer w; GameData copy = *this; list(w, copy, numbers); return digestOf(w.out); }
@@ -47,6 +54,22 @@ template <class A> void Sim::archiveAll(A& a) {
     a(seed_); a(tick_); a(nextOrder_); a(sandbox_); a(match_); a(nextBuilding_);
     a(weather_.from); a(weather_.to); a(weather_.rng);
     a(meteor_.at); a(meteor_.where); a(meteor_.rng);
+    Climate& k = climate_;
+    a(k.air); a(k.water); a(k.rng); a(k.stages); a(k.shower.from); a(k.shower.to); a(k.shower.thunder);
+    for (Leaves& l : k.leaves) { a(l.air); a(l.oxygen); a(l.squares); }
+    bool squares = !k.plants.empty();
+    a(squares);
+    if constexpr (A::reading) if (squares) k.plants.resize(size_t(kFog) * kFog);
+    for (size_t i = 0; i < k.plants.size();) { // long runs of the same: count, square
+        Plant p = k.plants[i]; u16 n = 0;
+        if constexpr (!A::reading) while (i + n < k.plants.size() && k.plants[i + n] == p) n++;
+        a(n); a(p.kind); a(p.growth); a(p.owner);
+        if (!n || i + n > k.plants.size()) throw std::runtime_error("bad data");
+        for (; n; n--) k.plants[i++] = p;
+    }
+    each(a, wetPlaces_, kMostWaterPlaces, [](A& b, WaterPlace& p) { b(p.pos); b(p.radius); });
+    each(a, wetNow_.lake, size_t(kMostLakes), [](A& b, u8& v) { b(v); });
+    each(a, wetNow_.river, size_t(kMostRivers), [](A& b, u8& v) { b(v); });
     std::vector<i32> goals;
     each(a, units_, 20000, [&](A& b, Unit& u) {
         b(u.id); b(u.owner); b(u.type); b(u.state); b(u.pos); b(u.heading); b(u.speed); b(u.slot); b(u.bestDistance); b(u.stuckTicks);
@@ -56,6 +79,7 @@ template <class A> void Sim::archiveAll(A& a) {
         goals.push_back(goal);
         Work& w = u.work;
         b(w.job); b(w.phase); b(w.deposit); b(w.building); b(w.site); b(w.timer); b(w.cargoKind); b(w.cargo); b(w.boarding);
+        b(u.grounded); b(u.rest);
     });
     each(a, pending_, 20000, [](A& b, Command& c) { archive(b, c); });
     each(a, buildings_, 20000, [](A& b, Building& o) { archive(b, o); });
@@ -79,6 +103,8 @@ template <class A> void Sim::archiveAll(A& a) {
     if constexpr (A::reading) {
         checkLoaded(goals);
         terrain_ = Terrain::generate(seed_, data_.world);
+        if (!wetPlaces_.empty()) plan_ = WaterPlan::make(terrain_, wetPlaces_, data_.water);
+        if (!plan_.fits(wetNow_)) throw std::runtime_error("bad data");
         if (hasColony()) blockGround();
         std::vector<i32> all;
         for (i32 g : goals) if (g >= 0) all.push_back(g);
@@ -95,7 +121,8 @@ void Sim::checkLoaded(const std::vector<i32>& goals) const {
     const auto site = [&](u32 id) { return !(id & kDepositSite) || findDeposit(id & ~kDepositSite); };
     must(!match_ || (sight_.size() == colonies_.size() && !colonies_.empty() && data_.match.levels.size()));
     for (size_t i = 0; i < deposits_.size(); i++) must(deposits_[i].id == i + 1 && deposits_[i].kind < kResources && inMap(deposits_[i].pos) && deposits_[i].full > 0);
-    must(inMap(meteor_.where));
+    must(inMap(meteor_.where) && climateSound());
+    for (const WaterPlace& p : wetPlaces_) must(inMap(p.pos) && p.radius >= 0 && p.radius <= 200 * kMetre);
     u32 last = 0;
     for (const Building& b : buildings_) {
         must(b.id > last && b.id < nextBuilding_ && b.owner < colonies_.size() && b.type < data_.buildings.size() && b.running <= Running::Saving && inMap(b.pos));
@@ -107,8 +134,10 @@ void Sim::checkLoaded(const std::vector<i32>& goals) const {
     for (size_t i = 0; i < units_.size(); i++) {
         const Unit& u = units_[i];
         const Work& w = u.work;
-        must(u.id > last && u.type < data_.units.size() && (colonies_.empty() || u.owner < colonies_.size()) && u.state <= UnitState::Moving && inMap(u.pos) && inMap(u.slot) && inMap(u.aim));
-        must(std::abs(i64(u.heading.x)) <= 2 * kDirOne && std::abs(i64(u.heading.y)) <= 2 * kDirOne && goals[i] >= -1 && goals[i] < kCells * kCells && (u.state != UnitState::Moving || goals[i] >= 0));
+        must(u.id > last && u.type < data_.units.size() && (colonies_.empty() || u.owner < colonies_.size()) && u.state <= UnitState::Moving && inMap(u.pos) && inMap(u.slot) && inMap(u.aim) && inMap(u.rest));
+        const bool flies = data_.units[u.type].flies; // drones have no route, and never build
+        must(flies ? goals[i] < 0 && w.job != Job::Build && !u.aiming && !w.boarding : !u.grounded);
+        must(std::abs(i64(u.heading.x)) <= 2 * kDirOne && std::abs(i64(u.heading.y)) <= 2 * kDirOne && goals[i] >= -1 && goals[i] < kCells * kCells && (u.state != UnitState::Moving || flies || goals[i] >= 0));
         must(w.job <= Job::Build && w.phase <= Phase::Unload && w.cargoKind < kResources && site(w.site) && (!w.deposit || findDeposit(w.deposit)));
         must(w.job != Job::Gather || w.deposit || w.phase == Phase::Home || w.phase == Phase::Unload);
         last = u.id;

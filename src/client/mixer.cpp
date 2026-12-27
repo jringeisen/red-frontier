@@ -9,7 +9,7 @@
 namespace rf {
 const char* Mixer::name(Sound s) {
     static const char* const n[kSounds] = {"click", "card", "order", "refuse", "place", "unload", "wrench", "weld", "built", "rover_ready", "arrived", "research", "age", "warning", "storm_warning", "lost", "night", "claimed", "win", "lose", "meteor", "impact",
-        "dig_ice", "dig_soil", "dig_metal", "hammer", "thunder", "engine", "wind", "storm", "hum", "rocket"};
+        "dig_ice", "dig_soil", "dig_metal", "hammer", "thunder", "engine", "wind", "storm", "hum", "rocket", "rain"};
     return n[size_t(s)];
 }
 int Mixer::versions(Sound s) { return s == Sound::Thunder ? 2 : s >= Sound::DigIce && s <= Sound::Hammer ? 3 : 0; }

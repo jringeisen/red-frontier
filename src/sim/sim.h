@@ -3,6 +3,7 @@
 #include "sim/colony.h"
 #include "sim/bytes.h"
 #include "sim/flowfield.h"
+#include "sim/water.h"
 #include <algorithm>
 #include <map>
 #include <utility>
@@ -11,7 +12,8 @@ namespace rf {
 using UnitId = u32;
 
 enum class CommandType : u8 { Move = 1, Stop = 2, Gather = 3, Build = 4, Place = 5, Demolish = 6,
-    Advance = 7, Research = 8, Train = 9, Handover = 10 }; // Handover: the computer runs this colony from now on, building: how well.
+    Advance = 7, Research = 8, Train = 9, Handover = 10,
+    Plant = 11 }; // target: where, building: which PlantKind. Handover: the computer runs this colony from now on, building: how well.
     // next age; object: which research; object: which garage
 struct Command {
     u32 tick = 0;              // executes at the start of this tick (or as soon as possible)
@@ -25,7 +27,7 @@ struct Command {
 };
 template <class A> void archive(A& a, Command& c); // for Writer and Reader
 template <class A> void archive(A& a, Building& b);
-constexpr u32 kSaveVersion = 2;
+constexpr u32 kSaveVersion = 4;
 
 enum class UnitState : u8 { Idle, Moving };
 struct Unit {
@@ -45,6 +47,8 @@ struct Unit {
     i32 aimRest = 0;           // distance from aim to the slot
     u32 order = 0;             // units sent together share this; they may trade places
     std::shared_ptr<const FlowField> field;
+    bool grounded = false;     // drones: kept down by a dust storm, at `rest`. The order waits
+    Vec2i rest;
     Work work;                 // gathering or building; only used in colony games
 };
 
@@ -98,9 +102,32 @@ public:
     enum class Blocked : u8 { No, Last, Busy, Supplies, Buildings, People, Techs, Age, Known, After, NoLab };
     Blocked canAdvance(u8 player) const;
     Blocked canResearch(u8 player, size_t tech) const;
+    bool holdsLake(u8 type, Vec2i p) const { return onLakeBed(footprint(type, snap(type, p))); } // a building here keeps a lake from rising
     Vec2i snap(u8 type, Vec2i p) const;                 // where a building placed at p would stand
     Placing canPlace(u8 player, u8 type, Vec2i p) const; // the same check the Place command makes
     Placing canPlace(u8 player, u8 type, Vec2i p, bool quick) const; // quick leaves out the slow check that the way stays open
+    // Climate (climate.cpp): the same air and weather for everyone
+    i32 air() const;                                    // per mille of breathable
+    bool stage(Stage s) const { return climate_.stages >> s & 1; }
+    const std::vector<Plant>& plants() const { return climate_.plants; } // squares like the fog of war; empty without a climate
+    static i32 squareOf(Vec2i p) { return p.y / kFogCell * kFog + p.x / kFogCell; }
+    const Plant& plantAt(i32 square) const { return climate_.plants[static_cast<size_t>(square)]; }
+    const Leaves& leaves(u8 player) const { return climate_.leaves[player]; }
+    i32 cloudiness() const;                             // 0..1000
+    i32 rain() const;                                   // 0..1000: how hard it rains now
+    bool raining() const { return climate_.shower.to && tick_ >= climate_.shower.from && tick_ < climate_.shower.to && !storm(); }
+    bool thunder() const { return raining() && climate_.shower.thunder; }
+    const Shower& shower() const { return climate_.shower; }
+    i64 waterFallen() const { return climate_.water; }  // mm everywhere, in parts of 1 / kSupply
+    i32 dustForce() const;                              // percent: dust storms weaken as the air thickens
+    Placing canPlant(u8 player, u8 kind, Vec2i p) const; // the same check the Plant command makes
+    // Lakes and rivers (flood.cpp), filled by the rain
+    bool hasWater() const { return !plan_.lakes().empty() || !plan_.rivers().empty(); }
+    const WaterPlan& waterPlan() const { return plan_; } // where they will be; only for the game itself to know
+    const WaterState& waterNow() const { return wetNow_; }
+    i32 waterShare() const;                             // 0..kWaterFull: of the rain that fills everything
+    bool climateWet() const { return climate_.water > 0; } // it has rained
+    Wet wetAt(Vec2i p) const;
     // Matches
     bool isMatch() const { return match_; }
     size_t players() const { return colonies_.size(); }
@@ -117,6 +144,10 @@ public:
     std::vector<Event> takeEvents() { return std::exchange(events_, {}); } // for messages on screen
 
     const UnitType& typeOf(const Unit& u) const { return data_.units[u.type]; }
+    bool flies(const Unit& u) const { return data_.units[u.type].flies; }
+    i32 fleet(u8 player, bool drones) const;            // rovers or drones it has, and those on order
+    i32 loadSize(const Unit& u) const;
+    bool canLand(const Unit& u, Vec2i p) const;         // level ground or a place on its own pad, and nobody there
 
 private:
     Sim() = default;
@@ -127,16 +158,19 @@ private:
     void execute(const Command& c);
     void orderMove(const std::vector<size_t>& who, Vec2i target);
     std::vector<Vec2i> arrivalSlots(const FlowField& f, Vec2i target, Vec2i forward, size_t count, i32 spacing) const;
+    static constexpr i32 kGrid = 128, kGridCell = kWorldSize / kGrid; // neighbour grid: cells are wider than any two touching units
     void rebuildGrid();
     template <class F> void nearby(Vec2i p, F&& f) const;
     void chooseAim(Unit& u) const;
     void steer(size_t i, Vec2i& velocity, Vec2i& heading, i32& speed) const;
+    void fly(size_t i, Vec2i& velocity, Vec2i& heading, i32& speed) const; // the same for drones
     void separate();
     void tradePlaces();
     void tryMove(Unit& u, i64 dx, i64 dy) const;
 
     // colony.cpp
-    void foundColony(u64 seed);
+    size_t foundColony(u64 seed);             // the first of the far deposits
+    void fillFields(size_t from, size_t to, i32 percent); // far deposits: the further from every lander, the richer
     void executeColony(const Command& c, const std::vector<size_t>& who);
     void stepColony();
     void stepWorker(Unit& u);
@@ -148,9 +182,14 @@ private:
     void stepWeather();
     void stepMeteors();
     void stepProgress(Colony& c, u8 player);
-    void spawnRover(const Building& garage);
+    void spawnUnit(const Building& garage);
+    void stepDrones();                        // storms
+    Vec2i landingSpot(const Unit& u) const;
+    void flyTo(Unit& u, Vec2i p);
+    void flyToSite(Unit& u, Vec2i site);
+    void orderFlight(const std::vector<size_t>& who, Vec2i target);
+    const Amounts& unitCost(const BuildingType& garage) const { return garage.drones ? data_.colony.droneCost : data_.colony.roverCost; }
     i32 topSpeed(const Unit& u) const;
-    i32 loadSize(const Unit& u) const;
     bool slowed(const Unit& u) const;         // storms: outside work goes at half speed
     bool affords(u8 player, const Amounts& cost) const;
     void pay(u8 player, const Amounts& cost);
@@ -162,12 +201,41 @@ private:
     Vec2i sitePos(u32 site, i32& reach) const;
     void addBuilding(u8 player, u8 type, Vec2i p, u8 turn, bool done);
     void buildingsChanged();
+    void reroute();                           // everyone on the road, after the ground has changed
+    std::vector<Block> obstacles() const;     // buildings, masts, lakes
+    bool squeeze(const Unit& a, const Unit& b) const;
     bool offRoad(const Unit& u) const { const Vec2i c = Terrain::cellOf(u.pos); return terrain_.region(Terrain::cellIndex(c.x, c.y)) != terrain_.mainRegion(); }
     Block footprint(u8 type, Vec2i p) const { const i32 n = data_.buildings[type].size; return {p.x / kCellSize - n / 2, p.y / kCellSize - n / 2, n}; }
     void tell(EventType t, u8 player, u32 object = 0, u8 detail = 0) { events_.push_back({t, player, object, detail}); }
     void hashColony(Hasher& h) const;
+    // climate.cpp
+    void foundClimate(u64 seed);
+    void stepClimate();
+    void stepRain();
+    void countLeaves();
+    void growRow(i32 row);
+    void breathe(Colony& c, const BuildingType& t, i64 speed);
+    void addAir(Colony& c, i64 made);
+    void stepLeaves(Colony& c, u8 player);
+    i32 sunPercent(const Colony& c) const;    // what the weather leaves of the sun
+    Placing openSquare(i32 square) const;
+    void plant(const Command& c);
+    void clearPlants(const Block& f);
+    void tendGarden(const Brain& b, const Amounts& goal);
+    bool climateSound() const;
+    void hashClimate(Hasher& h) const;
+    // flood.cpp
+    static constexpr i32 kShore = 3;          // cells between a lake and any building
+    void foundWater();
+    void stepWater();
+    void drown(size_t lake);
+    bool onRiverBed(const Block& b) const;
+    bool onLakeBed(const Block& b) const;
+    bool waterNear(u8 player, const Block& b) const;
+    Vec2i shoreFor(u8 player) const;
+    void hashWater(Hasher& h) const;
     // match.cpp
-    void foundMatch(const SimConfig& cfg);
+    void foundMatch(const SimConfig& cfg, size_t far);
     void stepSight();
     void stepMatch();
     void hashMatch(Hasher& h) const;
@@ -196,7 +264,20 @@ private:
     u32 nextBuilding_ = 1;
     Weather weather_;
     Meteor meteor_;
+    Climate climate_;
+    std::vector<WaterPlace> wetPlaces_;       // what the plan of the water was made for
+    WaterPlan plan_;                          // follows from the map and these places
+    WaterState wetNow_;
     std::map<u32, std::vector<Vec2i>> spots_; // follows from the state above, so it is not hashed
     std::vector<Event> events_;               // messages for the screen; never read by the rules
 };
+
+template <class F> void Sim::nearby(Vec2i p, F&& f) const {
+    const i32 cx = p.x / kGridCell, cy = p.y / kGridCell;
+    for (i32 y = std::max(0, cy - 1); y <= std::min(kGrid - 1, cy + 1); y++)
+        for (i32 x = std::max(0, cx - 1); x <= std::min(kGrid - 1, cx + 1); x++) {
+            const size_t c = static_cast<size_t>(y * kGrid + x);
+            for (u32 k = gridStart_[c]; k < gridStart_[c + 1]; k++) f(static_cast<size_t>(gridItems_[k]));
+        }
+}
 } // namespace rf

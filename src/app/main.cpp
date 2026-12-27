@@ -1,4 +1,6 @@
 #include "app/game.h"
+#include "app/power.h"
+#include "app/testworld.h"
 #include "client/autoscale.h"
 #include <algorithm>
 #include <chrono>
@@ -18,7 +20,7 @@ static double msSince(Clock::time_point a) { return std::chrono::duration<double
 
 struct Options {
     u64 seed = 1; int units = 0; uint32_t w = 0, h = 0; std::string playtest, shot; bool bench = false, debug = false, hud = true;
-    float cx = -1, cz = -1, dist = 0, yaw = 0.55f; float run = 0, seconds = 0; int part = -1; bool mute = false, host = false; std::string load, join, home; bool noVsync = false, windowTest = false, storm = false, crews = false; float time = -1, meteor = -99; int base = 0; float scale = 0; /* 0: automatic */ int rivals = -1, level = -1, grow = 0;
+    float cx = -1, cz = -1, dist = 0, yaw = 0.55f; float run = 0, seconds = 0; int part = -1; bool mute = false, host = false; std::string load, join, home; bool noVsync = false, windowTest = false, storm = false, crews = false; float time = -1, meteor = -99; int base = 0; float scale = 0; /* 0: automatic */ int rivals = -1, level = -1, grow = 0, green = 0; float rain = 0;
 };
 static void usage() {
     std::puts("red_frontier [--seed N] [--units N]\n"
@@ -30,6 +32,7 @@ static void usage() {
               "  --base N            a ready-made base of N buildings, for --shot and --bench\n"
               "  --crews             with --bench --base: everyone is out gathering\n"
               "  --time T --storm    light for --shot and --bench: 0 sunrise, 1 sunset, 2 the next sunrise\n"
+              "  --green 0..1000 --rain 0..1   with --shot or --bench: a made-up living Mars, to look at plants, water and weather\n"
               "  --meteor S          with --shot: S seconds after the next meteor has struck (below 0: before)\n"
               "  --story, --launch, --trip, --landing   begin there; with --seconds or --bench the computer flies\n"
               "  --mute              start with the sound off (M turns it on)\n"
@@ -44,6 +47,16 @@ static void usage() {
 
 // Everyone drives, so nothing is idle while we measure.
 static void crowdDrive(Game& g, glm::vec2 to) { Command c; for (const Unit& u : g.sim().units()) c.units.push_back(u.id); c.target = toSim(to); g.issue(c); }
+
+static void makeGreen(Renderer& r, Game& g, const Options& o) {
+    if (o.green <= 0 && o.rain <= 0) return;
+    g.ownLiving = false;
+    std::vector<glm::vec4> built;
+    const auto keep = [&](Vec2i at, float half) { const glm::vec2 c = toMetres(at); built.push_back({c.x - half, c.y - half, c.x + half, c.y + half}); };
+    for (const Building& b : g.sim().buildings()) keep(b.pos, float(g.sim().typeOf(b).size) + 1.5f); // a cell is 2 m
+    for (const Deposit& d : g.sim().deposits()) keep(d.pos, 5);
+    greenWorld(r, g.sim().terrain(), g.ground(), o.green, o.rain, std::move(built));
+}
 
 // Everyone digs at the four deposits nearest to the lander. Returns the place in the middle of them.
 static glm::vec2 crowdGather(Game& g, bool order) {
@@ -86,6 +99,7 @@ static int benchMatch(Renderer& r, const Options& o) {
     g.edgePan = false; g.showHelp = false;
     g.start(r);
     g.skip(o.grow * 60);
+    makeGreen(r, g, o);
     std::printf("Speed test: a match of %zu colonies after %d min, %zu rovers, %zu buildings, %ux%u\n", g.sim().players(), o.grow, g.sim().units().size(), g.sim().buildings().size(), w, h);
     for (const float dist : {25.f, 90.f, 160.f, 340.f}) {
         g.camera().lookAt(toMetres(g.sim().buildings()[0].pos), dist, 0.55f);
@@ -139,6 +153,7 @@ static int bench(Renderer& r, const Options& o) {
     g.edgePan = false;
     g.start(r);
     if (o.base) { g.demoBase(o.base); std::printf("%zu buildings\n", g.sim().buildings().size()); }
+    makeGreen(r, g, o);
     std::printf("Speed test: %zu rovers, %ux%u, 3D at %.0f%%, 4x anti-aliasing, all driving%s\n", g.sim().units().size(), w, h, double(r.renderScale * 100), o.base ? " through a base" : "");
     std::printf("%-22s %10s %10s %10s %9s %9s %8s %7s\n", "view", "avg frame", "slowest 1%", "frames/s", "CPU", "sim step", "in view", "M tris");
     for (const auto& [name, dist] : {std::pair{"close (25 m)", 25.f}, {"normal (90 m)", 90.f}, {"crowd (160 m)", 160.f}, {"whole area (340 m)", 340.f}}) {
@@ -222,6 +237,8 @@ int main(int argc, char** argv) {
         else if (a == "--crews") o.crews = true;
         else if (a == "--rivals") o.rivals = std::clamp(std::atoi(next()), 0, 3);
         else if (a == "--grow") o.grow = std::clamp(std::atoi(next()), 0, 300);
+        else if (a == "--green") o.green = std::clamp(std::atoi(next()), 0, 1000);
+        else if (a == "--rain") o.rain = std::clamp(float(std::atof(next())), 0.f, 1.f);
         else if (a == "--difficulty") { const std::string l = next(); o.level = l == "easy" ? 0 : l == "normal" ? 1 : l == "hard" ? 2 : -1; if (o.level < 0) { usage(); return 2; } }
         else if (a == "--load") o.load = next();
         else if (a == "--host") o.host = true;
@@ -254,11 +271,12 @@ int main(int argc, char** argv) {
             if (o.time >= 0 || o.storm) g.setSky(o.time >= 0 ? o.time : 0.6f, o.storm);
             r.init(nullptr, o.debug, findDir("assets"), g.ground());
             g.resize(o.w ? o.w : 1920, o.h ? o.h : 1200, 2);
-            g.edgePan = false; g.showHelp = o.hud;
+            g.edgePan = false; g.showHelp = r.showUi = o.hud;
             if (o.dist > 0) g.camera().lookAt(o.cx < 0 ? toMetres(g.sim().terrain().start()) : glm::vec2(o.cx, o.cz), o.dist, o.yaw);
             g.start(r);
             if (o.base) { g.demoBase(o.base); for (int i = 0; i < 60; i++) g.update(1.f / 60); }
             if (o.grow) { g.skip(o.grow * 60); for (int i = 0; i < 20; i++) g.update(1.f / 60); }
+            makeGreen(r, g, o);
             if (o.meteor > -50) { while (!g.sim().meteorComing()) g.skip(1); const u32 at = g.sim().meteor().at; while (float(g.sim().tick()) < float(at) + o.meteor * kTicksPerSecond) g.update(1.f / 60); g.camera().lookAt(toMetres(g.sim().meteor().where), o.dist > 0 ? o.dist : 90, o.yaw); for (int i = 0; i < 2; i++) g.update(1.f / 600); }
             if (o.run > 0) crowdDrive(g, openSpot(g, 260));
             for (int i = 0; i < int(o.run * 60); i++) {
@@ -308,6 +326,8 @@ int main(int argc, char** argv) {
             std::vector<float> times;
             AutoScale quality;
             bool hidden = false;                  // minimised: silent
+            bool onBattery = false; Uint64 powerAt = 0; // the power source, re-checked about once a second
+            Uint64 paceAt = SDL_GetTicksNS();     // start of the last frame, for the battery frame-rate cap
             while (!g.quit) {
                 SDL_Event e;
                 while (SDL_PollEvent(&e)) g.handle(e);
@@ -315,6 +335,15 @@ int main(int argc, char** argv) {
                 if (bool(g.typing()) != SDL_TextInputActive(win)) { if (g.typing()) SDL_StartTextInput(win); else SDL_StopTextInput(win); }
                 if (SDL_GetWindowFlags(win) & SDL_WINDOW_MINIMIZED) { if (!hidden) { hidden = true; audio.master(0); } SDL_Delay(30); const auto t = Clock::now(); if (g.net()) g.update(std::chrono::duration<float>(t - last).count()); last = t; continue; } // a shared match cannot wait
                 if (hidden) { hidden = false; g.setVolume(g.volume()); }
+                float slept = 0;                  // time this frame spent asleep for the cap, so it is not mistaken for slow drawing
+                if (o.seconds <= 0) { // hold the frame rate down to save the battery; speed runs (--seconds) stay uncapped
+                    const Uint64 tns = SDL_GetTicksNS();
+                    if (tns - powerAt > 1000000000ull) { onBattery = onBatteryPower(); powerAt = tns; }
+                    const bool awake = SDL_GetWindowFlags(win) & SDL_WINDOW_INPUT_FOCUS;
+                    const int cap = !awake ? 15 : onBattery ? 60 : 0; // in another app: ease right off. On battery: 60, half of a 120Hz screen
+                    if (cap > 0) { const Uint64 due = paceAt + 1000000000ull / Uint64(cap), at = SDL_GetTicksNS(); if (at < due) { SDL_DelayNS(due - at); slept = float(SDL_GetTicksNS() - at) / 1e9f; } }
+                    paceAt = SDL_GetTicksNS();
+                }
                 if (o.windowTest) { // one change each second and a half
                     static int stage = 0;
                     const int due = int(msSince(began) / 1500);
@@ -334,7 +363,7 @@ int main(int argc, char** argv) {
                 last = now;
                 if (o.host && o.seconds > 0 && g.net() && g.net()->phase() == Session::Phase::Lobby && g.net()->people().size() > 1) g.startShared(); // the automatic check with two copies
                 if (o.seconds > 0) { if (msSince(began) > 1000) times.push_back(dt * 1000); if (msSince(began) > o.seconds * 1000) g.quit = true; }
-                if (o.scale <= 0) { quality.update(dt); r.renderScale = quality.scale; }
+                if (o.scale <= 0) { quality.update(std::max(dt - slept, 1e-4f)); r.renderScale = quality.scale; } // judge drawing cost by work, not by time slept
                 g.update(dt);
                 if (updates) updates->atMenu(!g.playing() && g.voyagePart() < 0 && g.screen() == Game::Screen::Main);
                 g.gpuFps += (1 / std::max(dt, 1e-4f) - g.gpuFps) * 0.05f;

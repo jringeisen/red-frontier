@@ -11,10 +11,11 @@ A real-time strategy game about settling Mars, written in C++20 without a game e
 You need a Mac with an Apple chip (M1 or newer) and macOS 13 or newer. The app is signed and checked by Apple. There is no
 Windows version yet.
 
-**Current state: step 6 of 6, version 0.4.0 (built, not published yet; 0.3.0 is the one to download).** A playable way from Earth to Mars, Mars terrain, camera, rovers, crews in space suits, gathering,
+**Current state: version 0.4.0 is the one to download. This source already holds more: many more deposits, cargo drones, planting, clouds, rain,
+lakes and rivers, and longer battery life.** A playable way from Earth to Mars, Mars terrain, camera, rovers, crews in space suits, gathering,
 building, power (solar and nuclear), the needs of people, ages that change how a colony looks, research, day and night, dust storms, meteors, computer rivals,
 fog of war, key sites, winning and losing, a small map, information cards, sound effects, menus, saved games
-and matches for 2 to 4 people over a network. There is no music. The Mac app of version 0.3.0 is signed and checked by Apple.
+and matches for 2 to 4 people over a network. There is no music. The Mac app of version 0.4.0 is signed and checked by Apple.
 
 ![The main menu](screenshots/menu.png)
 
@@ -96,12 +97,17 @@ controls (H) brings it back.
 | Age | Opens | Looks |
 |---|---|---|
 | Landing | Solar field, battery, ice extractor, greenhouse, storage | Buildings on bare ground |
-| Outpost | Refinery, habitat dome, rover garage, research lab | Trodden yards, lamps along the pipes |
+| Outpost | Refinery, habitat dome, rover garage, research lab, drone pad, water pump | Trodden yards, lamps along the pipes |
 | Colony | Landing pad (new people come twice as fast), nuclear reactor (150 kW by day, night and storm), four more things to study | Paved streets, a mast with your flag |
-| Terraforming | Atmosphere plant: run it to win | Moss and plants round homes and greenhouses; they spread, and the sky turns bluer, as the air thickens |
+| Terraforming | Atmosphere plant: run it to win | The air of the planet thickens fastest now |
 
 6. A **habitat dome** brings new people, one every 45 seconds, while there is oxygen to spare.
    A **refinery** turns regolith into metals; a **storage** is a nearer place to unload and holds more.
+
+   A **drone pad** builds cargo drones (up to 12 beside your rovers). They gather like rovers, but fly straight over
+   cliffs, craters and buildings and winch their load up without a crew. Near home one earns about three quarters of a
+   rover, far away about as much, and more where rovers must drive a long way round. Each one at work uses 2 kW, a dust storm keeps them
+   on the ground, and they cannot build, repair or claim key sites.
 
 7. From minute 10 on **meteors** fall near colonies, for each about every 4 to 8 minutes. A ring shows the place
    12 seconds ahead. Buildings that are hit stop until rovers have repaired them (select rovers, right-click the building;
@@ -113,12 +119,36 @@ People need oxygen, water (they melt ice), food and warmth. After 30 seconds wit
 cold, 90 without water or 150 without food, they start to die. If all are lost, a relief crew of 2 lands.
 Greenhouses and refineries leave a small reserve of ice and regolith for you to build with.
 
+### Air, plants and rain
+
+All colonies breathe life into one atmosphere: greenhouses a little, plants outdoors more, atmosphere plants most.
+The meter above the build menu shows how far it has come and what the next change brings: **moss**, clouds,
+**bushes**, rain, **trees**, thunderstorms.
+
+- Plant from the row under the meter, or with **V**: click, or drag over the ground (Shift: go on). It costs ice and regolith,
+  and needs one of your own buildings within 80 m.
+- Plants grow, spread by themselves to ground that suits them, and give air and some oxygen. Bushes may take the place of
+  moss, and trees that of both. At night they grow more slowly, in rain faster. Dust storms set young plants back.
+- Rovers drive over plants. A building clears the ground it stands on.
+- Rain dims solar fields a little, a thunderstorm much more and slows work outside. Neither damages anything. Dust storms get rarer and weaker.
+- After a win, "Keep playing" goes on with the same planet.
+
+Rain gathers in the low ground. **Rivers** run after the first shower and **lakes** rise step by step; about 60 mm of rain, three or
+four showers, fill everything. The small map shows them.
+
+- Rovers drive through rivers at 60% of their speed, and round lakes. Drones do not care.
+- A **water pump** (from the Outpost age) within 20 m of a lake or river brings 45 ice a minute and never runs dry.
+- Water never touches a building or cuts a colony, a deposit or a key site off. If you build where a lake would gather, the hint says
+  so, and that lake stays lower for as long as you do. Nothing can be built on the bed of a river, even before the rain comes.
+- Plants under a lake are gone.
+
 ### Rivals and winning
 
 "New game" asks for a map, 0 to 3 computer rivals and a difficulty. The same map number always gives the same map. The first colony to do one of these wins:
 
-- have **50 people**;
-- make Mars breathable: **atmosphere plants** at full power for 25 minutes in all (two plants need half the time);
+- have **80 people**;
+- make a full share of the air: as much as one **atmosphere plant** at full power in 30 minutes (two need half the time).
+  Greenhouses and plants outdoors count too, but only your own;
 - hold **all 3 key sites** for 10 minutes. The flags on the small map show where they are. Whoever has the
   most rovers within 20 m of a mast claims it in 20 seconds. Claiming needs the Colony age, but anyone can
   break somebody else's hold by bringing more rovers.
@@ -223,12 +253,13 @@ Every sound is computed by `tools/make_sounds.py`, which needs only Python; noth
 | Small round **i**, or a supply in the bar | Information card: what it is, what it does, what it costs. Esc closes it |
 | M, or the speaker in the bar | Sound: full, low, off |
 | T, the star in the bar, or a research lab | Ages and research |
-| Build menu, or B then 1-9, 0, -, = | Choose a building, then click to place it (Shift+click: several) |
+| V, or the row above the build menu | Moss, bushes, trees, none: then click or drag over the ground |
+| Build menu, or B then 1-9, 0, -, =, \, ] | Choose a building, then click to place it (Shift+click: several) |
 | R / right-click or Esc | While placing: turn it / cancel |
 | Click or drag on the small map / right-click on it | Look there / send the selected rovers there |
 | Click a building or deposit | Show how it is doing, or how much is left |
 | Delete | Take down the selected building (half the cost back; all of it if work has not begun) |
-| I, or click the idle counter | Select idle rovers |
+| I, or click the idle counter | Select idle rovers and drones |
 | W A S D, arrows, or screen edge | Move the camera |
 | Scroll, or + and - | Zoom |
 | Q and E, or drag with the middle button | Turn the camera |
@@ -249,7 +280,7 @@ macOS may reserve Ctrl+number for switching desktops; Option+number does the sam
 - `src/client` - camera, picking, selection, drawn ground, saved files. Testable without a window.
 - `src/net` - shared matches: the host collects orders into turns, 10 a second, and everybody plays the same turns.
 - `src/app` - window, input, drawing (SDL3 GPU), the playtest and the speed test.
-- `data/*.ini` - rover, map, building, gathering, needs, weather, age, research and match numbers; edit and restart, no rebuild needed.
+- `data/*.ini` - rover, map, building, gathering, needs, weather, climate, water, age, research and match numbers; edit and restart, no rebuild needed.
 - `shaders` - one HLSL set for Metal and Direct3D 12.
 - `assets/sounds` - 16-bit mono WAV at 32 kHz. Replace a file to change a sound.
 - `tools` - Blender scripts that made the models, the icon and the font image, the script that made the sounds, and those that make the Mac app.
@@ -261,13 +292,13 @@ macOS may reserve Ctrl+number for switching desktops; Option+number does the sam
 ctest --test-dir build -j 4
 ```
 
-86 tests, one to three minutes: the launch (30 flights by the computer, 400 by imitation players) and the trip, the landing (flown by the computer on 20 maps, and by 400 clumsy imitation players), rules and repeatability, 500 rovers through a gap, 500 rovers across
-30 random maps, crews, gathering, placing, building, power, batteries, needs, weather, meteors and repairs, ages, research,
+126 tests, two to five minutes: the launch (30 flights by the computer, 400 by imitation players) and the trip, the landing (flown by the computer on 20 maps, and by 400 clumsy imitation players), rules and repeatability, 500 rovers through a gap, 500 rovers across
+30 random maps, crews, gathering, placing, building, power, batteries, needs, weather, meteors and repairs, ages, research, drones,
 camera and selection, a graphics check, sound files and mixing, fog, key sites, every way to win and to lose, fair landings on
-16 maps, whole matches between computer colonies at each difficulty, saving and going on
+16 maps, whole matches between computer colonies at each difficulty, the air, planting, plants that spread, dust and rain, lakes and rivers on 60 maps and in whole matches (nobody may drown or be cut off), pumps, fords, playing on after a win, saving and going on
 exactly alike, damaged files, shared matches with delays, slow computers, people leaving and nonsense from strangers, a whole opening of 29 minutes on three maps played by commands
 (nobody may be lost), and a playtest that plays by itself with simulated clicks and keys (from landing
-to a small colony with research, then a night and a storm, then meteors, a repair, the reactor, the first steps and all ages, then matches with a win, a defeat and a lost colony, then every menu, saving,
+to a small colony with research, then a night and a storm, then meteors, a repair, the reactor, the first steps and all ages, planting and the first rain, lakes, a pump and a ford, then matches with a win, a defeat and a lost colony, then every menu, saving,
 loading and deleting, then the way from Earth: the story, a lost rocket, the launch, the trip and every way to skip; the landing: crashed, tried again, flown cleanly and skipped; then a match shared by two games) and saves pictures in `build/playtest`.
 
 A crowd passes if every rover stops and at least 98% are within 25 m of their own place.
@@ -278,18 +309,26 @@ stops more than 10 m from its own place, and the worst seen across 30 maps was 6
 
 ### Matches played by the computer alone
 
-Every colony run by the computer, for at most 90 minutes. Minutes until somebody won:
+Every colony run by the computer. Minutes until somebody won, one match each:
 
-| Rivals, maps | Easy | Normal | Hard |
-|---|---|---|---|
-| 2 rivals, maps 1, 4, 7 | 78, 67, 74 | 68, 65, 64 | 58, 57, 34 |
-| 3 rivals, maps 2, 9, 12 | 67, 80, 89 | 64, 71, 85 | 44, 52, 64 |
+| Rivals, level | Maps | Minutes |
+|---|---|---|
+| 2, Easy | 6 | 83 |
+| 2, Normal | 1, 2, 3, 5, 9 | 62, 60, 52, 60, 62 |
+| 3, Normal | 4, 7 | 70, 58 |
+| 2, Hard | 1 | 54 |
+| 3, Hard | 8 | 56 |
 
-The 34 minutes on map 7 (Hard) were won by key sites, all others by people. Computer colonies do lose people:
-with 2 rivals one colony on map 7 lost 6 (Normal), the others nobody. With 3 rivals it is worse on dry ground:
-on map 2 the unluckiest colony lost 20, 20 and 10, another 7 and 15; on map 12 two lost 28 and 8 on Easy.
+Eight were won by air, two by people. Nobody died in any of them. Moss could be planted after 26 to 28 minutes, the first rain fell after
+38 to 53, and 2 to 5 showers came before the end.
 
 ### Speed
+
+This source against version 0.4.0, measured in turn on an M2 Max: 500 driving rovers at 2880x1800 the same within 2% (93 to 246 frames/s from near
+to far); a base of 14 buildings with 500 rovers at work 0 to 15% slower a frame; a match of 3 colonies after 55 minutes, with plants and lakes,
+2 to 8% slower (140 to 178 frames/s). A made-up Mars that is green all over, in heavy rain, takes 6.5 ms a frame from 340 m against 5.1 ms for a
+red one (`--green 1000 --rain 1`). A rising lake costs one step of about 12 ms, 22 ms at worst. Finding the places for the water takes about 0.13 s when a map starts.
+
 
 From Earth to Mars, 3456x2234, a frame on average / slowest 1%: story 4.7 / 6.4 ms, launch 6.4 / 7.8 ms, trip 2.7 / 6.1 ms,
 landing 5.5 / 7.0 ms (`--bench --story`, `--launch`, `--trip`, `--landing`). In a 2880x1800 window launch and trip held 120 frames/s.
@@ -344,13 +383,15 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 - The launch is a game, not a simulation: real rockets take about nine minutes to orbit, and nothing here is to scale in time.
 - The sounds of launch and trip are those of the landing and the colony; there is no music and no voice.
 - The landing is flown in one plane, left and right only, and the ship passes through boulders.
-- The computer players rarely win by key sites and hardly ever by terraforming at the present numbers; you can.
+- The computer players rarely win by key sites; you can.
 - A building that has stopped at a limit (too little ice, or full stores) waits for 5 units more, or 5% room, before it goes on.
-  Before, it switched up to 16 times a second and the numbers flickered. The table of match lengths is from before this change.
-- Saved games of version 0.1.0 cannot be loaded, and both sides of a shared match need the same version.
+  Before, it switched up to 16 times a second and the numbers flickered.
+- Saved games of version 0.4.0 and earlier cannot be loaded, and both sides of a shared match need the same version.
 - Damaged buildings wait for you to send rovers; only rovers that have just finished a building nearby go on to them by
   themselves. The computer players send theirs.
 - The computer players may build a nuclear reactor, but in six matches looked at none ever did.
+- Plants cannot be taken away again except by building on them, and nobody can harm those of others.
+- The computer players plant mostly moss.
 - Craters are gone after loading a saved game.
 - Vehicles never get hurt by a meteor, and people indoors are safe.
 - A computer colony that lands far from ice can stay small.
@@ -359,6 +400,10 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 
 - Gaps narrower than about 8 m count as closed, because crowds wedge there. Nothing on screen
   shows this yet; rovers sent into one stop at the nearest place they can reach.
+- Two rovers at work that have blocked each other for 20 seconds in a narrow lane drive through each other.
+- Lakes and rivers never fall again, and routes do not avoid fords although they are slower.
+- River beds cut into the drawn ground only, so banks can look jagged at cliffs, and lakes have a hard red rim. Pines and birches show dark
+  balls from very near, and rain at night is hard to see.
 - Crowds park loosely (see Tests).
 - One deposit gets crowded: 3 rovers bring about 25 a minute each, 20 bring 20 each, 100 only 8 each.
 - Crews belong to their rover. The people counted in the bar live and work indoors and are not drawn.
@@ -367,6 +412,7 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 - Names and addresses take plain Latin letters only.
 - In a small window "Large" can make the interface only a little larger, because the panels must still fit.
 - When the stores are full, loaded rovers wait beside them.
+- Drones pass through each other, and through thin antennas, when many share one place.
 - The airlocks on the dome are decoration. Pipes lay themselves, are drawn straight and rovers drive over them.
 - In small windows the text in the build menu gets small.
 
@@ -388,6 +434,10 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 - The playtest with clicks builds its colony under a calm afternoon sky; it sees night and a storm on a
   ready-made base with a shortened day. The real day and storms were played by commands only.
 - A meteor during a live shared match (repeatability and saving across a strike are tested), and that one on unseen ground stays hidden.
+- Whether planting is fun, and whether green ground, rain and thunderstorms come at the right time for a person: the numbers
+  in `data/climate.ini` were set with matches between computer colonies. The same goes for lakes, pumps and the worth of drones.
+- How long the battery lasts now. The game holds 60 frames/s on battery power and 15 while another window is in front; neither the
+  real running time nor the limit for the window behind has been measured.
 - How often meteors should fall, and whether the first steps are clear to somebody who has never played: only a person can tell.
 - How the balance feels to a person, above all whether Easy is easy enough.
 - Windows (the new shaders have not been compiled for Direct3D 12 either), any M1 or Intel Mac, and any other graphics chip.
@@ -422,4 +472,7 @@ notice stays with it. That covers everything made for this game: code, models, s
 | Rover, rock and space suit models | Made for this game, `tools/make_models.py` | - |
 | Rocket, launch tower, city blocks, oil pump, dead tree | Made for this game, `tools/make_earth.py` | - |
 | Earth, Mars, sky, clouds and stars | Calculated while playing, `shaders/earth.frag.hlsl` | - |
+| Drone, drone pad and their menu pictures | Made for this game, `tools/make_drone.py` (run it after `make_buildings.py`: both write `assets/ui/icons.png`) | - |
+| Water pump and its menu picture | Made for this game, `tools/make_pump.py` (after `make_buildings.py`) | - |
+| Moss, bushes and trees outdoors | Made for this game, `tools/make_plants.py` | - |
 | Lander, buildings, meteor, lamps, mast, plants, deposits, carried rocks, pipes, key-site mast and menu pictures | Made for this game, `tools/make_buildings.py` | - |

@@ -2,7 +2,7 @@
 #include "sim/sim.h"
 
 namespace rf {
-void Sim::foundMatch(const SimConfig& cfg) {
+void Sim::foundMatch(const SimConfig& cfg, size_t far) {
     if (data_.match.levels.empty()) return;
     match_ = true;
     Rng rng{cfg.seed * 0xA24BAED4963EE407ull + 991}; // its own numbers: the map and the first colony stay as they are
@@ -13,7 +13,7 @@ void Sim::foundMatch(const SimConfig& cfg) {
             if (!Terrain::inside(k.x + x, k.y + y) || terrain_.region(Terrain::cellIndex(k.x + x, k.y + y)) != terrain_.mainRegion()) return false;
         return true;
     };
-    for (Deposit& d : deposits_) if (d.full == data_.colony.farAmount) d.amount = d.full = static_cast<i32>(i64(d.full) * data_.match.depositsPct / 100);
+    const size_t farEnd = deposits_.size();
     std::vector<Vec2i> homes{buildings_[0].pos};
     const auto away = [&](const std::vector<Vec2i>& from, Vec2i p) { i32 d = INT32_MAX; for (Vec2i h : from) d = std::min(d, dist(h, p)); return d; };
 
@@ -69,19 +69,21 @@ void Sim::foundMatch(const SimConfig& cfg) {
             u.pos = u.slot = p;
             units_.push_back(u);
         }
-        // One deposit of each kind close by, as for everyone
-        for (i32 r = 0; r < kResources; r++) for (i32 t = 0; t < 4000; t++) {
+        // One deposit of each kind close by and a bigger one further out, as for everyone
+        for (i32 k = 0; k < (data_.colony.homeAmount ? 2 : 1) * kResources; k++) for (i32 t = 0; t < 4000; t++) {
+            const i32 r = k % kResources, amount = k < kResources ? data_.colony.nearAmount : data_.colony.homeAmount;
             const Vec2i d = normalize(rng.range(-1000, 1000), rng.range(-1000, 1000));
-            const i64 m = i64(rng.range(37, 60) + t / 40) * kMetre;
-            const Vec2i p{static_cast<i32>(at.x + d.x * m / kDirOne), static_cast<i32>(at.y + d.y * m / kDirOne)}, k = Terrain::cellOf(p);
+            const i64 m = i64((k < kResources ? rng.range(37, 60) : rng.range(80, 120)) + t / 40) * kMetre;
+            const Vec2i p{static_cast<i32>(at.x + d.x * m / kDirOne), static_cast<i32>(at.y + d.y * m / kDirOne)}, cell = Terrain::cellOf(p);
             bool ok = p.x > 20 * kMetre && p.y > 20 * kMetre && p.x < kWorldSize - 20 * kMetre && p.y < kWorldSize - 20 * kMetre && roomy(p, 4);
             for (const Deposit& o : deposits_) ok = ok && dist(o.pos, p) >= 30 * kMetre;
             for (const Building& b : buildings_) ok = ok && dist(b.pos, p) > 34 * kMetre;
             if (!ok) continue;
-            deposits_.push_back({static_cast<u32>(deposits_.size() + 1), static_cast<Resource>(r), {k.x * kCellSize, k.y * kCellSize}, data_.colony.nearAmount, data_.colony.nearAmount, 0});
+            deposits_.push_back({static_cast<u32>(deposits_.size() + 1), static_cast<Resource>(r), {cell.x * kCellSize, cell.y * kCellSize}, amount, amount, 0});
             break;
         }
     }
+    fillFields(far, farEnd, data_.match.depositsPct); // now that everyone has landed
     // Key sites: apart from each other and about equally far from everyone
     for (i32 n = 0; n < data_.match.sites; n++) {
         Vec2i best{-1, -1};
@@ -141,7 +143,7 @@ void Sim::stepMatch() {
     for (size_t i = 0; i < sites_.size(); i++) {
         KeySite& s = sites_[i];
         std::array<i32, 4> n{};
-        for (const Unit& u : units_) if (!colonies_[u.owner].out && dist(u.pos, s.pos) <= m.siteRadius) n[u.owner]++;
+        for (const Unit& u : units_) if (!flies(u) && !colonies_[u.owner].out && dist(u.pos, s.pos) <= m.siteRadius) n[u.owner]++;
         u8 top = 0;
         for (u8 p = 1; p < 4; p++) if (n[p] > n[top]) top = p;
         bool most = n[top] > 0;

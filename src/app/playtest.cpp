@@ -1,10 +1,13 @@
 // Plays the game by itself: feeds in the same mouse and key events a person would cause,
 // then checks what happened and saves pictures.
 #include "app/game.h"
+#include "app/testworld.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <functional>
 
 namespace rf {
@@ -211,7 +214,7 @@ void colonyPart(Player& first, const std::string& data, u64 seed, uint32_t w, ui
         p.tap(SDL_SCANCODE_ESCAPE); p.frames(2);
         p.check(!g.infoOpen() && g.selectedBuilding() == 2, "Escape closes the card first");
         std::string bad; // every card has text, and fits
-        for (int t = 300; t < 390; t++) if (!g.cardFits(t, bad)) p.check(false, "card " + bad);
+        for (int t = 300; t < 395; t++) if (!g.cardFits(t, bad)) p.check(false, "card " + bad);
         p.check(bad.empty(), "every card has its text and fits the window");
     }
     p.click(g.buttonPoint(100)); p.frames(8);
@@ -390,7 +393,167 @@ void skyPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint3
     first.checks += p.checks; first.failures += p.failures;
 }
 
+// Drones: the pad and its button, gathering over a cliff, a storm, and what they refuse to do.
+void dronePart(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
+    std::printf("Drones\n");
+    Game g(data, seed, 0, Game::Mode::Sandbox, [](GameData& d) { SkyParams& k = d.sky; k.dayTicks = 700 * 20; k.sunTicks = 420 * 20; k.startTicks = 100 * 20; k.firstStorm = 150 * 20; k.warning = 10 * 20; k.stormMin = k.stormMax = 30 * 20; k.meteorFirst = 1000000; d.colony.droneTicks = 40; d.colony.start = {450, 450, 450}; d.buildings[0].store = 5000; });
+    g.resize(w, h, density);
+    g.edgePan = false; g.showHelp = false;
+    g.start(first.r); g.audio = &Player::ears(); g.setVolume(2);
+    g.demoBase(9);
+    Player p{&g, first.r, first.dir};
+    const Sim& sim = g.sim();
+    const auto never = [] { return false; };
+    const Vec2i home = sim.buildings()[0].pos; const u8 kind = typeId(g, "dronepad");
+    bool open = false; Vec2i spot{};
+    for (i32 r = 4; r < 24 && !open; r++) for (i32 y = -r; y <= r && !open; y++) for (i32 x = -r; x <= r && !open; x += std::abs(y) == r ? 1 : 2 * r) { spot = {home.x + x * 4 * kMetre, home.y + y * 4 * kMetre}; open = sim.canPlace(0, kind, spot) == Placing::Ok; }
+    g.camera().lookAt(toMetres(spot), 60, 0.55f); p.frames(12);
+    p.click(g.buttonPoint(kind)); p.check(g.placing() == kind, "the drone pad is in the menu");
+    const glm::vec2 q = g.screenPoint(g.sitePoint(sim.snap(kind, spot))); p.move(q); p.frames(20); p.click(q); p.frames(10);
+    p.tap(SDL_SCANCODE_ESCAPE); p.tap(SDL_SCANCODE_ESCAPE);
+    const Building* pad = nullptr; for (const Building& b : sim.buildings()) if (b.type == kind) pad = &b;
+    p.check(pad != nullptr, "it is built");
+    if (pad) {
+        const Vec2i at = pad->pos;
+        p.click(g.screenPoint(g.sitePoint(at) + glm::vec3(0, 1, 0))); p.frames(3);
+        for (int i = 0; i < 4; i++) { p.click(g.buttonPoint(104)); p.frames(6); }
+        p.shot("19_drone_pad_panel");
+        p.check(p.wait(30, [&] { return sim.fleet(0, true) == 4 && sim.units().size() == 10; }) && g.told("A new drone is ready"), "its button builds four drones");
+        p.tap(SDL_SCANCODE_ESCAPE); p.wait(3, never);
+        g.camera().lookAt(toMetres(at), 32, 0.55f); p.frames(12); p.shot("19a_drones_on_pad");
+        std::vector<UnitId> who; for (const Unit& u : sim.units()) if (sim.flies(u)) who.push_back(u.id);
+        g.selection().set(who); p.frames(3);
+        const Deposit* near = nullptr;
+        for (const Deposit& d : sim.deposits()) if (d.kind == Metals && d.amount > 0 && (!near || dist2(d.pos, home) < dist2(near->pos, home))) near = &d;
+        const Vec2i pile = near->pos; const i32 had = sim.colony(0).whole(Metals);
+        g.camera().lookAt(toMetres(pile), 60, 0.55f); p.frames(10);
+        p.click(g.screenPoint(g.sitePoint(pile)), SDL_BUTTON_RIGHT); p.frames(4);
+        p.check(sim.find(who[0])->work.job == Job::Gather, "a right-click sends them gathering");
+        const auto loading = [&] { int n = 0; for (UnitId i : who) n += sim.find(i)->work.phase == Phase::Load && sim.find(i)->work.timer > 0; return n; };
+        g.camera().lookAt(toMetres(pile), 30, 0.55f);
+        p.check(p.wait(40, [&] { return loading() >= 3; }), "they hover over the deposit and load");
+        p.check(g.peopleOut() == 0, "nobody has to get out");
+        p.wait(4, never); p.shot("19b_drones_loading");
+        p.wait(6, never); p.shot("19c_drones_winch_up");
+        p.wait(20, [&] { return sim.find(who[0])->work.cargo > 0 && dist(sim.find(who[0])->pos, pile) > 20 * kMetre; });
+        g.camera().lookAt(toMetres(sim.find(who[0])->pos), 45, 0.55f); p.frames(2); p.shot("19d_drones_carrying");
+        g.camera().lookAt(toMetres(home), 45, 0.55f);
+        p.wait(20, [&] { const Work& k = sim.find(who[0])->work; return k.phase == Phase::Unload && k.timer > 0; }); p.frames(25); p.shot("19e_drones_unloading");
+        p.check(p.wait(40, [&] { return sim.colony(0).whole(Metals) > had; }), "and bring it home");
+        p.check(p.wait(200, [&] { return sim.storm(); }), "a storm comes");
+        p.frames(3); const bool told = g.told("drones stay down");
+        p.wait(16, never);
+        int down = 0; for (UnitId i : who) down += sim.find(i)->grounded && dist(sim.find(i)->pos, sim.find(i)->rest) < kMetre / 2;
+        p.check(down == 4 && told, "it keeps them on the ground");
+        g.camera().lookAt(toMetres(sim.find(who[0])->pos), 45, 0.55f); g.selection().set({who[0]}); p.frames(12); p.shot("19f_drones_in_storm");
+        p.tap(SDL_SCANCODE_ESCAPE);
+        p.wait(40, [&] { return !sim.storm(); });
+        const i32 then = sim.colony(0).whole(Metals);
+        p.check(p.wait(90, [&] { return sim.colony(0).whole(Metals) > then; }), "afterwards they go on by themselves");
+        p.check(p.wait(420, [&] { return sim.night() && !sim.storm(); }), "night falls");
+        p.wait(20, never);
+        p.wait(60, [&] { return loading() >= 2; }); p.wait(3, never);
+        g.camera().lookAt(toMetres(pile), 38, 0.55f); p.frames(12); p.shot("19g_drones_at_night");
+    }
+    first.checks += p.checks; first.failures += p.failures;
+}
+
 // Meteors, the first steps for new players, the reactor, and what the ages change in the look of a colony.
+// The made-up green Mars: everything can be drawn, and the red Mars comes back exactly as it was.
+void livingPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
+    std::printf("Plants, water and weather\n");
+    Renderer& r = first.r;
+    Game g(data, seed, 0, Game::Mode::Sandbox, [](GameData& d) { d.sky.dayTicks = 0; });
+    g.ownLiving = false; g.resize(w, h, density); g.edgePan = false; g.showHelp = false; g.start(r); g.demoBase(12);
+    Player p{&g, r, first.dir};
+    g.camera().lookAt(toMetres(g.sim().terrain().start()), 200, 0.55f); p.frames(60);
+    const auto picture = [&](const std::string& name) { p.shot(name); std::ifstream f(p.dir + "/" + name + ".png", std::ios::binary); return std::string(std::istreambuf_iterator<char>(f), {}); };
+    const auto green = [&] { greenWorld(r, g.sim().terrain(), g.ground(), 1000, 0.9f, {}); };
+    const auto clear = [&] { r.setPlants({}); r.setWater({}, {}); r.climate = {}; r.snapClimate(); };
+    clear(); // the game before had weather of its own
+    const std::string red = picture("47_before_green");
+    green();
+    p.check(picture("47_green") != red && r.stats().plants > 300, "plants, water and rain are drawn");
+    clear(); // the game has not moved on: only what the green Mars left behind could differ
+    p.check(picture("47_red_again") == red, "without them the red Mars is exactly as before");
+    green(); p.frames(30);
+    p.check(r.stats().plants > 300 && r.climate.rain > 0.8f, "they stay until they are set again");
+    clear();
+    float most = 0, last = -9, near = 99;
+    for (float t = 0; t < 600; t += 0.05f) { float since = 0; most = std::max(most, Renderer::lightning(t, 1, &since)); if (since < 0.05f) { if (t - last > 0.1f) near = std::min(near, t - last); last = t; } }
+    p.check(most > 0.6f && most <= 1 && near > 2.3f && Renderer::lightning(3, 0) <= 0, "lightning never flashes twice within two seconds");
+    first.checks += p.checks; first.failures += p.failures;
+}
+
+// Lakes and rivers of a real game: they fill while it rains, rovers ford, a pump stands on the shore.
+void waterPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
+    std::printf("Lakes and rivers\n");
+    Game g(data, seed, 0, Game::Mode::Sandbox, [](GameData& d) {
+        d.sky.dayTicks = 4000 * 20; d.sky.sunTicks = 3900 * 20; d.sky.startTicks = 1200 * 20; d.sky.firstStorm = 1000000; d.sky.meteorGapMax = 0; d.colony.pipeRange = 300 * kMetre;
+        ClimateParams& k = d.climate; k.at = {}; k.gapMin = k.gapMax = 10 * 20; k.rainMin = k.rainMax = 40 * 20; k.warning = 5 * 20; k.thunderPct = 0; k.water = 40;
+    });
+    g.resize(w, h, density); g.edgePan = false; g.showHelp = false; g.start(first.r); g.audio = &Player::ears(); g.setVolume(2);
+    g.demoBase(9);
+    Player p{&g, first.r, first.dir};
+    const Sim& sim = g.sim();
+    const auto never = [] { return false; };
+    const WaterPlan& plan = sim.waterPlan();
+    const Vec2i home = sim.buildings()[0].pos;
+    p.check(plan.lakes().size() > 2 && plan.rivers().size() > 2, "the map has room for lakes and rivers");
+    size_t near = 0;
+    for (size_t l = 1; l < plan.lakes().size(); l++) if (dist2(plan.lakes()[l].deepest, home) < dist2(plan.lakes()[near].deepest, home)) near = l;
+    const Vec2i lake = plan.lakes()[near].deepest;
+    g.camera().lookAt(toMetres(lake), 170, 0.6f); p.frames(12); p.shot("60_dry_hollow");
+    p.check(p.wait(40, [&] { return sim.wetAt(lake) == Wet::Lake; }), "the first rain gathers in the hollow");
+    p.check(g.told("Lakes are filling") || g.told("first rivers"), "and that is announced");
+    const auto rises = [&] { int n = 0; for (u8 v : sim.waterNow().lake) n += v; return n; };
+    p.wait(3, never); p.shot("61_lake_begins");
+    const int all = int(plan.lakes().size()) * plan.steps();
+    p.check(p.wait(400, [&] { return rises() == all; }), "in the end every lake is full");
+    p.wait(200, [&] { return !sim.raining(); }); p.wait(12, never);
+    p.shot("62_lake_full");
+    // A pump on the shore
+    const u8 pump = typeId(g, "pump");
+    Vec2i spot{-1, -1};
+    for (i32 y = -75; y <= 75; y += 4) for (i32 x = -75; x <= 75; x += 4) { const Vec2i q{lake.x + x * kMetre, lake.y + y * kMetre}; if (sim.canPlace(0, pump, q, true) == Placing::Ok && (spot.x < 0 || dist2(q, lake) < dist2(spot, lake)) && sim.canPlace(0, pump, q) == Placing::Ok) spot = q; }
+    p.check(spot.x >= 0, "there is room for a pump beside it");
+    if (spot.x >= 0) {
+        g.camera().lookAt(toMetres(spot), 70, 0.55f); p.frames(12);
+        const i32 had = sim.colony(0).whole(Ice);
+        p.click(g.buttonPoint(pump)); p.check(g.placing() == pump, "the pump is in the menu");
+        const glm::vec2 q = g.screenPoint(g.sitePoint(sim.snap(pump, spot))); p.move(q); p.frames(20); p.shot("63_pump_placing"); p.click(q); p.frames(20);
+        p.tap(SDL_SCANCODE_ESCAPE); p.tap(SDL_SCANCODE_ESCAPE);
+        p.check(sim.buildings().back().type == pump, "it is built");
+        p.check(p.wait(60, [&] { return sim.colony(0).whole(Ice) > had + 5 || sim.colony(0).whole(Ice) >= sim.colony(0).capacity; }), "and brings water");
+        p.frames(30); p.shot("64_pump");
+    }
+    // Across a river. The nearest place where both banks can be driven on
+    Vec2i from{}, to{}; i64 least = INT64_MAX; glm::vec2 mid(0);
+    const auto open = [&](Vec2i q) { return q.x > 0 && q.y > 0 && q.x < kWorldSize && q.y < kWorldSize && sim.wetAt(q) == Wet::Dry && sim.terrain().region(Terrain::cellIndex(Terrain::cellOf(q).x, Terrain::cellOf(q).y)) == sim.terrain().mainRegion(); };
+    for (size_t r = 0; r < plan.rivers().size(); r++) for (size_t i = 3; i + 3 < plan.rivers()[r].points.size(); i++) {
+        const auto& pts = plan.rivers()[r].points; const Vec2i c = pts[i].pos, d = normalize(pts[i + 2].pos.x - pts[i - 2].pos.x, pts[i + 2].pos.y - pts[i - 2].pos.y);
+        const auto off = [&](i32 m) { return Vec2i{c.x - i32(i64(d.y) * m * kMetre / kDirOne), c.y + i32(i64(d.x) * m * kMetre / kDirOne)}; };
+        bool clear = sim.wetAt(c) == Wet::River && dist2(c, home) < least && pts[i].width > 5 * kMetre;
+        for (i32 m = 0; m <= 24 && clear; m += 2) for (i32 s : {-1, 1}) { const Vec2i q = off(s * m); clear = clear && (m > 8 ? open(q) : sim.wetAt(q) != Wet::Lake && (sim.wetAt(q) == Wet::River || open(q))); }
+        if (clear) { least = dist2(c, home); from = off(-20); to = off(20); mid = toMetres(c); }
+    }
+    p.check(least < INT64_MAX, "there is a ford");
+    if (least < INT64_MAX) {
+        g.selection().set({1, 2, 3}); g.camera().lookAt(mid, 60, 0.55f); p.frames(10);
+        p.shot("65_river");
+        p.click(g.screenPoint(g.sitePoint(from)), SDL_BUTTON_RIGHT);
+        p.wait(150, [&] { return dist(sim.find(1)->pos, from) < 12 * kMetre && sim.find(1)->state == UnitState::Idle; });
+        p.click(g.screenPoint(g.sitePoint(to)), SDL_BUTTON_RIGHT);
+        const auto wet = [&] { int n = 0; for (UnitId i : {1u, 2u, 3u}) n += sim.wetAt(sim.find(i)->pos) == Wet::River; return n; };
+        p.check(p.wait(30, [&] { return wet() > 0; }), "rovers drive into the river");
+        p.wait(1, never); g.camera().lookAt(mid, 32, 0.5f); p.frames(3); p.shot("66_ford");
+        p.check(p.wait(60, [&] { return wet() == 0 && dist(sim.find(1)->pos, to) < 14 * kMetre; }), "and come out on the other side");
+        p.tap(SDL_SCANCODE_ESCAPE);
+    }
+    g.camera().lookAt({512, 512}, 700, 0.9f); p.frames(20); p.shot("67_wet_mars");
+    first.checks += p.checks; first.failures += p.failures;
+}
+
 void marsPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
     std::printf("Meteors, first steps and ages\n");
     const glm::vec2 view(float(w) / density, float(h) / density);
@@ -431,8 +594,8 @@ void marsPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint
         for (i32 r = 4; r < 24 && !open; r++) for (i32 y = -r; y <= r && !open; y++) for (i32 x = -r; x <= r && !open; x += std::abs(y) == r ? 1 : 2 * r) { spot = {home.x + x * 4 * kMetre, home.y + y * 4 * kMetre}; open = sim.canPlace(0, kind, spot) == Placing::Ok; }
         g.camera().lookAt(toMetres(spot), 60, 0.55f); p.frames(12);
         const i32 had = sim.colony(0).powerMake;
-        p.tap(SDL_SCANCODE_B); p.tap(SDL_SCANCODE_EQUALS); p.check(g.placing() == typeId(g, "atmosphere"), "B then = chooses the last building"); p.tap(SDL_SCANCODE_ESCAPE);
-        p.tap(SDL_SCANCODE_B); p.tap(SDL_SCANCODE_MINUS); p.check(g.placing() == kind, "B then - chooses the nuclear reactor");
+        p.tap(SDL_SCANCODE_B); p.tap(SDL_SCANCODE_RIGHTBRACKET); p.check(g.placing() == typeId(g, "atmosphere"), "B then ] chooses the last building"); p.tap(SDL_SCANCODE_ESCAPE);
+        p.tap(SDL_SCANCODE_B); p.tap(SDL_SCANCODE_BACKSLASH); p.check(g.placing() == kind, "B then \\ chooses the nuclear reactor");
         const glm::vec2 q = g.screenPoint(g.sitePoint(spot)); p.move(q); p.frames(20); p.click(q); p.frames(10);
         p.tap(SDL_SCANCODE_ESCAPE);
         p.check(p.wait(60, [&] { return sim.colony(0).powerMake >= had + 100; }), "it makes power");
@@ -478,11 +641,75 @@ void marsPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint
         const float green = float(g.painted(2));
         for (int i = 0; i < 100 && sim.result().how == Win::None && (at("atmosphere") == home || g.greenShare() < 0.7f); i++) g.skip(30);
         day(); g.camera().lookAt(toMetres(at("greenhouse")), 80, 0.55f); p.wait(4, never);
-        std::printf("  after %u min: planet %.0f%% breathable, %zu m2 paved, %zu m2 green\n", sim.tick() / 1200, double(g.greenShare() * 100), g.painted(1), g.painted(2));
+        std::printf("  after %u min: planet %.0f%% breathable, %zu m2 paved, %zu m2 green\n", sim.tick() / 1200, double(g.greenShare() * g.greenShare() * 100), g.painted(1), g.painted(2));
         p.check(g.greenShare() > 0.3f && float(g.painted(2)) > green && g.painted(2) > 200, "and green spreads as the air thickens");
         p.shot("57_green_mars");
         finish(p);
     }
+}
+
+// Planting by hand, the air meter, the first rain, and playing on after a win.
+void gardenPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
+    std::printf("Garden\n");
+    using S = Game::Screen;
+    const auto change = [](GameData& d) { // moss at once, the rest soon; a win by people after some minutes
+        d.climate.at = {0, 30, 60, 10, 40, 1000}; d.climate.gapMin = d.climate.gapMax = 600; d.climate.warning = 200;
+        d.sky.firstStorm = 1000000; d.sky.meteorGapMax = 0; d.sky.dayTicks = d.sky.sunTicks = 400000; d.sky.startTicks = 200000;
+        d.colony.start = {900, 900, 900}; d.buildings[0].store = 2000; d.buildings[0].terraform = 1; d.match.terraform = 6;
+    };
+    Game g(data, seed, 0, Game::Mode::Match, change, {0, 1});
+    g.folder = first.dir + "/garden_home"; std::filesystem::remove_all(g.folder);
+    g.resize(w, h, density); g.edgePan = false; g.showHelp = false; g.start(first.r); g.audio = &Player::ears(); g.setVolume(2);
+    Player p{&g, first.r, first.dir};
+    const Sim& sim = g.sim();
+    const Vec2i home = sim.buildings()[0].pos;
+    const auto count = [&](u8 kind) { int n = 0; for (const Plant& q : sim.plants()) n += q.kind == kind && q.owner == 0; return n; };
+    const auto spot = [&](glm::vec2 q) { glm::vec3 hit; return g.camera().pickGround(q * density, g.ground(), hit) ? sim.canPlant(0, Moss, toSim({hit.x, hit.z})) : Placing::Outside; };
+    const glm::vec2 view(float(w) / density, float(h) / density);
+    p.frames(12); g.camera().lookAt(toMetres(home), 70, 0.55f); p.frames(12);
+    p.check(sim.stage(SMoss) && !sim.stage(SBushes) && g.buttonPoint(161).x > 0, "thicker air opens a row for planting");
+    p.click(g.buttonPoint(162)); p.frames(2);
+    p.check(!g.planting(), "bushes still wait for more air");
+    p.click(g.buttonPoint(390)); p.frames(2);
+    p.check(g.infoOpen() == 390, "the air has a card"); p.shot("58_card_air");
+    p.tap(SDL_SCANCODE_ESCAPE); p.frames(2);
+    p.frames(60); // the view has come to rest
+    // A stroke over free ground
+    glm::vec2 a(-1), b(-1);
+    for (float y = view.y * 0.2f; y < view.y * 0.6f && a.x < 0; y += 12) for (float x = view.x * 0.25f; x < view.x * 0.7f && a.x < 0; x += 12) {
+        bool good = true; for (int i = 0; i <= 8; i++) good = good && spot({x + float(i) * 14, y}) == Placing::Ok;
+        if (good) { a = {x, y}; b = {x + 112, y}; }
+    }
+    p.check(a.x > 0, "there is room for plants near the lander");
+    p.click(g.buttonPoint(161)); p.frames(2);
+    p.check(g.planting() == Moss, "a click chooses moss");
+    p.move(g.screenPoint(g.sitePoint(home))); p.frames(4);
+    p.shot("59_cannot_plant");
+    const i32 ice = sim.colony(0).whole(Ice);
+    p.drag(a, b, "60_planting"); p.frames(8);
+    const int planted = count(Moss);
+    p.check(planted >= 3 && sim.colony(0).whole(Ice) <= ice - planted * sim.data().climate.plants[Moss].cost[Ice] + 5, "one stroke plants several squares, each paid for");
+    p.check(!g.planting(), "and ends planting");
+    p.tap(SDL_SCANCODE_V); p.check(g.planting() == Moss, "V plants too");
+    p.click(g.screenPoint(g.sitePoint(home))); p.frames(6);
+    p.check(count(Moss) == planted, "nothing grows on a building");
+    p.tap(SDL_SCANCODE_ESCAPE); p.check(!g.planting() && g.screen() == S::None, "Escape cancels planting");
+    // The air thickens until it rains
+    p.check(p.wait(200, [&] { return sim.raining() && sim.rain() > 500; }), "clouds come, and the first rain");
+    p.frames(60); p.check(first.r.climate.rain > 0.5f && first.r.climate.cloud > 0.5f, "and they can be seen"); p.shot("61_first_rain");
+    p.wait(60, [&] { return false; });
+    p.check(first.r.stats().plants > 0 && count(Moss) >= planted, "what was planted can be seen growing");
+    p.shot("62_green_ground");
+    for (int i = 0; i < 40 && g.screen() == S::None; i++) g.skip(20);
+    p.check(g.screen() == S::End && sim.result().winner == 0 && sim.result().how == Win::Terraform, "a full share of the air wins");
+    p.frames(4); p.shot("63_won_by_air");
+    p.click(g.buttonPoint(131)); p.frames(4);
+    const i64 water = sim.waterFallen(); const u32 won = sim.result().tick;
+    g.skip(120); p.frames(4);
+    p.check(g.screen() == S::None && sim.waterFallen() > water && sim.result().tick == won, "Keep playing: Mars goes on changing, and the result stands");
+    p.check(g.saveGame(SaveKind::Own) && g.loadGame(listSaves(g.folder + "/saves")[0].file) && (p.frames(4), g.screen() == S::None), "loading such a game does not bring the end screen back");
+    std::filesystem::remove_all(g.folder);
+    first.failures += p.failures; first.checks += p.checks;
 }
 
 // Rivals, fog, the small map, key sites, winning and losing; again only with clicks and keys.
@@ -551,7 +778,7 @@ void matchPart(Player& first, const std::string& data, u64 seed, uint32_t w, uin
         p.click(g.buttonPoint(300 + typeId(g, "greenhouse"))); p.frames(2);
         p.shot("23c_card_in_match");
         std::string bad;
-        for (int t = 300; t < 390; t++) (void)g.cardFits(t, bad);
+        for (int t = 300; t < 395; t++) (void)g.cardFits(t, bad);
         p.check(bad.empty(), "every card fits beside the small map: " + bad);
         p.tap(SDL_SCANCODE_ESCAPE);
         finish(p);
@@ -1131,8 +1358,11 @@ int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string
     p.check(g.selection().ids() == std::vector<UnitId>{4}, "and after changing back");
     Player::ears().load(assets + "/sounds");
     colonyPart(p, data, seed, w, h, density);
-    skyPart(p, data, seed, w, h, density);
+    skyPart(p, data, seed, w, h, density); dronePart(p, data, seed, w, h, density);
     marsPart(p, data, seed, w, h, density);
+    gardenPart(p, data, seed, w, h, density);
+    livingPart(p, data, seed, w, h, density);
+    waterPart(p, data, seed, w, h, density);
     matchPart(p, data, seed, w, h, density);
     menuPart(p, data, seed, w, h, density);
     voyagePart(p, data, seed, w, h, density);

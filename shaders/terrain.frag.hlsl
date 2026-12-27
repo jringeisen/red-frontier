@@ -6,6 +6,10 @@ Texture2DArray detailT : register(t2, space2); SamplerState detailS : register(s
 Texture2D lamps : register(t3, space2); SamplerState lampSmp : register(s3, space2);
 Texture2D fog : register(t4, space2); SamplerState fogSmp : register(s4, space2);
 Texture2D town : register(t5, space2); SamplerState townSmp : register(s5, space2); // what people did to the ground: trodden, paved, green, burnt
+#ifdef LIVING
+Texture2D deep : register(t6, space2); SamplerState deepSmp : register(s6, space2);   // metres of water over the ground, below 0 on the shore
+Texture2D cover : register(t7, space2); SamplerState coverSmp : register(s7, space2); // green, shade under plants
+#endif
 
 struct Layer { float3 c; float3 n; float rough; float ao; };
 Layer layer(float2 uv, float i) {
@@ -57,6 +61,7 @@ float4 main(float4 sp : SV_Position, float3 wp : TEXCOORD0, float4 nao : TEXCOOR
         g.rough = lerp(g.rough, c.rough, cliff); g.ao = lerp(g.ao, c.ao, cliff);
     }
     g.c *= 0.80 + 0.40 * vnoise(xz / 140.0 + 1.7);
+    float bare = 1.0 - cliff;
     float4 made = town.Sample(townSmp, (xz + 0.5) / 1024.0);
     if (dot(made, 1.0) > 0.002) {
         float rough = (fine - 0.5) * 0.7;
@@ -72,13 +77,45 @@ float4 main(float4 sp : SV_Position, float3 wp : TEXCOORD0, float4 nao : TEXCOOR
             g.c = lerp(g.c, lerp(slab, g.c * 0.8, dust), pave * 0.92);
             gn = normalize(lerp(gn, n, pave * 0.75));
         }
+        bare *= (1.0 - pave * 0.85) * (1.0 - trod * 0.8);
         float moss = smoothstep(0.40, 0.62, made.b + (vnoise(xz / 1.3) * 0.55 + vnoise(xz / 0.33) * 0.45 - 0.5) * 1.1 * step(0.01, made.b)) * (1.0 - cliff) * (1.0 - pave * 0.75);
         g.c = lerp(g.c, lerp(float3(0.085, 0.135, 0.028), float3(0.175, 0.200, 0.055), fine), moss * 0.85);
         g.c *= 1.0 - 0.86 * smoothstep(0.10, 0.90, made.a + rough * 0.5 * step(0.01, made.a));
     }
+    float smoothest = 0.88;
+#ifdef LIVING
+    float2 grown = cover.Sample(coverSmp, xz / 1024.0).rg;
+    float under = deep.Sample(deepSmp, (xz + 0.5) / 1024.0).r;
+    float far = distance(wp, camPos.xyz);
+    float g1 = 0.0;
+    if (grown.r > 0.004) {
+        float ragged = (fine * 0.55 + m3 * 0.45 - 0.5) * 1.15;
+        g1 = smoothstep(0.26, 0.62, grown.r + ragged * saturate(grown.r * 5.0)) * bare * smoothstep(0.02, -0.20, under);
+        float3 grass = lerp(float3(0.060, 0.088, 0.024), float3(0.150, 0.172, 0.050), saturate(fine * 1.5 - 0.25));
+        grass = lerp(grass, float3(0.215, 0.185, 0.078), smoothstep(0.52, 0.80, m2 * 0.7 + m3 * 0.3) * 0.65);         // dry patches
+        grass = lerp(grass, float3(0.062, 0.060, 0.026), saturate(grown.g * 0.75 + (0.5 - fine) * 0.3) * grown.g);     // needles and moss in the shade
+        g.c = lerp(g.c * lerp(1.0, float3(0.66, 0.70, 0.62), saturate(grown.r * 1.4) * bare), grass * (0.62 + 0.42 * g.ao), g1 * 0.92); // soil darkens before it greens
+    }
+    float shore = smoothstep(-0.50, -0.04, under + (fine - 0.5) * 0.34);
+    float wet = max(shore, life.z * (0.82 + 0.18 * m3));
+    g.c = lerp(g.c, g.c * float3(0.42, 0.50, 0.58), wet * 0.92);
+    g.c = lerp(g.c, g.c * float3(0.62, 0.80, 0.78), saturate(under * 2.0));  // silt on the bed
+    float shine = wet * (1.0 - 0.75 * g1) * step(under, 0.0);
+    g.rough = lerp(g.rough, 0.55, shine); smoothest = lerp(0.88, 0.48, shine);
+    if (life.z > 0.02 && under < 0.0) { // puddles in the hollows
+        float flat = smoothstep(0.965, 0.990, n.y) * (1.0 - 0.5 * saturate(grown.r * 2.0));
+        float lie = m3 * 0.68 + (1.0 - nao.w) * 1.4 + (0.5 - fine) * 0.34 + 0.05;
+        float pool = smoothstep(0.66, 0.75, lie + life.z * 0.10) * flat * smoothstep(0.35, 0.9, life.z);
+        float near = saturate(1.6 - far / 55.0) * life.y;
+        float3 drop = near > 0.0 ? dropRings(xz, 0.42) : 0.0;
+        g.c = lerp(g.c, g.c * 0.55, pool); g.rough = lerp(g.rough, 0.09, pool); smoothest = lerp(smoothest, 0.09, pool); g.ao = lerp(g.ao, 1.0, pool);
+        gn = normalize(lerp(gn, n * 0.2 + float3(drop.x * near * 0.5, 0.8, drop.y * near * 0.5), pool));
+        g.c += drop.z * near * 0.05 * (1.0 - pool);                          // drops bursting on the soil
+    }
+#endif
     float s = shadowAt(shadowMap, shadowSmp, wp, n);
     float ao = nao.w * lerp(1.0, g.ao, 0.8);
-    float3 col = shade(wp, gn, g.c, clamp(g.rough, 0.88, 1.0), 0.0, ao, s * lerp(0.6, 1.0, nao.w));
+    float3 col = shade(wp, gn, g.c, clamp(g.rough, smoothest, 1.0), 0.0, ao, s * lerp(0.6, 1.0, nao.w));
     col += g.c * lampLight(lamps, lampSmp, wp, gn) * ao;
     if (ambient.w > 0.0) { // storm: sheets of dust racing over the ground
         float2 w = float2(0.91, 0.41), q = float2(dot(xz, w), dot(xz, float2(-w.y, w.x)));

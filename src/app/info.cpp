@@ -55,6 +55,7 @@ std::vector<std::string> Game::factsOf(const BuildingType& t) const {
 Game::Card Game::cardFor(int topic) const {
     const GameData& d = sim_.data();
     const ColonyParams& c = d.colony;
+    if (topic >= InfoAir && topic <= InfoTrees) return climateCard(topic);
     Card k;
     const auto per = [](i32 ticks) { return num(ticks / kTicksPerSecond) + " s"; };
     if (topic >= InfoBuilding && topic < InfoBuilding + int(d.buildings.size())) {
@@ -66,6 +67,7 @@ Game::Card Game::cardFor(int topic) const {
         if (t.crew) k.facts.push_back("Needs " + num(t.crew) + " people to work");
         if (t.dropOff) k.facts.push_back("Rovers can unload here");
         if (t.buildTicks && topic > InfoBuilding) k.facts.push_back("One rover builds it in " + per(t.buildTicks));
+        if (t.drones) for (size_t r = 0; r < kResources; r++) if (c.droneCost[r]) k.facts.push_back("A drone costs " + num(c.droneCost[r]) + " " + kLower[r]);
         if (t.garage) for (size_t r = 0; r < kResources; r++) if (c.roverCost[r]) k.facts.push_back("A rover costs " + num(c.roverCost[r]) + " " + kLower[r]);
         return k;
     }
@@ -79,7 +81,7 @@ Game::Card Game::cardFor(int topic) const {
     }
     switch (topic) {
     case InfoIce: return {"Ice", "Supply", "Frozen water from under the dust. People drink it once it is melted, and greenhouses split it into oxygen. It is the supply a colony dies without.", IIce,
-        {"Gather it with rovers, or build an ice extractor on a deposit", "Used by people, greenhouses and atmosphere plants, and to build domes and labs"}, {}};
+        {"Gather it with rovers, or build an ice extractor on a deposit", "Once it has rained, water pumps beside lakes and rivers fill the same tanks", "Used by people, greenhouses and atmosphere plants, and to build domes and labs"}, {}};
     case InfoRegolith: return {"Regolith", "Supply", "The loose soil of Mars. Pressed and baked it makes walls and foundations, so nearly every building needs some.", IIce + 1,
         {"Gather it from the brown heaps", "A refinery turns it into metals"}, {}};
     case InfoMetals: return {"Metals", "Supply", "Iron and nickel, partly from old meteorites. Needed for machines, solar fields and rovers. Deposits run out, so plan a refinery in time.", IIce + 2,
@@ -93,9 +95,11 @@ Game::Card Game::cardFor(int topic) const {
     case InfoPeople: return {"People", "Colony", "The first number is how many live here, the second how many homes you have. They run greenhouses, refineries and labs. New people come by themselves when there is a free home and oxygen to spare.", IPeople,
         {"Habitat domes add homes", "A landing pad brings people faster", sim_.isMatch() ? "First to " + num(d.match.people) + " people wins" : "More people open the next age"}, {}};
     case InfoSky: return {"Day, night, storms, meteors", "Weather", "The sun drives your solar fields, so everything changes at sunset. Dust storms come now and then, and you are warned " + per(d.sky.warning) + " before one arrives.", ISun,
-        {"Night: no solar power, and homes need heat", "Storm: solar power falls to " + num(d.sky.solarPct) + "%, and rovers are slower", "Meteors: a ring shows the place " + per(d.sky.meteorWarning) + " ahead. Rovers repair what is hit"}, {}};
+        {"Night: no solar power, and homes need heat", "Dust storm: solar power falls to " + num(d.sky.solarPct) + "% at worst, and rovers are slower", "Meteors: a ring shows the place " + per(d.sky.meteorWarning) + " ahead. Rovers repair what is hit"}, {}};
     case InfoRover: return {"Rover", "Vehicle with a crew of " + num(kCrew), "Drives your crew to work. At a deposit the crew gets out, digs by hand and carries the pieces back, then drives home when the rover is full. They go on by themselves until you stop them.", IRover,
         {"Right-click a deposit to gather", "Right-click a building site to help build: more rovers, faster work", "Carries " + num(c.load) + " at a time", "Build more in a rover garage, up to " + num(c.roverMost)}, {}};
+    case InfoDrone: return {"Drone", "Flies by itself", "Flies straight over cliffs, craters and buildings, hovers over a deposit and winches its load up. No crew is needed. It cannot build, repair or claim key sites: that is what rovers and their people are for.", 33,
+        {"Right-click a deposit to gather", "Carries " + num(c.droneLoad) + " at a time, a rover " + num(c.load), "Each one at work uses " + num(c.dronePower) + " kW. Short of power it loads more slowly", "A dust storm keeps it on the ground. It goes on by itself afterwards", "Build more on a drone pad, up to " + num(c.droneMost)}, {}};
     case InfoSite: return {"Key site", "Goal", "An old relay mast. Whoever has the most rovers close by claims it. Hold every one of them long enough and you win.", IFlag,
         {"Park rovers inside the ring for " + per(d.match.claimTicks), "Claiming starts in the " + d.ages[size_t(d.match.siteAge)].name + " age", "Hold all " + num(i64(sim_.sites().size())) + " for " + num(d.match.holdTicks / (60 * kTicksPerSecond)) + " min to win", "Anyone can break a hold by bringing more rovers"}, {}};
     default: return {};
@@ -148,7 +152,7 @@ void Game::drawInfo(UiCanvas& ui) {
     panels_.push_back({x, y, w, h});
     infoRect_ = {x, y, w, h};
     infoFirst_ = buttons_.size();
-    ui.icon(k.icon, x + in - 4 * s, y + 13 * s, 66 * s);
+    if (k.icon < 0) plantGlyph(ui, -k.icon, x + in + 4 * s, y + 18 * s, 54 * s, 1); else ui.icon(k.icon, x + in - 4 * s, y + 13 * s, 66 * s);
     ui.text(x + in + 72 * s, y + 22 * s, 22 * s, kText, k.title);
     ui.text(x + in + 72 * s, y + 51 * s, 13.5f * s, kAccent, k.kind);
     const Rect q{x + w - 34 * s, y + 8 * s, 26 * s, 26 * s}; // close

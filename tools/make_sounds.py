@@ -205,6 +205,14 @@ def rocket(r, _=0):  # the engine of the ship: a deep roar that flutters
     sec = 5.2; a = slow(sec, r, 0.06); b = slow(sec, r, 0.4)
     low = band(band(noise(sec, r), 150, 0.8, "low"), 32, 0.7, "high"); mid = band(noise(sec, r), 620, 0.6); top = band(noise(sec, r), 2600, 0.6)
     return save("rocket", loop([(x * 3.0 + y * 0.8 + z * 0.22) * (0.62 + 0.26 * a(i / RATE) + 0.12 * b(i / RATE)) for i, (x, y, z) in enumerate(zip(low, mid, top))]), 0.8, False)
+def rain(r, _=0):  # a soft hiss, and drops close by on the roof
+    sec = 9.0; g = slow(sec, r, 0.9)
+    hiss = band(noise(sec, r), 5200, 0.6); far = band(noise(sec, r), 900, 0.6)
+    drops = silence(sec)
+    for _ in range(int(sec * 70)):
+        i = r.randrange(len(drops)); f = r.uniform(900, 3200); a = r.uniform(0.05, 0.5) ** 2
+        for k in range(min(n(0.03), len(drops) - i)): drops[i + k] += a * math.exp(-k / RATE * 160) * math.sin(2 * math.pi * f * k / RATE)
+    return save("rain", loop([a * 0.7 * (0.75 + 0.25 * g(i / RATE)) + b * 0.5 + c for i, (a, b, c) in enumerate(zip(hiss, far, drops))], 1.2), 0.5, False)
 def hum(r, _=0):  # pumps and fans of a base
     sec = 4.5; breathe = slow(sec, r, 0.5)
     x = tone(sec, 60, ((1, 0.5), (2, 0.5), (3, 0.2), (4, 0.16), (7, 0.05)))
@@ -255,7 +263,7 @@ def lose(r, _=0):
     x = add(pad((A / 2, C, E), 1.6), pad((F / 2, A / 2, C), 1.6), 0.9)
     return save("lose", room(add(x, pad((E / 4, E / 2, B / 2, G / 2), 3.2), 1.8, 1.2), 0.35, 1.7, 1.0), 0.75)
 
-JOBS = [(f, 0) for f in (click, card, order, refuse, place, unload, wrench, weld, engine, wind, storm, hum, built, rover_ready, arrived, research, age, warning, storm_warning, lost, night, claimed, win, lose, meteor, impact, rocket)] \
+JOBS = [(f, 0) for f in (click, card, order, refuse, place, unload, wrench, weld, engine, wind, storm, hum, built, rover_ready, arrived, research, age, warning, storm_warning, lost, night, claimed, win, lose, meteor, impact, rocket, rain)] \
      + [(f, k) for f in (dig_ice, dig_soil, dig_metal, hammer) for k in range(3)] + [(thunder, k) for k in range(2)]
 def run(i):
     f, k = JOBS[i]

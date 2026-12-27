@@ -1,6 +1,6 @@
 // Game data loaded from data/*.ini. Integers only, so every platform reads the same values.
 #pragma once
-#include "sim/fixed.h"
+#include "sim/climate.h"
 #include <array>
 #include <map>
 #include <string>
@@ -20,6 +20,7 @@ struct UnitType {
     i32 accel = 0;    // world units per tick^2
     i32 sight = 0;    // world units
     i32 turnSin = 0, turnCos = kDirOne; // rotation allowed per tick
+    bool flies = false;                 // a drone: straight over everything, gathers by itself, does nothing else
 };
 struct WorldParams {
     i32 hillHeight = 0, plateauHeight = 0, plateau2Height = 0, duneHeight = 0;
@@ -34,7 +35,7 @@ struct BuildingType {
     i32 powerMake = 0, powerUse = 0, crew = 0, housing = 0, store = 0, oxygenStore = 0, oxygenMake = 0;
     i32 age = 0, solar = 0, heat = 0, battery = 0, foodMake = 0, foodStore = 0, arrivePct = 0, sight = 0, terraform = 0; // battery in kW minutes
     Amounts cost{}, make{}, use{}; // make and use per minute
-    bool dropOff = false, onIce = false, garage = false, lab = false;
+    bool dropOff = false, onIce = false, garage = false, lab = false, drones = false, atWater = false; // garage builds rovers, drones builds drones
 };
 enum Perk : u8 { PSolar, PBattery, PLoad, PSpeed, PFood, PBuild, POxygen, PMining, PStorm, PSeals, kPerks };
 struct TechType {
@@ -53,21 +54,43 @@ struct ColonyParams {
     Amounts start{};
     i32 startOxygen = 0, startPeople = 0;
     i32 load = 0, loadTicks = 0, unloadTicks = 0, nearAmount = 0, farAmount = 0, farDeposits = 0;
+    i32 homeAmount = 0, fieldDeposits = 1, fieldNear = 0, fieldFar = 1, fieldFarPct = 100; // fields far from every lander are richer
     i32 pipeRange = 0, flat = 0;
     i32 startFood = 0;
     i32 oxygenUse = 0, saveIce = 0, saveRegolith = 0, waterUse = 0, foodUse = 0, arriveTicks = 0, lossTicks = 0;
     std::array<i32, kNeeds> grace{};
     Amounts roverCost{};
     i32 roverTicks = 0, roverMost = 0;
+    Amounts droneCost{};
+    i32 droneTicks = 0, droneMost = 0, droneLoad = 0, droneLoadTicks = 0, dronePower = 0; // droneMost 0: there are none
 };
 // Matches: goals, key sites and computer rivals (data/match.ini)
-struct RivalLevel { std::string id, name, about; i32 thinkTicks = 0, gapTicks = 0, rovers = 0, plants = 0, siteRovers = 0; };
+struct RivalLevel { std::string id, name, about; i32 thinkTicks = 0, gapTicks = 0, rovers = 0, plants = 0, siteRovers = 0, drones = 0; };
 struct MatchParams {
     i32 people = 0, terraform = 0, relief = 0;
     i32 sites = 0, siteAge = 0, siteRadius = 0, claimTicks = 0, holdTicks = 0;
     i32 apart = 0, depositsPct = 100;
     std::vector<u8> plan;          // building types
     std::vector<RivalLevel> levels;
+};
+constexpr i32 kLakeSteps = 12, kMostLakes = 24, kMostRivers = 24; // the most the settings may ask for
+// Lengths in world units, areas in cells. Wild values are brought into range by WaterPlan::make.
+struct WaterParams {
+    i32 lakes = 9, steps = 8;                    // most lakes on a map; rises from dry to full
+    i32 lakeMin = 150, lakeMax = 5000;           // cells
+    i32 minDepth = 3 * kMetre / 2;               // at the deepest point
+    i32 apart = 130 * kMetre;                    // between the deepest points of two lakes
+    i32 landPct = 12;                            // most of the main drivable ground all lakes together may take
+    i32 cutOffPct = 1;                           // of that, the most that may be left as islands and dead ends once all are full; for a while up to twice that
+    i32 rivers = 12;
+    i32 riverMin = 90 * kMetre;                  // shortest river
+    i32 widthMin = 3 * kMetre, widthMax = 9 * kMetre;
+    i32 maxCut = 7 * kMetre / 2;                 // deepest bed below the ground, water included
+    // For the game (flood.cpp)
+    i32 full = 0;                                // mm of rain that fill everything
+    i32 fordPct = 100;                           // speed of a rover in a river
+    i32 landerDry = 0, depositDry = 0, siteDry = 0; // this far around them it stays dry
+    i32 pumpReach = 0;                           // from a pump to the water
 };
 struct GameData {
     std::vector<UnitType> units;
@@ -78,8 +101,11 @@ struct GameData {
     std::vector<AgeType> ages;   // [0] is where everyone starts
     std::vector<TechType> techs; // at most 32
     MatchParams match;
+    ClimateParams climate;
+    WaterParams water;
+    u8 drone() const { for (size_t i = 1; i < units.size(); i++) if (units[i].flies) return static_cast<u8>(i); return 0; } // unit type; 0 (the rover) if there is none
     static GameData parse(const std::string& unitsIni, const std::string& worldIni, const std::string& buildingsIni = "", const std::string& colonyIni = "",
-                          const std::string& agesIni = "", const std::string& techIni = "", const std::string& matchIni = "");
+                          const std::string& agesIni = "", const std::string& techIni = "", const std::string& matchIni = "", const std::string& climateIni = "");
     static GameData load(const std::string& dataDir);
     u64 digest(bool numbers) const; // equal for equal rules. Without numbers: only the lists and the maps, which a saved game needs
 };

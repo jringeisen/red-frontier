@@ -23,6 +23,7 @@ static void send(Sim& s, CommandType t, std::vector<UnitId> who, u32 object = 0,
     Command c; c.tick = s.tick(); c.type = t; c.units = std::move(who); c.object = object; c.target = p; c.building = b; s.queue(c); s.step();
 }
 static void run(Sim& s, int seconds) { for (int i = 0; i < seconds * kTicksPerSecond; i++) s.step(); }
+template <class F> static bool until(Sim& s, int seconds, F done) { for (int i = 0; i < seconds * kTicksPerSecond; i++) { if (done()) return true; s.step(); } return done(); }
 static const Deposit& nearest(const Sim& s, Resource r) {
     const Deposit* best = nullptr;
     for (auto& d : s.deposits()) if (d.kind == r && d.amount > 0 && !d.extractor && (!best || dist2(d.pos, s.buildings()[0].pos) < dist2(best->pos, s.buildings()[0].pos))) best = &d;
@@ -53,6 +54,14 @@ static u32 build(Sim& s, const char* id) { // sandbox: stands at once. Extractor
     send(s, CommandType::Place, {}, 0, p, t);
     return s.buildings().back().type == t ? s.buildings().back().id : 0;
 }
+// A sandbox with a pad and this many drones standing on it. Returns the pad
+static GameData quick() { GameData d = calm(); d.colony.start = {900, 900, 900}; d.buildings[0].store = 100000; d.colony.droneTicks = 20; return d; }
+static u32 drones(Sim& s, int n) {
+    const u32 pad = build(s, "dronepad");
+    for (int i = 0; i < n; i++) { send(s, CommandType::Train, {}, pad); run(s, 3); }
+    return pad;
+}
+static std::vector<UnitId> flying(const Sim& s) { std::vector<UnitId> v; for (auto& u : s.units()) if (s.flies(u)) v.push_back(u.id); return v; }
 static i64 total(const Sim& s, Resource r) { // everywhere it can be: ground, on rovers, in store
     i64 n = s.colony(0).whole(r);
     for (auto& d : s.deposits()) if (d.kind == r) n += d.amount;
@@ -119,7 +128,33 @@ int main(int argc, char** argv) {
                 b.step(); CHECK(b.takeEvents().empty());
             }
             std::printf("  worst map: %d of 3 kinds near the lander, %d deposits\n", near, all);
-            CHECK(near == 3); CHECK(all >= 20);
+            CHECK(near == 3); CHECK(all >= 2 * kResources + 60);
+        }},
+        {"deposits: a big pile of each kind near everyone, and richer fields far out", [] {
+            for (u64 seed = 1; seed <= 16; seed++) {
+                SimConfig c; c.seed = seed; c.colony = c.match = true; c.rivals = 3;
+                const Sim s(GameData::load(RF_SOURCE_DIR "/data"), c);
+                const ColonyParams& k = s.data().colony;
+                CHECK(s.players() == 4 && s.sites().size() == size_t(s.data().match.sites));
+                const auto away = [&](Vec2i p) { i32 d = INT32_MAX; for (auto& b : s.buildings()) d = std::min(d, dist(b.pos, p)); return d; };
+                for (auto& b : s.buildings()) for (int r = 0; r < kResources; r++) {
+                    bool big = false;
+                    for (auto& d : s.deposits()) big = big || (d.kind == r && d.full >= k.homeAmount && dist(d.pos, b.pos) < 170 * kMetre);
+                    CHECK(big);
+                }
+                std::array<int, kResources> kinds{};
+                i32 poor = INT32_MAX, rich = 0;
+                for (auto& d : s.deposits()) {
+                    kinds[d.kind]++;
+                    CHECK(d.amount == d.full && d.full > 0);
+                    if (d.full == k.nearAmount || d.full == k.homeAmount) continue;
+                    poor = std::min(poor, d.full); rich = std::max(rich, d.full);
+                    if (away(d.pos) <= k.fieldNear) CHECK(d.full == k.farAmount * s.data().match.depositsPct / 100);
+                    if (away(d.pos) >= k.fieldFar) CHECK(d.full == k.farAmount * k.fieldFarPct / 100 * s.data().match.depositsPct / 100);
+                }
+                CHECK(rich > poor); for (int n : kinds) CHECK(n >= 25);
+                for (auto& a : s.deposits()) for (auto& b : s.deposits()) CHECK(a.id == b.id || dist(a.pos, b.pos) > 20 * kMetre);
+            }
         }},
         {"rovers gather, bring it home and go back; nothing is lost", [] {
             GameData d = data(); d.buildings[0].store = 100000;             // cannot fill up
@@ -637,6 +672,8 @@ int main(int argc, char** argv) {
                         for (Resource r : {Regolith, Metals}) { if (s.colony(0).whole(r) < s.colony(0).whole(low3)) low3 = r; if (s.colony(0).whole(r) > s.colony(0).whole(high)) high = r; }
                         for (auto& u : s.units()) if (u.work.job == Job::None || (s.colony(0).whole(high) > 200 && u.work.job == Job::Gather && u.work.deposit && s.findDeposit(u.work.deposit)->kind == high && !u.work.cargo)) { send(s, CommandType::Gather, {u.id}, nearest(s, low3).id); break; }
                     }
+                    if (t % 20 == 10 && s.find(1)->work.job != Job::Build && s.find(2)->work.job != Job::Build) // what a meteor broke
+                        for (auto& b : s.buildings()) if (!b.done) { send(s, CommandType::Build, {1, 2}, b.id); break; }
                     if (next >= std::size(order)) continue;
                     if (order[next][0] == '+') { if (s.canAdvance(0) == Sim::Blocked::No) { send(s, CommandType::Advance, {}); next++; } continue; }
                     if (!std::strcmp(order[next], "rover")) {
@@ -649,7 +686,17 @@ int main(int argc, char** argv) {
                     bool pay = true; for (int r = 0; r < kResources; r++) pay &= s.colony(0).whole(Resource(r)) >= full().buildings[b].cost[size_t(r)];
                     if (!pay) continue;
                     const size_t n = s.buildings().size();
-                    send(s, CommandType::Place, {1, 2}, 0, place(s, b, s.buildings()[0].pos), b);
+                    const Vec2i at = place(s, b, s.buildings()[0].pos);
+                    if (full().buildings[b].onIce && s.canPlace(0, b, at) == Placing::TooFar) { // a storage on the way joins it up
+                        const Building* from = &s.buildings()[0];
+                        for (auto& o : s.buildings()) if (dist2(o.pos, at) < dist2(from->pos, at)) from = &o;
+                        if (!from->done) continue;
+                        const Vec2i d = normalize(at.x - from->pos.x, at.y - from->pos.y);
+                        const u8 st = type("storage");
+                        send(s, CommandType::Place, {1, 2}, 0, place(s, st, {from->pos.x + d.x * 30 / 16, from->pos.y + d.y * 30 / 16}), st);
+                        continue;
+                    }
+                    send(s, CommandType::Place, {1, 2}, 0, at, b);
                     next += s.buildings().size() > n;
                 }
                 const Colony& c = s.colony(0);
@@ -657,6 +704,154 @@ int main(int argc, char** argv) {
                 good += c.age >= 2 && !lost && storms >= 2 && c.people >= 10;
             }
             CHECK(good == 3);
+        }},
+        {"drones: bring loads home by themselves, go on to the next deposit, and nothing is lost", [] {
+            const GameData d = quick();
+            Sim s(d, {1, 0, true, true});
+            drones(s, 3);
+            const auto who = flying(s);
+            CHECK(who.size() == 3 && s.units().size() == ids(s).size());
+            Deposit first{}; const Vec2i home = s.buildings()[0].pos; // the nearest with another of its kind not far from it: they look 200 m around
+            for (auto& a : s.deposits()) for (auto& b : s.deposits()) if (a.id != b.id && a.kind == b.kind && dist(a.pos, b.pos) < 190 * kMetre && (!first.id || dist2(a.pos, home) < dist2(first.pos, home))) first = a;
+            CHECK(first.id);
+            const Resource kind = first.kind;
+            const i64 before = total(s, kind); const i32 had = s.colony(0).whole(kind);
+            send(s, CommandType::Gather, who, first.id);
+            CHECK(until(s, 90, [&] { return s.find(who[0])->work.cargo == d.colony.droneLoad; }));
+            CHECK(until(s, 200, [&] { return s.colony(0).whole(kind) >= had + 6 * d.colony.droneLoad; }));
+            bool out = false;
+            const bool empty = until(s, 9000, [&] { for (UnitId i : who) out |= s.find(i)->work.boarding > 0; return s.findDeposit(first.id)->amount == 0; });
+            CHECK(empty && !out && total(s, kind) == before);
+            CHECK(until(s, 200, [&] { for (UnitId i : who) if (s.find(i)->work.deposit == first.id || s.find(i)->work.job != Job::Gather) return false; return true; }));
+            CHECK(total(s, kind) == before);
+        }},
+        {"drones: fly straight over blocked ground, and rovers do not notice them", [] {
+            const GameData d = quick();
+            int over = 0;
+            for (u64 seed : {1, 4, 9}) {
+                Sim s(d, {seed, 0, true, true}), bare(d, {seed, 0, true, true});
+                drones(s, 5);
+                build(bare, "dronepad"); run(bare, 15); while (bare.tick() < s.tick()) bare.step();
+                const auto who = flying(s);
+                // The nearest place no rover can reach
+                Vec2i goal{-1, -1}; const Vec2i home = s.buildings()[0].pos;
+                for (i32 i = 0; i < kCells * kCells; i++) if (s.terrain().region(i) != s.terrain().mainRegion()) { const Vec2i p = Terrain::cellCentre(i); if (dist(p, home) > 90 * kMetre && (goal.x < 0 || dist2(p, home) < dist2(goal, home))) goal = p; }
+                CHECK(goal.x >= 0);
+                const int away = dist(s.find(who[0])->pos, goal);
+                send(s, CommandType::Move, who, 0, goal); send(bare, CommandType::Move, {}, 0, goal);
+                int t = 0; bool field = false;
+                while (t++ < 60 * 20) { bool up = false; for (UnitId i : who) { const Unit& u = *s.find(i); up |= u.state == UnitState::Moving; field |= u.field != nullptr; over += !s.terrain().passableAt(u.pos); } if (!up) break; s.step(); }
+                std::printf("  map %d: %d m in %.1f s\n", int(seed), away / kMetre, t / 20.0);
+                CHECK(!field && t < 60 * 20 && t / 20.0 < away / double(d.units[d.drone()].speed * 20) * 1.5 + 4);
+                CHECK(dist(s.find(who[0])->pos, goal) < 2 * kMetre);
+                for (size_t a = 0; a < who.size(); a++) for (size_t b = 0; b < a; b++) CHECK(dist(s.find(who[a])->pos, s.find(who[b])->pos) > 4 * kMetre);
+                // Rovers cross the hovering crowd exactly as if it were not there
+                while (bare.tick() < s.tick()) bare.step();
+                const Vec2i to{home.x + 60 * kMetre, home.y + 40 * kMetre};
+                send(s, CommandType::Move, {1, 2, 3}, 0, to); send(bare, CommandType::Move, {1, 2, 3}, 0, to);
+                send(s, CommandType::Move, who, 0, to); bare.step();
+                bool same = true;
+                for (int i = 0; i < 800; i++) { s.step(); bare.step(); for (UnitId k = 1; k <= 6; k++) same &= s.find(k)->pos == bare.find(k)->pos; }
+                CHECK(same);
+            }
+            CHECK(over > 20);
+        }},
+        {"drones: a storm keeps them down, loses no load, and they go on by themselves", [] {
+            GameData d = full(); d.sky.dayTicks = d.sky.sunTicks = 400000; d.sky.startTicks = 200000; d.sky.firstStorm = 2400; d.sky.stormMin = d.sky.stormMax = 1200; d.sky.meteorFirst = 1000000;
+            d.colony.start = {900, 900, 900}; d.buildings[0].store = 100000; d.colony.droneTicks = 20; for (auto& b : d.buildings) b.age = 0;
+            int early = 0;
+            for (u64 seed : {1, 4, 9}) {
+                Sim s(d, {seed, 0, true, true});
+                drones(s, 6);
+                const auto who = flying(s);
+                send(s, CommandType::Gather, {who[0], who[1], who[2], who[3], who[4]}, nearest(s, Regolith).id);
+                const i64 before = total(s, Regolith);
+                while (!s.storm()) s.step();
+                s.step();
+                for (UnitId i : who) CHECK(s.find(i)->grounded);
+                run(s, 25);
+                std::vector<Vec2i> at; for (UnitId i : who) at.push_back(s.find(i)->pos);
+                const Vec2i goal{at[5].x + 30 * kMetre, at[5].y};
+                send(s, CommandType::Move, {who[5]}, 0, goal);   // carried out later
+                run(s, 10); CHECK(s.storm());
+                for (size_t i = 0; i < who.size(); i++) { CHECK(s.find(who[i])->pos == at[i] && s.canLand(*s.find(who[i]), at[i])); early += dist(at[i], s.buildings()[0].pos) > 30 * kMetre; }
+                CHECK(total(s, Regolith) == before);
+                while (s.storm()) s.step();
+                const i32 had = s.colony(0).whole(Regolith);
+                run(s, 90);
+                CHECK(s.colony(0).whole(Regolith) >= had + 5 * d.colony.droneLoad && total(s, Regolith) == before);
+                CHECK(dist(s.find(who[5])->pos, goal) < 2 * kMetre && !s.find(who[5])->grounded);
+            }
+            std::printf("  %d of 18 waited out in the open\n", early);
+        }},
+        {"drones: cannot build or repair, and keep their work when told to", [] {
+            GameData d = quick();
+            Sim s(d, {1, 0, true});                              // no sandbox: buildings need work
+            for (auto& b : d.buildings) b.buildTicks = 40;
+            Sim t(d, {1, 0, true});
+            send(t, CommandType::Place, {1, 2, 3}, 0, place(t, type("solar"), t.buildings()[0].pos), type("solar")); run(t, 40);
+            send(t, CommandType::Place, {1, 2, 3}, 0, place(t, type("dronepad"), t.buildings()[0].pos), type("dronepad")); run(t, 60);
+            const u32 pad = t.buildings().back().id; CHECK(t.buildings().back().done);
+            for (int i = 0; i < 2; i++) { send(t, CommandType::Train, {}, pad); run(t, 5); }
+            const auto who = flying(t); CHECK(who.size() == 2);
+            send(t, CommandType::Gather, {who[0]}, nearest(t, Ice).id);
+            send(t, CommandType::Place, who, 0, place(t, type("storage"), t.buildings()[0].pos), type("storage"));
+            const u32 site = t.buildings().back().id; CHECK(!t.buildings().back().done);
+            send(t, CommandType::Build, who, site); run(t, 40);
+            CHECK(!t.findBuilding(site)->done && t.findBuilding(site)->progress == 0);
+            CHECK(t.find(who[0])->work.job == Job::Gather && t.find(who[1])->work.job == Job::None);
+            // Mixed: the rover builds, the drone digs on
+            send(t, CommandType::Build, {1, who[0]}, site);
+            CHECK(t.find(1)->work.job == Job::Build && t.find(who[0])->work.job == Job::Gather);
+            CHECK(until(t, 60, [&] { return t.findBuilding(site)->done; }));
+        }},
+        {"drones: earn less than a rover nearby and more far away", [] {
+            GameData d = quick();
+            double nearShare = 0, farShare = 0; int nears = 0, fars = 0;
+            for (u64 seed = 1; seed <= 4; seed++) {
+                Sim base(d, {seed, 0, true, true});
+                const Vec2i home = base.buildings()[0].pos;
+                const Deposit* close = nullptr; std::vector<const Deposit*> some;
+                for (auto& q : base.deposits()) { const i32 m = dist(q.pos, home) / kMetre; if (q.amount < 400) continue; if (!close || dist2(q.pos, home) < dist2(close->pos, home)) close = &q; if (m > 250 && m < 450 && some.size() < 4) some.push_back(&q); }
+                some.push_back(close);
+                for (const Deposit* q : some) {
+                    double rate[2];
+                    for (int fly = 0; fly < 2; fly++) {
+                        Sim s(d, {seed, 0, true, true});
+                        drones(s, 1);
+                        const Resource k = q->kind; const i32 had = s.colony(0).whole(k);
+                        send(s, CommandType::Gather, {fly ? flying(s)[0] : 1}, q->id);
+                        run(s, 600); rate[fly] = (s.colony(0).whole(k) + s.units()[fly ? s.units().size() - 1 : 0].work.cargo / 2.0 - had) / 10;
+                    }
+                    std::printf("  map %d: %3d m, rover %.1f a minute, drone %.1f (%.0f%%)\n", int(seed), dist(q->pos, home) / kMetre, rate[0], rate[1], 100 * rate[1] / rate[0]);
+                    (q == close ? nearShare : farShare) += rate[1] / rate[0]; (q == close ? nears : fars)++;
+                }
+            }
+            nearShare /= nears; farShare /= std::max(1, fars);
+            std::printf("  near %.0f%%, far %.0f%%\n", 100 * nearShare, 100 * farShare);
+            CHECK(nearShare > 0.60 && nearShare < 0.80); CHECK(fars > 2 && farShare > 1);
+        }},
+        {"drones: limits, a price of their own, and slower loading when power is short", [] {
+            GameData d = quick(); d.colony.droneMost = 3;
+            Sim s(d, {1, 0, true, true});
+            const u32 pad = build(s, "dronepad");
+            const i32 metals = s.colony(0).whole(Metals);
+            for (int i = 0; i < 8; i++) send(s, CommandType::Train, {}, pad);
+            CHECK(s.fleet(0, true) == 3 && s.fleet(0, false) == 6 && s.colony(0).whole(Metals) == metals - 3 * d.colony.droneCost[Metals]);
+            send(s, CommandType::Demolish, {}, pad); run(s, 1);
+            CHECK(s.fleet(0, true) < 3);
+            const auto low = [&](int fields) {
+                Sim t(d, {1, 0, true, true});
+                for (int i = 0; i < fields; i++) build(t, "solar");
+                drones(t, 1); build(t, "refinery"); build(t, "refinery"); build(t, "garage"); build(t, "lab");
+                const auto who = flying(t); send(t, CommandType::Gather, who, nearest(t, Ice).id);
+                CHECK(until(t, 60, [&] { return t.find(who[0])->work.phase == Phase::Load && t.find(who[0])->work.timer > 0; }));
+                int n = 0; while (t.find(who[0])->work.phase == Phase::Load && n < 9000) { t.step(); n++; }
+                return std::pair{t.colony(0).speed, n};
+            };
+            const auto rich = low(5), poor = low(0);
+            std::printf("  loads in %d steps at %d, in %d at %d\n", rich.second, rich.first, poor.second, poor.first);
+            CHECK(rich.first == 1000 && poor.first < 1000 && poor.second > rich.second * 11 / 10);
         }},
     }, argc, argv);
 }

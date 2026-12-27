@@ -51,6 +51,7 @@ void Renderer::init(SDL_Window* window, bool debug, const std::string& dir, cons
         const auto idx = Ground::chunkIndices(1 << l);
         terrainLod_[l] = {nullptr, gpu.buffer(SDL_GPU_BUFFERUSAGE_INDEX, idx.data(), idx.size() * 4), uint32_t(idx.size())};
     }
+    initLiving();
     setGround(g);
     trackVb_ = gpu.buffer(SDL_GPU_BUFFERUSAGE_VERTEX, nullptr, size_t(kTracks) * 4 * sizeof(DecalVertex));
     std::vector<uint32_t> ti2;
@@ -59,13 +60,28 @@ void Renderer::init(SDL_Window* window, bool debug, const std::string& dir, cons
 }
 
 void Renderer::setGround(const Ground& g) {
-    for (SDL_GPUBuffer* old : {terrainVb_, outer_.vb, outer_.ib, pebbleVb_, boulderVb_}) if (old) SDL_ReleaseGPUBuffer(gpu.dev, old); // kept until frames under way are done
+    for (SDL_GPUBuffer* old : {terrainVb_, outer_.vb, outer_.ib, boulderVb_}) if (old) SDL_ReleaseGPUBuffer(gpu.dev, old); // kept until frames under way are done
     groundMade_ = g.made;
+    clearLiving();
     trackNext_ = trackUsed_ = 0; trackNew_.clear();
     terrainVb_ = gpu.buffer(SDL_GPU_BUFFERUSAGE_VERTEX, g.verts.data(), g.verts.size() * sizeof(GroundVertex));
     outer_ = {gpu.buffer(SDL_GPU_BUFFERUSAGE_VERTEX, g.outerVerts.data(), g.outerVerts.size() * sizeof(GroundVertex)),
               gpu.buffer(SDL_GPU_BUFFERUSAGE_INDEX, g.outerIndices.data(), g.outerIndices.size() * 4), uint32_t(g.outerIndices.size())};
-    const auto pack = [](const RockInstance& r) { return MeshInstance{glm::vec4(r.pos, r.scale), r.rot, r.tint}; };
+    uploadPebbles(g);
+    std::vector<MeshInstance> inst;
+    for (int v = 0; v < 5; v++) {
+        boulder_[v].first = uint32_t(inst.size());
+        for (const auto& r : g.boulders) if (r.variant == v) inst.push_back({glm::vec4(r.pos, r.scale), r.rot, r.tint});
+        boulder_[v].count = uint32_t(inst.size()) - boulder_[v].first;
+    }
+    boulderVb_ = gpu.buffer(SDL_GPU_BUFFERUSAGE_VERTEX, inst.data(), inst.size() * sizeof(MeshInstance));
+}
+void Renderer::uploadPebbles(const Ground& g) { // stones lie on the bed where a river has cut in
+    if (pebbleVb_) SDL_ReleaseGPUBuffer(gpu.dev, pebbleVb_);
+    const auto pack = [&](const RockInstance& r) {
+        const float cut = carve_.empty() ? 0 : carve_[size_t(r.pos.z + .5f) * Ground::kSide + size_t(r.pos.x + .5f)];
+        return MeshInstance{glm::vec4(r.pos - glm::vec3(0, cut, 0), r.scale), r.rot, r.tint};
+    };
     std::vector<MeshInstance> inst;
     for (int c = 0; c < Ground::kChunks * Ground::kChunks; c++) for (int v = 0; v < 5; v++) {
         pebble_[c][v].first = uint32_t(inst.size());
@@ -73,13 +89,6 @@ void Renderer::setGround(const Ground& g) {
         pebble_[c][v].count = uint32_t(inst.size()) - pebble_[c][v].first;
     }
     pebbleVb_ = gpu.buffer(SDL_GPU_BUFFERUSAGE_VERTEX, inst.data(), inst.size() * sizeof(MeshInstance));
-    inst.clear();
-    for (int v = 0; v < 5; v++) {
-        boulder_[v].first = uint32_t(inst.size());
-        for (const auto& r : g.boulders) if (r.variant == v) inst.push_back(pack(r));
-        boulder_[v].count = uint32_t(inst.size()) - boulder_[v].first;
-    }
-    boulderVb_ = gpu.buffer(SDL_GPU_BUFFERUSAGE_VERTEX, inst.data(), inst.size() * sizeof(MeshInstance));
 }
 
 void Renderer::setVsync(bool on) {
@@ -139,6 +148,7 @@ void Renderer::makePipelines() {
     const std::vector<A> ma{{0, 0, F3, 0}, {1, 0, F3, 12}, {2, 0, U4, 24}, {3, 0, U4, 28}, {4, 0, F4, 32}, {5, 1, F4, 0}, {6, 1, F4, 16}, {7, 1, F4, 32}};
     pTerrain_ = make({"terrain.vert", "terrain.frag", {0, 1}, {6, 1}, tb, ta, kHdr, true, true, true, false});
     pTerrainSh_ = make({"terrain.vert", "empty.frag", {0, 1}, {}, tb, ta, kHdr, false, true, true, false, true});
+    pLand_ = make({"terrain.vert", "terrainlive.frag", {0, 1}, {8, 1}, tb, ta, kHdr, true, true, true, false});
     pMesh_ = make({"mesh.vert", "mesh.frag", {0, 1}, {3, 1}, mb, ma, kHdr, true, true, true, false, false, true});
     pMeshSh_ = make({"mesh.vert", "empty.frag", {0, 1}, {}, mb, ma, kHdr, false, true, true, false, true});
     pRover_ = make({"mesh.vert", "rover.frag", {0, 1}, {2, 1}, mb, ma, kHdr, true, true, true, false, false, true});
@@ -154,6 +164,12 @@ void Renderer::makePipelines() {
     pUp_ = make({"fullscreen.vert", "bloomup.frag", {}, {1, 1}, {}, {}, kHdr, false, false, false, true});
     pPost_ = make({"fullscreen.vert", "post.frag", {}, {2, 1}, {}, {}, kFinal, false, false, false, false});
     pUi_ = make({"ui.vert", "ui.frag", {0, 1}, {1, 0}, {{0, sizeof(UiVertex), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0}}, {{0, 0, F2, 0}, {1, 0, F2, 8}, {2, 0, U4, 16}}, kFinal, false, false, false, true});
+    const std::vector<SDL_GPUVertexBufferDescription> pb{{0, 48, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0}, {1, sizeof(PlantInstance), SDL_GPU_VERTEXINPUTRATE_INSTANCE, 0}};
+    const std::vector<A> pa{{0, 0, F3, 0}, {1, 0, F3, 12}, {2, 0, U4, 24}, {3, 1, F4, 0}, {4, 1, F4, 16}};
+    pPlant_ = make({"plant.vert", "plant.frag", {0, 1}, {3, 1}, pb, pa, kHdr, true, true, true, false});
+    pPlantSh_ = make({"plant.vert", "empty.frag", {0, 1}, {}, pb, pa, kHdr, false, true, true, false, true});
+    pWater_ = make({"water.vert", "water.frag", {0, 1}, {5, 1}, {{0, 20, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0}}, {{0, 0, F3, 0}, {1, 0, F2, 12}}, kHdr, true, true, false, true});
+    pRain_ = make({"rain.vert", "rain.frag", {0, 1}, {0, 0}, {}, {}, kHdr, true, true, false, true, false, false, SDL_GPU_PRIMITIVETYPE_TRIANGLESTRIP});
 }
 
 void Renderer::makeTargets(uint32_t w, uint32_t h) {
@@ -323,6 +339,11 @@ int Renderer::model(const std::string& name) const {
 SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uint32_t h, float time, bool present, bool wantFence) {
     makeTargets(std::max(w, 16u), std::max(h, 16u));
     stats_ = {};
+    const bool alive = back.kind <= 0;
+    if (alive && waterStale_) updateWater(g);
+    if (alive && plantsStale_) updatePlants(g);
+    Atmosphere sky = air;
+    if (alive) updateClimate(time, cam.dist, sky);
     SDL_GPUDevice* dev = gpu.dev;
     SDL_GPUCommandBuffer* cb = SDL_AcquireGPUCommandBuffer(dev);
     if (!cb) fatal("Command buffer");
@@ -330,11 +351,12 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
     FrameU f{};
     f.viewProj = cam.viewProj;
     f.camPos = glm::vec4(cam.eye, time);
-    f.sunDir = glm::vec4(glm::normalize(air.sunDir), 0);
-    f.sunColor = glm::vec4(air.sun, 0);
-    f.misc = {air.haze, 1.f / float(rw_), 1.f / float(rh_), air.exposure};
-    f.skyLow = glm::vec4(air.low, air.glow); f.skyHigh = glm::vec4(air.high, air.stars); f.ambient = glm::vec4(air.ambient, air.storm); f.place = {back.kind > 0 ? 1.f : 0.f, back.fire, 0, 0};
+    f.sunDir = glm::vec4(glm::normalize(sky.sunDir), 0);
+    f.sunColor = glm::vec4(sky.sun, 0);
+    f.misc = {sky.haze, 1.f / float(rw_), 1.f / float(rh_), sky.exposure};
+    f.skyLow = glm::vec4(sky.low, sky.glow); f.skyHigh = glm::vec4(sky.high, sky.stars); f.ambient = glm::vec4(sky.ambient, sky.storm); f.place = {back.kind > 0 ? 1.f : 0.f, back.fire, 0, 0};
     f.lightArea = {cam.focus.x, cam.focus.y, 1.f / std::clamp(cam.dist * 2.4f + 50, 80.f, 800.f), lamps.empty() ? 0.f : air.lamps};
+    if (alive) { f.life = {now_.cloud, now_.rain, wet_, flash_}; f.life2 = {5.6f, 2.4f, now_.air, 0}; } // wind in m/s
     fitShadow(cam, g, f);
 
     // Sort units into detail levels by size on screen; shadows need everything near the view.
@@ -414,6 +436,9 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
     picture(fog_, kFogSide, fogNew_);
     picture(town_, kTownSide, townNew_);
     picture(map_, kMapSide, mapNew_);
+    picture(deepMap_, Ground::kQuads, deepNew_);
+    picture(coverMap_, kPlantSide, coverNew_);
+    uploadDynamic(cp, dPlants_, plantsNew_.data(), plantsNew_.size() * sizeof(PlantInstance)); plantsNew_.clear();
     if (!trackNew_.empty()) {
         const uint32_t n = std::min<uint32_t>(uint32_t(trackNew_.size() / 4), kTracks), bytes = n * 4 * uint32_t(sizeof(DecalVertex));
         SDL_GPUTransferBufferCreateInfo ti{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, bytes, 0};
@@ -449,6 +474,7 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
         drawBatches(rp, crewCast_);
         SDL_BindGPUGraphicsPipeline(rp, pModelSh_);
         drawBatches(rp, cast_);
+        if (mars && plantCount_) { SDL_BindGPUGraphicsPipeline(rp, pPlantSh_); drawPlants(rp, cam, g, &f.lightVP); }
         SDL_EndGPURenderPass(rp);
     }
     if (f.lightArea.w > 0) { // Lamps, from above
@@ -471,7 +497,7 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
         SDL_PushGPUVertexUniformData(cb, 0, &f, sizeof f);
         SDL_PushGPUFragmentUniformData(cb, 0, &f, sizeof f);
         SDL_GPURenderPass* rp = SDL_BeginGPURenderPass(cb, &ct, 1, &dt);
-        const SDL_GPUTextureSamplerBinding tex[6] = {{shadow_, sShadow_}, {albedo_, sAniso_}, {detail_, sAniso_}, {lampMap_, sLinear_}, {fog_, sLinear_}, {town_, sLinear_}}, few[3] = {tex[0], tex[3], tex[4]};
+        const SDL_GPUTextureSamplerBinding tex[8] = {{shadow_, sShadow_}, {albedo_, sAniso_}, {detail_, sAniso_}, {lampMap_, sLinear_}, {fog_, sLinear_}, {town_, sLinear_}, {deepMap_, sLinear_}, {coverMap_, sLinear_}}, few[3] = {tex[0], tex[3], tex[4]};
         SDL_BindGPUGraphicsPipeline(rp, pRover_);
         SDL_BindGPUFragmentSamplers(rp, 0, few, 2);
         drawUnits(rp, false);
@@ -484,8 +510,10 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
         SDL_BindGPUGraphicsPipeline(rp, pRock_);
         SDL_BindGPUFragmentSamplers(rp, 0, tex, 5);
         drawRocks(rp, cam, g, nullptr);
-        SDL_BindGPUGraphicsPipeline(rp, pTerrain_);
-        SDL_BindGPUFragmentSamplers(rp, 0, tex, 6);
+        if (plantCount_) { SDL_BindGPUGraphicsPipeline(rp, pPlant_); SDL_BindGPUFragmentSamplers(rp, 0, few, 3); drawPlants(rp, cam, g, nullptr); }
+        const bool land = !cells_.empty() || !deep_.empty() || wet_ > 0.004f; // the plain ground otherwise
+        SDL_BindGPUGraphicsPipeline(rp, land ? pLand_ : pTerrain_);
+        SDL_BindGPUFragmentSamplers(rp, 0, tex, land ? 8 : 6);
         drawTerrain(cb, rp, cam, g, nullptr);
         }
         SDL_BindGPUGraphicsPipeline(rp, mars ? pSky_ : pEarth_);
@@ -505,6 +533,16 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
             SDL_BindGPUIndexBuffer(rp, &ib, SDL_GPU_INDEXELEMENTSIZE_32BIT);
             SDL_DrawGPUIndexedPrimitives(rp, trackUsed_ * 6, 1, 0, 0, 0); stats_.draws++; stats_.triangles += trackUsed_ * 2;
         }
+        if (mars && water_.indices) {
+            const SDL_GPUTextureSamplerBinding wt[5] = {tex[0], {ripple_, sAniso_}, tex[6], tex[3], tex[4]};
+            SDL_BindGPUGraphicsPipeline(rp, pWater_);
+            SDL_BindGPUFragmentSamplers(rp, 0, wt, 5);
+            SDL_GPUBufferBinding vb{water_.vb, 0}, ib{water_.ib, 0};
+            SDL_BindGPUVertexBuffers(rp, 0, &vb, 1);
+            SDL_BindGPUIndexBuffer(rp, &ib, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+            drawIndexed(rp, water_, 1, 0);
+            SDL_BindGPUGraphicsPipeline(rp, pDecal_);
+        }
         if (!decals.empty()) {
             SDL_GPUBufferBinding vb{dDecals_.buf, 0};
             SDL_BindGPUVertexBuffers(rp, 0, &vb, 1);
@@ -516,6 +554,11 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
             SDL_GPUBufferBinding vb{dDust_.buf, 0};
             SDL_BindGPUVertexBuffers(rp, 0, &vb, 1);
             SDL_DrawGPUPrimitives(rp, 4, uint32_t(dust.size()), 0, 0); stats_.draws++; stats_.triangles += uint32_t(dust.size() * 2);
+        }
+        if (mars && now_.rain > 0.01f) {
+            const uint32_t drops = uint32_t(5000 * std::min(1.f, now_.rain));
+            SDL_BindGPUGraphicsPipeline(rp, pRain_);
+            SDL_DrawGPUPrimitives(rp, 4, drops, 0, 0); stats_.draws++; stats_.triangles += drops * 2;
         }
         SDL_EndGPURenderPass(rp);
     }
@@ -540,7 +583,7 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
         full(pUp_, bloom_[i], {bloom_[i + 1]}, {1 / s.x, 1 / s.y, 0, 0}, SDL_GPU_LOADOP_LOAD);
     }
     full(pPost_, final_, {hdr_, bloom_[0]}, {0.74f * air.exposure, 0, 0, 0}, SDL_GPU_LOADOP_DONT_CARE);
-    if (!ui.verts.empty()) {
+    if (showUi && !ui.verts.empty()) {
         SDL_GPUColorTargetInfo ct{};
         ct.texture = final_; ct.load_op = SDL_GPU_LOADOP_LOAD; ct.store_op = SDL_GPU_STOREOP_STORE;
         const glm::vec4 u(1.f / float(w_), 1.f / float(h_), 0, 0);

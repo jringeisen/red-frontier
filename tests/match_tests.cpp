@@ -3,6 +3,7 @@
 #include "golden.h"
 #include "sim/sim.h"
 #include <algorithm>
+#include <set>
 #include <future>
 #include <mutex>
 #include <stdexcept>
@@ -182,6 +183,42 @@ int main(int argc, char** argv) {
                 try { GameData::parse("[rover]\nradius_cm=230\nspeed_cm_s=1100\naccel_cm_s2=900\nturn_deg_s=150\n", "[world]\nhill_height_cm=1\nplateau_height_cm=1\nplateau2_height_cm=1\ndune_height_cm=1\ncraters=1\ncrater_max_radius_cm=1000\nboulders=1\nmax_step_cm=100\n[start]\nrovers=1\n", "", "", "", "", bad); } catch (const std::runtime_error& e) { threw = std::string(e.what()).find("match.ini") != std::string::npos; }
                 CHECK(threw);
             }
+        }},
+        {"drones: never claim, hold or contest a key site", [] {
+            GameData d = sleepy();
+            for (auto& b : d.buildings) b.age = 0;
+            d.colony.start = {900, 900, 900}; d.buildings[0].store = 100000; d.colony.droneTicks = 20; d.match.siteAge = 0;
+            Sim s(d, cfg(1, 1));
+            u8 pad = 0; for (size_t i = 0; i < d.buildings.size(); i++) if (d.buildings[i].drones) pad = u8(i);
+            const Vec2i at = home(s, 0); u32 id = 0;
+            for (i32 r = 3; r < 20 && !id; r++) for (i32 y = -r; y <= r && !id; y++) for (i32 x = -r; x <= r && !id; x++) {
+                const Vec2i p{at.x + x * 4 * kMetre, at.y + y * 4 * kMetre};
+                if (s.canPlace(0, pad, p) != Placing::Ok) continue;
+                Command c; c.tick = s.tick(); c.type = CommandType::Place; c.building = pad; c.target = p; c.units = of(s, 0); s.queue(c); s.step(); id = s.buildings().back().id;
+            }
+            CHECK(until(s, 200, [&] { return s.findBuilding(id)->done; }));
+            for (int i = 0; i < 4; i++) { send(s, 0, CommandType::Train, {}, id); run(s, 3); }
+            std::vector<UnitId> fly; for (auto& u : s.units()) if (s.flies(u)) fly.push_back(u.id);
+            CHECK(fly.size() == 4);
+            const Vec2i site = s.sites()[0].pos;
+            send(s, 0, CommandType::Move, fly, 0, site); run(s, 90);
+            CHECK(dist(s.find(fly[0])->pos, site) < 3 * kMetre && s.sites()[0].owner == kNobody);
+            // One rover of the other colony is enough, whatever hovers there
+            send(s, 1, CommandType::Move, {of(s, 1)[0]}, 0, {site.x + 5 * kMetre, site.y});
+            CHECK(until(s, 200, [&] { return s.sites()[0].owner == 1; }));
+            run(s, 60); CHECK(s.sites()[0].owner == 1);
+        }},
+        {"drones: rivals build a pad, use them, and never send them to build or to key sites", [] {
+            int used = 0, most = 0;
+            for (u64 seed : {4, 9}) {
+                Sim s(full(), cfg(seed, 2, 2, true));
+                std::set<UnitId> busy;
+                for (int i = 0; i < 60 * 1200 && s.result().how == Win::None; i++) { s.step(); if (i % 20 == 0) for (auto& u : s.units()) if (s.flies(u)) { CHECK(u.work.job != Job::Build); if (u.work.cargo) busy.insert(u.id); } }
+                for (u8 p = 0; p < 3; p++) most = std::max(most, s.fleet(p, true));
+                used += int(busy.size());
+            }
+            std::printf("  %d drones carried loads, at most %d in one colony\n", used, most);
+            CHECK(used >= 4 && most <= full().match.levels[2].drones);
         }},
     }, argc, argv);
 }

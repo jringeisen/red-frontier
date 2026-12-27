@@ -108,7 +108,7 @@ void Session::hostData(int peer, Reader r) {
         archive(r, c);
         // Who gave the order is known from where it came, whatever it says itself
         c.player = u8(m - members_.data());
-        if (c.type < CommandType::Move || c.type > CommandType::Train || phase_ != Phase::Playing) return;
+        if (c.type < CommandType::Move || (c.type > CommandType::Train && c.type != CommandType::Plant) || phase_ != Phase::Playing) return;
         if (++m->orders <= 60) open_.push_back(std::move(c));
     } else throw std::runtime_error("unknown");
 }

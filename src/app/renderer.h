@@ -31,6 +31,10 @@ struct Backdrop {
     struct Ball { glm::vec3 centre{0, 0, -1e3f}; float mars = 0; } ball[2]; // planets of radius 1, from the camera
     float spin = 0;
 };
+// A Mars that comes alive. All zero is the red Mars, which then costs nothing extra.
+struct Living { float air = 0, cloud = 0, rain = 0, thunder = 0; }; // 0..1 each. The picture eases towards them
+struct PlantCell { uint8_t kind = 0, growth = 0; }; // a square of 8 m. kind: 0 bare, 1 moss, 2 bushes, 3 trees
+struct Stream { std::vector<glm::vec4> points; };    // x, height of the surface, z, width, in metres; from the spring down
 struct DecalVertex { glm::vec3 pos; glm::vec4 uvk; glm::vec4 color; };
 struct DustSprite { glm::vec4 a, b; };
 struct UiVertex { glm::vec2 pos, uv; uint32_t color; };
@@ -61,7 +65,7 @@ constexpr uint32_t rgba(uint32_t hex, float a = 1) { // 0xRRGGBB
     return ((hex >> 16) & 255) | (hex & 0xff00) | ((hex & 255) << 16) | (uint32_t(a * 255.f + .5f) << 24);
 }
 
-struct RenderStats { uint32_t triangles = 0, draws = 0, unitsDrawn = 0, people = 0; };
+struct RenderStats { uint32_t triangles = 0, draws = 0, unitsDrawn = 0, people = 0, plants = 0; };
 
 class Renderer {
 public:
@@ -82,12 +86,27 @@ public:
     std::vector<DecalVertex> decals;       // triangles
     std::vector<DustSprite> dust;
     UiCanvas ui;
+    bool showUi = true;                    // off for pictures without the interface
     static constexpr uint32_t kFogSide = 128, kMapSide = 256, kTownSide = 1024;
     void setFog(const std::vector<uint8_t>& rg) { fogNew_ = rg; }     // kFogSide squared: seen now, ever seen
     void setTown(const std::vector<uint8_t>& rgba) { townNew_ = rgba; } // one texel a metre: trodden, paved, green, burnt
     void setMap(const std::vector<uint8_t>& rgba) { mapNew_ = rgba; } // kMapSide squared: the small map
     int model(const std::string& name) const;   // -1 when there is none
     float modelHeight(int m) const { return models_[size_t(m)].top; }
+    // What grows and flows. Kept until set again or until the ground changes; send it only when it changed.
+    static constexpr uint32_t kPlantSide = 128, kWaterSide = 512;
+    static constexpr float kDry = -1e4f;
+    Living climate;                            // set at will, also every frame
+    void snapClimate() { climateNew_ = true; } // no easing the next time: after loading a game
+    void setPlants(std::vector<PlantCell> cells, std::vector<glm::vec4> keepOut = {}); // kPlantSide squared; keepOut: nothing grows in these x0, z0, x1, z1
+    void setWater(std::vector<float> surface, std::vector<Stream> rivers);              // kWaterSide squared: height of the surface in metres, or kDry. Both empty: no water
+    float carved(float x, float z) const {     // how far a river has cut into the drawn ground here, in metres
+        if (carve_.empty() || x < 0 || z < 0 || x >= float(Ground::kQuads) || z >= float(Ground::kQuads)) return 0;
+        const int ix = int(x), iz = int(z);
+        const auto at = [&](int i, int k) { return carve_[size_t(k) * Ground::kSide + size_t(i)]; };
+        return glm::mix(glm::mix(at(ix, iz), at(ix + 1, iz), x - float(ix)), glm::mix(at(ix, iz + 1), at(ix + 1, iz + 1), x - float(ix)), z - float(iz));
+    }
+    static float lightning(float time, float thunder, float* since = nullptr);         // 0..1; since: seconds since the last flash began, for the sound
     const void* drawnFor = nullptr;            // the game whose map and fog were sent last
     void clearTracks() { trackNext_ = trackUsed_ = 0; trackNew_.clear(); }
     void addTrack(const DecalVertex quad[4]); // kept until overwritten; fades by itself
@@ -102,7 +121,7 @@ public:
 private:
     struct Mesh { SDL_GPUBuffer *vb = nullptr, *ib = nullptr; uint32_t indices = 0; };
     struct Dynamic { SDL_GPUBuffer* buf = nullptr; SDL_GPUTransferBuffer* tb = nullptr; uint32_t cap = 0; SDL_GPUBufferUsageFlags usage = SDL_GPU_BUFFERUSAGE_VERTEX; };
-    struct FrameU { glm::mat4 viewProj, lightVP; glm::vec4 camPos, sunDir, sunColor, misc, skyLow, skyHigh, ambient, place, lightArea; };
+    struct FrameU { glm::mat4 viewProj, lightVP; glm::vec4 camPos, sunDir, sunColor, misc, skyLow, skyHigh, ambient, place, lightArea, life, life2; };
     void makePipelines();
     void makeTargets(uint32_t w, uint32_t h);
     void loadModels(const std::string& dir);
@@ -116,10 +135,19 @@ private:
     struct Batch { const Mesh* mesh; uint32_t first, count; };
     void drawBatches(SDL_GPURenderPass* rp, const std::vector<Batch>& b);
     void drawIndexed(SDL_GPURenderPass* rp, const Mesh& m, uint32_t instances, uint32_t firstInstance);
+    // living.cpp: plants, weather and water
+    void initLiving();
+    void clearLiving();
+    static std::vector<uint8_t> allDry();                        // the ground changed
+    void updateClimate(float time, float zoom, Atmosphere& a);
+    void updateWater(const Ground& g);
+    void updatePlants(const Ground& g);
+    void uploadPebbles(const Ground& g);
+    void drawPlants(SDL_GPURenderPass* rp, const Camera& cam, const Ground& g, const glm::mat4* lightVP);
 
-    SDL_GPUGraphicsPipeline *pTerrain_{}, *pTerrainSh_{}, *pMesh_{}, *pRover_{}, *pMeshSh_{}, *pModelSh_{}, *pGlass_{}, *pRock_{}, *pSky_{}, *pEarth_{}, *pDecal_{}, *pDust_{}, *pDown_{}, *pUp_{}, *pPost_{}, *pUi_{}, *pLamp_{};
+    SDL_GPUGraphicsPipeline *pTerrain_{}, *pTerrainSh_{}, *pMesh_{}, *pRover_{}, *pMeshSh_{}, *pModelSh_{}, *pGlass_{}, *pRock_{}, *pSky_{}, *pEarth_{}, *pDecal_{}, *pDust_{}, *pDown_{}, *pUp_{}, *pPost_{}, *pUi_{}, *pLamp_{}, *pLand_{}, *pPlant_{}, *pPlantSh_{}, *pWater_{}, *pRain_{};
     SDL_GPUSampler *sShadow_{}, *sAniso_{}, *sLinear_{};
-    SDL_GPUTexture *shadow_{}, *lampMap_{}, *fog_{}, *town_{}, *map_{}, *albedo_{}, *detail_{}, *font_{}, *msColor_{}, *msDepth_{}, *hdr_{}, *final_{};
+    SDL_GPUTexture *shadow_{}, *lampMap_{}, *fog_{}, *town_{}, *map_{}, *albedo_{}, *detail_{}, *font_{}, *msColor_{}, *msDepth_{}, *hdr_{}, *final_{}, *deepMap_{}, *coverMap_{}, *ripple_{};
     std::vector<SDL_GPUTexture*> bloom_;
     std::vector<glm::uvec2> bloomSize_;
     uint32_t w_ = 0, h_ = 0, rw_ = 0, rh_ = 0; // window and 3D picture size
@@ -136,6 +164,23 @@ private:
     uint32_t trackNext_ = 0, trackUsed_ = 0;
     std::vector<DecalVertex> trackNew_;
     std::vector<uint8_t> fogNew_, mapNew_, townNew_;
+    // Living Mars
+    static constexpr int kPatch = 32, kPatches = Ground::kQuads / kPatch, kSorts = 6; // plants are kept by squares of 32 m; three bushes, three trees
+    struct PlantInstance { glm::vec4 a, b; };  // place, size; turn, tint, moment of the sway, -
+    Living now_; bool climateNew_ = true; float wet_ = 0, flash_ = 0, lastTime_ = 0;
+    Mesh plant_[kSorts][3], water_;
+    std::vector<PlantCell> cells_, cellsNew_;
+    std::vector<glm::vec4> keepOut_;
+    std::vector<std::array<std::vector<PlantInstance>, kSorts>> grown_;
+    std::vector<PlantInstance> plantsNew_;
+    std::vector<Range> plantRange_[kSorts];
+    Dynamic dPlants_;
+    uint32_t plantCount_ = 0;
+    bool plantsStale_ = false, plantsAll_ = false, waterStale_ = false;
+    std::vector<float> surface_, deep_, carve_;  // deep_: metres of water over each vertex of the drawn ground, below 0 on land; carve_: how far rivers cut into it
+    std::vector<Stream> rivers_;
+    std::vector<uint8_t> deepNew_, coverNew_;
+    std::vector<glm::ivec3> cut_;              // rows of the ground changed for rivers: z, first x, last x
     RenderStats stats_;
 };
 } // namespace rf

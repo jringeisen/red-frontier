@@ -74,7 +74,7 @@ bool Game::loadGame(const std::string& file) {
         for (u8 p = 0; p < sim_.players(); p++) if (p != me_ && !sim_.computer(p)) { Command c; c.type = CommandType::Handover; c.tick = sim_.tick(); c.player = p; c.building = u8(setup_.level); sim_.queue(c); }
         note_.clear();
         toast("Game loaded");
-        if (sim_.result().how != Win::None) screen_ = Screen::End;
+        if (sim_.result().how != Win::None && !(warned_ >> 31)) screen_ = Screen::End; // unless they had chosen to go on
         return true;
     } catch (const std::runtime_error& e) { note_ = e.what(); return false; }
 }

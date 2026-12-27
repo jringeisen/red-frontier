@@ -52,9 +52,12 @@ public:
     bool cardFits(int topic, std::string& bad); // tests: no text missing, nothing past the edge
     glm::vec2 buttonPoint(int action) const;  // middle of a button on screen, in window points; negative if not there
     u8 placing() const { return placing_; }
+    u8 planting() const { return planting_; } // which PlantKind; 0: none
+    bool ownLiving = true;                    // off: someone else decides about plants, weather and water in the picture
+    const std::vector<Plant>& plantsShown() const { return plantsSeen_; } // as last seen from here
     u32 selectedBuilding() const { return building_; }
     bool told(const std::string& part) const { for (const Message& m : messages_) if (m.text.find(part) != std::string::npos) return true; return false; }
-    float greenShare() const;                 // 0 to 1: how far the planet has been made to live
+    float greenShare() const;                 // 0 to 1: how alive the planet looks
     int firstStep() const { return guideStep(); }
     size_t painted(int what) const { size_t n = 0; for (size_t i = size_t(what); i < town_.size(); i += 4) n += town_[i] > 128; return n; } // square metres: 0 trodden, 1 paved, 2 green, 3 burnt
     const std::string& lastMessage() const { static const std::string none; return messages_.empty() ? none : messages_.back().text; }
@@ -119,6 +122,7 @@ private:
         float side = 1;                       // which side they get out on
         bool seen = true;                     // yours, or in sight
         i32 cargo = 0;                        // a frame ago, to hear it unloaded
+        float height = 0, rotor = 0, winch = 0; glm::vec2 tilt{}; bool landed = false, holds = false; // drones; rotor and winch 0 to 1
     };
     struct Puff { glm::vec3 pos, vel; float age, life, size, rot, spin, ground, seed, alpha; };
     struct Marker { glm::vec3 pos; float age; };
@@ -126,13 +130,19 @@ private:
     void updateViews(float dt);
     void updateDust(float dt);
     void puff(glm::vec3 pos, glm::vec3 vel, float life, float size, float alpha, float ground);
-    void ring(std::vector<DecalVertex>& out, glm::vec3 c, float radius, float width, glm::vec4 color) const;
+    void ring(std::vector<DecalVertex>& out, glm::vec3 c, float radius, float width, glm::vec4 color, bool flat = false) const; // flat: at the height of c, not on the ground
     void buildUi(UiCanvas& ui, const RenderStats& st);
     void rightClick(glm::vec2 px);
     // people.cpp
     void tickCrew(size_t i);
     bool taken(glm::vec2 spot, const View::Person* self) const;
     void drawCrews(Renderer& r);
+    // drones.cpp
+    float under(glm::vec2 p, bool landing);
+    void tickDrone(size_t i);
+    void updateDrone(size_t i, float dt);
+    void drawDrones(Renderer& r);
+    int dronesIn(const std::vector<UnitId>& ids) const { int n = 0; for (UnitId id : ids) if (const Unit* u = sim_.find(id)) n += sim_.flies(*u); return n; }
     void updateSky(float dt);
     void drawLamps(Renderer& r);
     void crewSpot(const View& v, const View::Person& c, glm::vec3& pos, glm::vec2& face) const;
@@ -254,6 +264,23 @@ private:
     void drawMeteorLabel(UiCanvas& ui);
     int guideStep() const;                    // of the first steps; -1 when there are none left
     float drawGuide(UiCanvas& ui, float y);   // returns the height used
+    // garden.cpp: planting, the air meter, news of the climate
+    void startPlanting(u8 kind);
+    void nextPlant();
+    bool plantTarget(Vec2i& at) const;        // the ground under the mouse while planting
+    void plantHere(bool first);               // at the mouse, and on the way there from the last place
+    void endStroke();
+    void drawPlanting(Renderer& r);
+    void plantGlyph(UiCanvas& ui, int kind, float x, float y, float size, float alpha) const;
+    float drawGarden(UiCanvas& ui, float x, float bottom, float w);
+    std::string gardenHint() const;
+    std::string plantRefusal() const;
+    std::string refusal(Placing p) const;
+    void climateEvent(const Event& e);
+    Card climateCard(int topic) const;
+    void seePlants();
+    void drawLiving(Renderer& r);             // plants, clouds and rain, as seen from here
+    float leafy(glm::vec2 at) const;          // 0..1: how overgrown the ground is
     // base.cpp
     void drawProgress(UiCanvas& ui);          // ages and research
     void initBase(const Renderer& r);
@@ -262,7 +289,8 @@ private:
     void buildBaseUi(UiCanvas& ui);
     float drawSiteCard(UiCanvas& ui);         // panel for a selected building or deposit; 0 if none is selected
     void startPlacing(u8 type);
-    void chooseBuilding(size_t n) { if (n < sim_.data().buildings.size() && sim_.data().buildings[n].age <= sim_.colony(me_).age) startPlacing(static_cast<u8>(n)); }
+    std::vector<u8> onOffer() const;          // building types of the menu, by age
+    void chooseBuilding(size_t n) { const auto all = onOffer(); if (n && n <= all.size()) startPlacing(all[n - 1]); } // the n-th of the menu
     void placeHere(bool again);
     void press(int action);
     void readEvents();
@@ -300,8 +328,8 @@ private:
     std::vector<Rect> panels_;                // interface areas that swallow clicks
     bool overPanel(glm::vec2 p) const { for (const Rect& r : panels_) if (p.x >= r.x && p.y >= r.y && p.x < r.x + r.w && p.y < r.y + r.h) return true; return false; }
     // Colony view
-    enum Action { TakeDown = 100, IdleRovers = 101, Progress = 102, Advance = 103, Train = 104, Rivals = 110, Level = 120, Begin = 130, KeepPlaying = 131, Again = 132, Leave = 133, Volume = 134, Back = 135, MapLess = 136, MapMore = 137, MapRandom = 138, GuideOff = 139, GuideOn = 140, LandingSkip = 142, LandingRetry, LandingGo, LandingPause, FromEarth, FromLanding, FromMars, VoyagePage, VoyageSkip, Study = 200,
-        InfoBuilding = 300, InfoTech = 340, InfoIce = 380, InfoRegolith, InfoMetals, InfoPower, InfoOxygen, InfoFood, InfoPeople, InfoSky, InfoRover, InfoSite, CloseInfo = 399,
+    enum Action { TakeDown = 100, IdleRovers = 101, Progress = 102, Advance = 103, Train = 104, Rivals = 110, Level = 120, Begin = 130, KeepPlaying = 131, Again = 132, Leave = 133, Volume = 134, Back = 135, MapLess = 136, MapMore = 137, MapRandom = 138, GuideOff = 139, GuideOn = 140, LandingSkip = 142, LandingRetry, LandingGo, LandingPause, FromEarth, FromLanding, FromMars, VoyagePage, VoyageSkip, PlantKind0 = 160, Study = 200,
+        InfoBuilding = 300, InfoTech = 340, InfoIce = 380, InfoRegolith, InfoMetals, InfoPower, InfoOxygen, InfoFood, InfoPeople, InfoSky, InfoRover, InfoSite, InfoAir, InfoMoss, InfoBushes, InfoTrees, InfoDrone, CloseInfo = 399,
         OpenMenu = 500, NewGame, Continue, SharedGame, LoadList, OpenSettings, Resume, SaveNow, QuickSave, ToMain, HostGame, JoinGame, TypeName, TypeAddress, StartShared, PageBack, PageOn, ScrollEdge, FullScreen, DeleteNo, CheckUpdates, AutoUpdates,
         SetVolume = 530, SetLarge = 535, Computers = 540, Slot = 550, SlotDelete = 560, SlotDeleteYes = 570, FoundGame = 580 }; // 1..n: choose that building type
     struct Button { Rect r; int action; };
@@ -312,11 +340,23 @@ private:
     std::vector<int> buildingModel_;          // per building type
     std::vector<float> buildingTop_;
     int depositModel_[kResources]{}, loadModel_[kResources]{}, pipeModel_ = -1;
+    int droneModel_ = -1, rotorModel_ = -1, cableModel_ = -1, hookModel_ = -1;
     std::map<u32, float> baseHeight_;
-    std::vector<ModelDraw> pipes_, posts_, plants_;
+    std::vector<ModelDraw> pipes_, posts_;
     std::vector<uint8_t> town_;               // worked out again when the town changes
     std::unordered_map<u32, u8> townAge_;     // of buildings, when last seen
     float greenShown_ = 0;
+    std::vector<Plant> plantsSeen_;           // squares as last seen
+    void drawWater(Renderer& r);
+    const Renderer* drawnOn_ = nullptr;       // knows how deep the rivers have cut
+    float bed(glm::vec2 q) const { return ground_.height(q.x, q.y) - (drawnOn_ ? drawnOn_->carved(q.x, q.y) : 0); } // the ground as drawn
+    WaterState wetShown_; bool wetSent_ = false; float wetAge_ = 99; // what the picture was last given, and when
+    u64 greenFor_ = 0, livingFor_ = 0;        // what was seen, and what the picture was last given
+    float thunderSince_ = 99;                 // seconds since the last flash
+    u8 planting_ = 0;                         // PlantKind being planted; 0 none
+    bool stroke_ = false;                     // the button is held down
+    std::vector<i32> planted_; Vec2i strokeAt_; // squares of this stroke, and where it has got to
+    u32 ordersAt_ = 0; i32 orders_ = 0;       // orders not carried out yet
     u64 townFor_ = 0;
     Marker burst_{{}, 99};                    // the last strike
     bool seenAges_ = false;                   // the panel of ages has been opened
@@ -324,7 +364,7 @@ private:
     std::vector<Bit> bits_;                   // stones thrown up by a meteor
     std::vector<glm::vec2> scorches_;
     float smokeDebt_ = 0;
-    void clearMars() { townFor_ = 0; townAge_.clear(); bits_.clear(); scorches_.clear(); burst_.age = 99; falling_ = seenAges_ = false; greenShown_ = 0; cam_.shake = {}; }
+    void clearMars() { townFor_ = 0; townAge_.clear(); bits_.clear(); scorches_.clear(); burst_.age = 99; falling_ = seenAges_ = false; greenShown_ = 0; plantsSeen_.clear(); greenFor_ = livingFor_ = 0; wetSent_ = false; planting_ = 0; stroke_ = false; cam_.shake = {}; }
     bool falling_ = false;                    // its sound has begun
     u64 pipesFor_ = 0;
     u8 placing_ = 0, turn_ = 0;               // building type being placed; 0 none
@@ -365,7 +405,7 @@ private:
     std::vector<glm::vec3> mapBase_;
     bool fogDirty_ = true, mapDirty_ = true, fogSnap_ = true, mapDrag_ = false;
     float mapAge_ = 9;
-    u32 warned_ = 0;                          // one bit for each warning given
+    u32 warned_ = 0;                          // one bit for each warning given; the last: went on after the match was won
     Atmosphere air_;
     float skyTime_ = -1, stormShown_ = 0; bool skyStorm_ = false;
     std::string toast_; float toastAge_ = 99;

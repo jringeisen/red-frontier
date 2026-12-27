@@ -1,4 +1,5 @@
 #include "sim/data.h"
+#include "sim/terrain.h"
 #include <algorithm>
 #include <charconv>
 #include <fstream>
@@ -65,8 +66,8 @@ static void parseColony(GameData& d, const std::string& buildingsIni, const std:
         b.age = opt("age", 3); b.solar = opt("solar_kw", 100000); b.heat = opt("heat_kw", 100000); b.battery = opt("battery_kw_min", 100000);
         b.foodMake = opt("food_make", 10000); b.foodStore = opt("food_store", 100000); b.arrivePct = opt("arrive_pct", 1000); b.terraform = opt("terraform", 1000);
         b.sight = (s.second.count("sight_m") ? opt("sight_m", 500) : 50) * kMetre;
-        b.garage = opt("garage", 1) != 0; b.lab = opt("lab", 1) != 0;
-        b.dropOff = opt("drop_off", 1) != 0; b.onIce = opt("on_ice", 1) != 0;
+        b.garage = opt("garage", 1) != 0; b.drones = opt("drones", 1) != 0; b.lab = opt("lab", 1) != 0;
+        b.dropOff = opt("drop_off", 1) != 0; b.onIce = opt("on_ice", 1) != 0; b.atWater = opt("at_water", 1) != 0;
         for (size_t r = 0; r < kResources; r++) {
             b.cost[r] = opt(std::string("cost_") + res[r], 100000);
             b.make[r] = opt(std::string(res[r]) + "_make", 10000);
@@ -89,6 +90,9 @@ static void parseColony(GameData& d, const std::string& buildingsIni, const std:
             c.load = get("load", 1, 10000);
             c.loadTicks = get("load_s", 1, 600) * kTicksPerSecond; c.unloadTicks = get("unload_s", 0, 600) * kTicksPerSecond;
             c.nearAmount = get("near_amount", 1, 1000000); c.farAmount = get("far_amount", 1, 1000000); c.farDeposits = get("far_deposits", 0, 200);
+            c.homeAmount = get("home_amount", 0, 1000000); c.fieldDeposits = get("field_deposits", 1, 9);
+            c.fieldNear = get("field_near_m", 0, 2000) * kMetre; c.fieldFar = get("field_far_m", 1, 2000) * kMetre; c.fieldFarPct = get("field_far_pct", 1, 1000);
+            if (c.fieldFar <= c.fieldNear) throw std::runtime_error(cf + " [gather] field_far_m must be more than field_near_m");
         } else if (s.first == "build") {
             seen |= 4;
             c.pipeRange = get("pipe_range_m", 10, 500) * kMetre; c.flat = cm(get("flat_cm", 10, 2000));
@@ -96,6 +100,10 @@ static void parseColony(GameData& d, const std::string& buildingsIni, const std:
             seen |= 16;
             for (size_t r = 0; r < kResources; r++) c.roverCost[r] = get(res[r], 0, 100000);
             c.roverTicks = get("build_s", 1, 3600) * kTicksPerSecond; c.roverMost = get("most", 1, 1000);
+        } else if (s.first == "drone") { // may be left out
+            for (size_t r = 0; r < kResources; r++) c.droneCost[r] = get(res[r], 0, 100000);
+            c.droneTicks = get("build_s", 1, 3600) * kTicksPerSecond; c.droneMost = get("most", 1, 1000);
+            c.droneLoad = get("load", 1, 10000); c.droneLoadTicks = get("load_s", 1, 600) * kTicksPerSecond; c.dronePower = get("power_use_kw", 0, 1000);
         } else if (s.first == "sky") {
             seen |= 32;
             const auto sec = [&](const char* k) { return get(k, 0, 86400) * kTicksPerSecond; };
@@ -175,12 +183,60 @@ static void parseMatch(GameData& d, const std::string& ini) {
                 if (k >= d.buildings.size()) throw std::runtime_error(mf + " [rivals] plan: unknown building " + w);
                 m.plan.push_back(static_cast<u8>(k));
             }
-        } else m.levels.push_back({s.first, text("name"), text("about"), get("think_s", 1, 60) * kTicksPerSecond, get("gap_s", 0, 3600) * kTicksPerSecond, get("rovers", 1, 1000), get("plants", 0, 100), get("site_rovers", 0, 20)});
+        } else m.levels.push_back({s.first, text("name"), text("about"), get("think_s", 1, 60) * kTicksPerSecond, get("gap_s", 0, 3600) * kTicksPerSecond, get("rovers", 1, 1000), get("plants", 0, 100), get("site_rovers", 0, 20), s.second.count("drones") ? get("drones", 0, 1000) : 0});
     }
     if (seen != 15 || m.levels.empty()) throw std::runtime_error(mf + " needs [goals], [start], [sites], [rivals] and at least one level");
 }
 
-GameData GameData::parse(const std::string& unitsIni, const std::string& worldIni, const std::string& buildingsIni, const std::string& colonyIni, const std::string& agesIni, const std::string& techIni, const std::string& matchIni) {
+static void parseClimate(GameData& d, const std::string& ini) {
+    const std::string cf = "climate.ini";
+    static const char* const names[kPlantKinds] = {"", "moss", "bushes", "trees"};
+    ClimateParams& c = d.climate;
+    int seen = 0;
+    for (const auto& s : parseIni(ini, cf)) {
+        const auto get = [&](const char* k, i32 lo, i32 hi) { return getInt(cf, s, k, lo, hi); };
+        const auto sec = [&](const char* k) { return get(k, 1, 86400) * kTicksPerSecond; };
+        if (s.first == "air") { seen |= 1; c.greenhouse = get("greenhouse", 0, 100000); c.airMost = get("plants_most", 0, 1000000); c.oxygenMost = get("oxygen_most", 0, 10000); }
+        else if (s.first == "planting") {
+            seen |= 2;
+            c.reach = get("reach_m", 1, 1000) * kMetre; c.nightPct = get("night_pct", 0, 100); c.rainPct = get("rain_pct", 100, 1000); c.stormHarm = get("storm_harm", 0, 10000);
+        } else if (s.first == "weather") {
+            seen |= 4;
+            c.at[SClouds] = get("clouds_air", 1, 1000); c.at[SRain] = get("rain_air", 1, 1000); c.at[SThunder] = get("thunder_air", 1, 1000);
+            c.gapMin = sec("gap_min_s"); c.gapMax = sec("gap_max_s"); c.rainMin = sec("rain_min_s"); c.rainMax = sec("rain_max_s"); c.warning = sec("warning_s");
+            c.thunderPct = get("thunder_pct", 0, 100); c.rainSolar = get("rain_solar_pct", 0, 100); c.thunderSolar = get("thunder_solar_pct", 0, 100); c.thunderWork = get("thunder_work_pct", 10, 100);
+            c.water = get("water_mm", 0, 1000); c.calmPct = get("dust_gap_pct", 0, 1000); c.weakPct = get("dust_weaker_pct", 0, 100);
+            if (c.gapMin > c.gapMax || c.rainMin > c.rainMax || c.at[SClouds] > c.at[SRain] || c.at[SRain] > c.at[SThunder]) throw std::runtime_error(cf + " [weather] numbers do not fit together");
+        } else if (s.first == "water") {
+            seen |= 128;
+            WaterParams& w = d.water;
+            constexpr i32 cell = kCellSize / kMetre * (kCellSize / kMetre); // m2
+            w.full = get("full_mm", 1, 100000);
+            w.lakes = get("lakes", 0, kMostLakes); w.steps = get("steps", 1, kLakeSteps);
+            w.lakeMin = get("lake_min_m2", 40, 1000000) / cell; w.lakeMax = get("lake_max_m2", 40, 1000000) / cell;
+            w.minDepth = cm(get("lake_depth_cm", 10, 2000)); w.apart = get("lakes_apart_m", 0, 1000) * kMetre;
+            w.landPct = get("land_pct", 0, 60); w.cutOffPct = get("cut_off_pct", 0, 20);
+            w.rivers = get("rivers", 0, kMostRivers); w.riverMin = get("river_min_m", 10, 1000) * kMetre;
+            w.widthMin = cm(get("river_width_min_cm", 100, 3000)); w.widthMax = cm(get("river_width_max_cm", 100, 3000)); w.maxCut = cm(get("river_cut_cm", 50, 1000));
+            w.fordPct = get("ford_speed_pct", 10, 100); w.pumpReach = get("pump_reach_m", 2, 100) * kMetre;
+            w.landerDry = get("lander_dry_m", 0, 200) * kMetre; w.depositDry = get("deposit_dry_m", 0, 200) * kMetre; w.siteDry = get("site_dry_m", 0, 200) * kMetre;
+            if (w.lakeMin > w.lakeMax || w.widthMin > w.widthMax) throw std::runtime_error(cf + " [water] numbers do not fit together");
+        } else if (s.first == "rivals") { seen |= 8; c.rivalGap = sec("gap_s"); c.rivalMost = get("most", 0, 16384); }
+        else for (u8 k = Moss; k < kPlantKinds; k++) if (s.first == names[k]) {
+            seen |= 8 << k;
+            PlantType& t = c.plants[k];
+            c.at[SMoss + k - Moss] = get("air", 1, 1000);
+            t.cost = {get("cost_ice", 0, 100000), get("cost_regolith", 0, 100000), 0};
+            t.growTicks = sec("grow_s"); t.spreadTicks = sec("spread_s"); t.share = get("share_pct", 0, 100);
+            t.air = get("air_make", 0, 100000); t.oxygen = get("oxygen_make", 0, 10000);
+        }
+    }
+    if (seen != 255) throw std::runtime_error(cf + " needs [air], [moss], [bushes], [trees], [planting], [weather], [water] and [rivals]");
+    if (d.colony.pipeRange == 0 || d.match.levels.empty()) throw std::runtime_error(cf + " needs colony.ini and match.ini");
+    if (c.at[SMoss] > c.at[SBushes] || c.at[SBushes] > c.at[STrees]) throw std::runtime_error(cf + " must need more air for bushes than for moss, and most for trees");
+}
+
+GameData GameData::parse(const std::string& unitsIni, const std::string& worldIni, const std::string& buildingsIni, const std::string& colonyIni, const std::string& agesIni, const std::string& techIni, const std::string& matchIni, const std::string& climateIni) {
     GameData d;
     for (const auto& s : parseIni(unitsIni, "units.ini")) {
         UnitType u;
@@ -193,6 +249,7 @@ GameData GameData::parse(const std::string& unitsIni, const std::string& worldIn
         if (u.accel < 1) u.accel = 1;
         u.sight = (s.second.count("sight_m") ? getInt("units.ini", s, "sight_m", 1, 500) : 60) * kMetre;
         // sin/cos of the per-tick turn, by series, in fixed point with 14 bits
+        u.flies = s.second.count("flies") && getInt("units.ini", s, "flies", 0, 1);
         const i64 deg = getInt("units.ini", s, "turn_deg_s", 10, 600);
         const i64 t = deg * 285960 / (1000 * kTicksPerSecond); // 285.96 = 16384 * pi / 180
         u.turnSin = static_cast<i32>(t - ((t * t >> 14) * t >> 14) / 6);
@@ -201,6 +258,7 @@ GameData GameData::parse(const std::string& unitsIni, const std::string& worldIn
         d.units.push_back(u);
     }
     if (d.units.empty()) throw std::runtime_error("units.ini has no units");
+    if (d.units[0].flies || d.units.size() > 255) throw std::runtime_error("units.ini must start with the rover");
     bool world = false, start = false;
     for (const auto& s : parseIni(worldIni, "world.ini")) {
         const auto get = [&](const char* k, i32 lo, i32 hi) { return getInt("world.ini", s, k, lo, hi); };
@@ -221,8 +279,10 @@ GameData GameData::parse(const std::string& unitsIni, const std::string& worldIn
     }
     if (!world || !start) throw std::runtime_error("world.ini needs [world] and [start]");
     if (!buildingsIni.empty() || !colonyIni.empty()) parseColony(d, buildingsIni, colonyIni);
+    for (const BuildingType& b : d.buildings) if (b.drones && (!d.drone() || !d.colony.droneMost || b.garage)) throw std::runtime_error("buildings.ini [" + b.id + "] drones needs a unit that flies, [drone] in colony.ini, and no garage");
     if (!agesIni.empty() || !techIni.empty()) parseProgress(d, agesIni, techIni);
     if (!matchIni.empty()) parseMatch(d, matchIni);
+    if (!climateIni.empty()) parseClimate(d, climateIni);
     return d;
 }
 
@@ -233,5 +293,5 @@ static std::string slurp(const std::string& path) {
     ss << f.rdbuf();
     return ss.str();
 }
-GameData GameData::load(const std::string& dir) { return parse(slurp(dir + "/units.ini"), slurp(dir + "/world.ini"), slurp(dir + "/buildings.ini"), slurp(dir + "/colony.ini"), slurp(dir + "/ages.ini"), slurp(dir + "/tech.ini"), slurp(dir + "/match.ini")); }
+GameData GameData::load(const std::string& dir) { return parse(slurp(dir + "/units.ini"), slurp(dir + "/world.ini"), slurp(dir + "/buildings.ini"), slurp(dir + "/colony.ini"), slurp(dir + "/ages.ini"), slurp(dir + "/tech.ini"), slurp(dir + "/match.ini"), slurp(dir + "/climate.ini")); }
 } // namespace rf

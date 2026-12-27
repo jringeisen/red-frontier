@@ -43,6 +43,9 @@ void Game::hearEvent(const Event& e) {
     case EventType::Damaged: hear(Sound::Warning, 0.7f); break;
     case EventType::StormSoon: hear(Sound::StormWarning, 0.7f); break;
     case EventType::StormBegan: hear(Sound::Thunder, 0.8f); break;
+    case EventType::StageReached: hear(Sound::Research, 0.6f); break;
+    case EventType::RainSoon: if (e.detail) hear(Sound::StormWarning, 0.5f); break;
+    case EventType::RainBegan: if (e.detail) hear(Sound::Thunder, 0.8f); break;
     case EventType::Nightfall: hear(Sound::Night, 0.6f); break;
     default: break;
     }
@@ -54,7 +57,7 @@ void Game::updateSound(float dt) {
     if (!audio) return;
     const bool waiting = frozen(); // the game stands still behind a question
     constexpr float strike = 4.5f;                // the pick is almost down
-    float engines = 0, speed = 0, weight = 0;
+    float engines = 0, speed = 0, weight = 0, rotors = 0;
     for (size_t i = 0; i < views_.size(); i++) {
         View& v = views_[i];
         const Unit& u = sim_.units()[i];
@@ -62,7 +65,8 @@ void Game::updateSound(float dt) {
         v.cargo = u.work.cargo;
         if (!v.seen) continue;
         const float near = nearness(v.pos);
-        if (u.state == UnitState::Moving && u.speed > 0) {
+        if (sim_.flies(u)) rotors += near * near * v.rotor;
+        else if (u.state == UnitState::Moving && u.speed > 0) {
             const float k = std::min(1.f, float(u.speed) / float(std::max(1, sim_.typeOf(u).speed)));
             engines += near * near * k; speed += near * k; weight += near;
         }
@@ -81,7 +85,7 @@ void Game::updateSound(float dt) {
             } else if (const Deposit* d = sim_.findDeposit(u.work.deposit)) hearAt(d->kind == Ice ? Sound::DigIce : d->kind == Metals ? Sound::DigMetal : Sound::DigSoil, at, loud, pitch);
         }
     }
-    float machines = 0;
+    float machines = waiting ? 0.f : rotors; // drones hum
     if (sim_.hasColony()) for (const Building& b : shown_)
         if (b.done && b.running == Running::Working && sim_.typeOf(b).powerUse && sim_.colony(b.owner).speed > 0 && sim_.visible(me_, b.pos)) { const float n = nearness(sitePoint(b.pos)); machines += n * n; }
     if (coming()) machines = voyagePart() == 2 ? 0.7f : 0;            // the ship hums on its way
@@ -98,6 +102,12 @@ void Game::updateSound(float dt) {
     const float coming = sim_.hasColony() && !sim_.storm() && from > tick && from - tick < u32(sim_.data().sky.warning) ? 1 - float(from - tick) / float(std::max(1, sim_.data().sky.warning)) : 0;
     audio->loop(Sound::Wind, (0.22f + 0.5f * coming) * (1 - 0.6f * stormShown_) * calm * quiet, 1 + 0.25f * coming);
     audio->loop(Sound::Storm, 0.85f * stormShown_ * calm, 1);
+    const float rain = voyage_ ? 0.f : float(sim_.rain()) / 1000;
+    audio->loop(Sound::Rain, 0.6f * rain * calm, 1);
+    float since = 99; // thunder follows its flash
+    Renderer::lightning(time_, sim_.thunder() ? rain : 0, &since);
+    if (since >= 1.1f && thunderSince_ < 1.1f && !waiting) audio->play(Sound::Thunder, 0.45f + 0.35f * rnd(), rnd() * 1.4f - 0.7f, 0.8f + 0.3f * rnd());
+    thunderSince_ = since;
     thunderIn_ -= dt;
     if (stormShown_ > 0.7f && !waiting && thunderIn_ <= 0) { thunderIn_ = 6 + 9 * rnd(); audio->play(Sound::Thunder, 0.35f + 0.35f * rnd(), rnd() * 1.4f - 0.7f, 0.8f + 0.3f * rnd()); }
     audio->advance(dt);

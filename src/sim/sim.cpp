@@ -2,15 +2,13 @@
 #include <algorithm>
 
 namespace rf {
-// Neighbour grid: cells are wider than any two touching units.
-static constexpr i32 kGrid = 128, kGridCell = kWorldSize / kGrid;
-
 Sim::Sim(GameData data, SimConfig cfg) : data_(std::move(data)), seed_(cfg.seed), terrain_(Terrain::generate(cfg.seed, data_.world)) {
     spawnRovers(cfg.rovers > 0 ? cfg.rovers : data_.world.startRovers);
     sandbox_ = cfg.sandbox;
-    if (cfg.colony) foundColony(cfg.seed);
+    const size_t far = cfg.colony ? foundColony(cfg.seed) : 0;
     if (cfg.colony) for (size_t r = 0; r < kResources; r++) colonies_[0].stock[r] += std::clamp(cfg.gift[r], 0, 200) * kSupply;
-    if (cfg.colony && cfg.match) foundMatch(cfg);
+    if (cfg.colony && cfg.match) foundMatch(cfg, far);
+    if (cfg.colony) foundWater();
 }
 Sim::Sim(GameData data, Terrain terrain, i32 rovers, bool colony) : data_(std::move(data)), terrain_(std::move(terrain)) {
     spawnRovers(rovers);
@@ -68,7 +66,11 @@ void Sim::execute(const Command& c) {
     if (hasColony() && c.player < colonies_.size()) executeColony(c, who);
     if (who.empty()) return;
     if (c.type == CommandType::Move) {
-        orderMove(who, {std::clamp(c.target.x, 0, kWorldSize - 1), std::clamp(c.target.y, 0, kWorldSize - 1)});
+        const Vec2i to{std::clamp(c.target.x, 0, kWorldSize - 1), std::clamp(c.target.y, 0, kWorldSize - 1)};
+        std::vector<size_t> drones;
+        std::erase_if(who, [&](size_t i) { if (flies(units_[i])) drones.push_back(i); return flies(units_[i]); });
+        if (!who.empty()) orderMove(who, to);
+        orderFlight(drones, to);
     } else if (c.type == CommandType::Stop) {
         for (size_t i : who) { units_[i].state = UnitState::Idle; units_[i].slot = units_[i].pos; units_[i].stuckTicks = 0; units_[i].order = 0; units_[i].field.reset(); }
     }
@@ -165,15 +167,6 @@ void Sim::rebuildGrid() {
     for (size_t i = 0; i < units_.size(); i++) gridItems_[at[cell(units_[i].pos)]++] = static_cast<u32>(i);
 }
 
-template <class F> void Sim::nearby(Vec2i p, F&& f) const {
-    const i32 cx = p.x / kGridCell, cy = p.y / kGridCell;
-    for (i32 y = std::max(0, cy - 1); y <= std::min(kGrid - 1, cy + 1); y++)
-        for (i32 x = std::max(0, cx - 1); x <= std::min(kGrid - 1, cx + 1); x++) {
-            const size_t c = static_cast<size_t>(y * kGrid + x);
-            for (u32 k = gridStart_[c]; k < gridStart_[c + 1]; k++) f(static_cast<size_t>(gridItems_[k]));
-        }
-}
-
 // The field leads to the group's goal. A unit's own place can be out of sight of that goal
 // (behind a boulder or crater), so walk back from the place towards the goal and head for
 // the first point the unit can see. The goal itself is on that route, so it always works.
@@ -196,9 +189,17 @@ void Sim::chooseAim(Unit& u) const {
     }
 }
 
+// Lanes between buildings can be too narrow for two. Rovers at work that have blocked each other for long squeeze past.
+static constexpr i32 kSqueeze = 20 * kTicksPerSecond;
+bool Sim::squeeze(const Unit& a, const Unit& b) const {
+    const auto held = [&](const Unit& u) { return !flies(u) && u.state == UnitState::Moving && u.work.job != Job::None && u.stuckTicks > kSqueeze; };
+    return held(a) && held(b);
+}
+
 void Sim::steer(size_t i, Vec2i& velocity, Vec2i& heading, i32& speed) const {
     const Unit& u = units_[i];
     const UnitType& t = typeOf(u);
+    if (t.flies) { fly(i, velocity, heading, speed); return; }
     velocity = {};
     heading = u.heading;
     speed = std::max(0, u.speed - 2 * t.accel);
@@ -219,6 +220,7 @@ void Sim::steer(size_t i, Vec2i& velocity, Vec2i& heading, i32& speed) const {
     if (toSlot > 3 * kMetre) nearby(u.pos, [&](size_t k) {
         if (k == i) return;
         const Unit& o = units_[k];
+        if (flies(o) || squeeze(u, o)) return;
         const i32 touch = t.radius + typeOf(o).radius;
         const i32 reach = touch + 2 * kMetre + kMetre / 2;
         const i64 dx = i64(u.pos.x) - o.pos.x, dy = i64(u.pos.y) - o.pos.y;
@@ -278,6 +280,7 @@ void Sim::steer(size_t i, Vec2i& velocity, Vec2i& heading, i32& speed) const {
 
 void Sim::tryMove(Unit& u, i64 dx, i64 dy) const {
     const Vec2i full{static_cast<i32>(u.pos.x + dx), static_cast<i32>(u.pos.y + dy)};
+    if (flies(u)) { u.pos = {std::clamp(full.x, 0, kWorldSize - 1), std::clamp(full.y, 0, kWorldSize - 1)}; return; }
     // Same region, not just passable: a shove must not land anyone in a sealed-off pocket.
     const auto region = [&](Vec2i p) { const Vec2i c = Terrain::cellOf(p); return terrain_.region(Terrain::cellIndex(c.x, c.y)); };
     const i32 here = region(u.pos);
@@ -293,6 +296,10 @@ void Sim::separate() {
             nearby(units_[i].pos, [&](size_t k) {
                 if (k <= i) return;
                 Unit &a = units_[i], &b = units_[k];
+                if (flies(a) || flies(b)) { // nothing on the ground is in a drone's way; hovering ones drift apart
+                    if (!flies(a) || !flies(b) || a.state != UnitState::Idle || b.state != UnitState::Idle || a.grounded || b.grounded) return;
+                }
+                if (squeeze(a, b)) return;
                 const i32 touch = typeOf(a).radius + typeOf(b).radius;
                 i64 dx = i64(b.pos.x) - a.pos.x, dy = i64(b.pos.y) - a.pos.y;
                 const i64 d2 = dx * dx + dy * dy;
@@ -317,13 +324,13 @@ void Sim::tradePlaces() {
     rebuildGrid();
     for (size_t i = 0; i < units_.size(); i++) {
         Unit& u = units_[i];
-        if (u.state != UnitState::Moving || u.stuckTicks < 6 || u.trades >= kMaxTrades) continue;
+        if (u.state != UnitState::Moving || flies(u) || u.stuckTicks < 6 || u.trades >= kMaxTrades) continue;
         const i64 mine = dist2(u.pos, u.slot);
         size_t best = i;
         i64 bestD = INT64_MAX;
         nearby(u.pos, [&](size_t k) {
             const Unit& o = units_[k];
-            if (o.state != UnitState::Idle || o.order != u.order || o.owner != u.owner || o.trades >= kMaxTrades) return;
+            if (o.state != UnitState::Idle || flies(o) || o.order != u.order || o.owner != u.owner || o.trades >= kMaxTrades) return;
             const i32 reach = typeOf(u).radius + typeOf(o).radius + 2 * kMetre;
             if (dist2(u.pos, o.pos) > i64(reach) * reach) return;
             // The sum of squared distances must drop, so trades always come to an end.
@@ -352,14 +359,14 @@ void Sim::step() {
 
     rebuildGrid();
     for (Unit& u : units_)
-        if (u.state == UnitState::Moving && ((tick_ + u.id) % 6 == 0 || (u.aiming && u.aimRest && dist(u.pos, u.aim) < 2 * kMetre))) chooseAim(u);
+        if (u.state == UnitState::Moving && !flies(u) && ((tick_ + u.id) % 6 == 0 || (u.aiming && u.aimRest && dist(u.pos, u.aim) < 2 * kMetre))) chooseAim(u);
     struct Next { Vec2i v, h; i32 s; };
     std::vector<Next> next(units_.size());
     for (size_t i = 0; i < units_.size(); i++) steer(i, next[i].v, next[i].h, next[i].s);
     for (size_t i = 0; i < units_.size(); i++) {
         units_[i].heading = next[i].h;
         units_[i].speed = next[i].s;
-        if (hasColony() && offRoad(units_[i])) { // a building went up here: drive straight out
+        if (hasColony() && !flies(units_[i]) && offRoad(units_[i])) { // a building went up here: drive straight out
             Unit& u = units_[i];
             const i32 out = terrain_.nearestInRegion(u.pos, terrain_.mainRegion());
             if (out < 0) continue;
@@ -372,15 +379,24 @@ void Sim::step() {
     separate();
 
     for (Unit& u : units_) {
-        if (u.state != UnitState::Moving || u.work.boarding) continue;
+        if (u.state != UnitState::Moving || u.work.boarding || u.grounded) continue;
         const i32 d = dist(u.pos, u.slot);
+        if (flies(u)) {
+            if (d < u.bestDistance - kMetre / 4) { u.bestDistance = d; u.stuckTicks = 0; } else u.stuckTicks++;
+            if (d < kMetre / 3 || u.stuckTicks > 5 * kTicksPerSecond) { u.state = UnitState::Idle; u.speed = 0; u.stuckTicks = 0; }
+            continue;
+        }
         const Vec2i c = Terrain::cellOf(u.pos);
         // Remaining trip: path cost while on the way, then the traced distance to the place
         const u32 pathCost = u.field->cost(Terrain::cellIndex(c.x, c.y));
         const i32 remaining = u.aiming ? dist(u.pos, u.aim) + u.aimRest
             : pathCost == FlowField::kFar ? INT32_MAX / 2 : static_cast<i32>(std::min<i64>(i64(pathCost) * kCellSize / 10, INT32_MAX / 4)) + 400 * kMetre;
-        if (remaining < u.bestDistance - kMetre / 4) { u.bestDistance = remaining; u.stuckTicks = 0; }
-        else u.stuckTicks++;
+        if (remaining < u.bestDistance - kMetre / 4) {
+            u.bestDistance = remaining;
+            bool passing = false; // still beside the one it squeezes past
+            if (u.stuckTicks > kSqueeze) nearby(u.pos, [&](size_t k) { const Unit& o = units_[k]; passing = passing || (o.id != u.id && squeeze(u, o) && dist(u.pos, o.pos) < typeOf(u).radius + typeOf(o).radius); });
+            if (!passing) u.stuckTicks = 0;
+        } else u.stuckTicks++;
         const bool arrived = d < kMetre / 3;
         const bool closeEnough = u.aiming && !u.aimRest && d < 14 * kMetre && u.stuckTicks > 2 * kTicksPerSecond;
         const bool hopeless = u.aiming && u.stuckTicks > (d < 30 * kMetre ? 15 : 90) * kTicksPerSecond;
@@ -402,6 +418,7 @@ u64 Sim::hash() const {
         h.add(static_cast<u64>(u.order) | u64(u.aiming) << 32);
         for (i32 v : {u.aim.x, u.aim.y, u.aimRest, u.trades}) h.add(v);
         h.add(u.field ? u.field->goal() : -1);
+        if (flies(u)) { h.add(static_cast<u64>(u.grounded)); h.add(u.rest.x); h.add(u.rest.y); }
     }
     if (hasColony()) hashColony(h);
     if (match_) hashMatch(h);

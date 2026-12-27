@@ -37,6 +37,7 @@ struct AirLink final : Link { // number 0 is the host
 struct Computer {
     std::unique_ptr<Session> net;
     std::unique_ptr<Sim> sim;
+    const GameData* data = &full();
     Rng rng{1};
     int orders = 0, stalled = 0;
     bool wild = false;
@@ -44,7 +45,7 @@ struct Computer {
         net->poll();
         if (net->phase() == At::Loading && !sim) {
             SimConfig c; c.seed = net->setup().seed; c.colony = c.match = true; c.humans = int(net->people().size()); c.rivals = c.humans + net->setup().computers - 1; c.level = net->setup().level;
-            sim = std::make_unique<Sim>(full(), c);
+            sim = std::make_unique<Sim>(*data, c);
             net->loaded();
         }
         if (!sim || !step) return;
@@ -108,6 +109,24 @@ int main(int argc, char** argv) {
                 for (auto& c : v) CHECK(c.net->phase() == At::Playing && c.sim->tick() == v[0].sim->tick() && c.sim->hash() == v[0].sim->hash() && c.sim->save() == v[0].sim->save());
                 bool drove = false; for (const Unit& u : v[0].sim->units()) if (u.owner == 2) drove = drove || u.order; CHECK(drove);
             }
+        }},
+        {"planting: a guest's moss grows on every computer", [] {
+            GameData d = full();
+            d.climate.at[SMoss] = 0; // it grows from the start
+            Air air; air.most = 5;
+            auto v = party(air, 3);
+            for (auto& c : v) c.data = &d;
+            v[0].net->begin(); play(air, v, 60);
+            const Sim& mine = *v[1].sim;
+            CHECK(v[1].net->me() == 1 && mine.stage(SMoss));
+            Command c;
+            c.type = CommandType::Plant; c.building = Moss; c.player = 2; // again the wrong player
+            for (const Building& b : mine.buildings()) if (b.owner == 1) for (i32 y = -40; y <= 40 && !c.target.x; y += 8) for (i32 x = -40; x <= 40 && !c.target.x; x += 8)
+                if (const Vec2i p{b.pos.x + x * kMetre, b.pos.y + y * kMetre}; mine.canPlant(1, Moss, p) == Placing::Ok) c.target = p;
+            CHECK(c.target.x > 0);
+            v[1].net->order(c);
+            play(air, v, 60); settle(air, v);
+            for (auto& o : v) { const Plant p = o.sim->plants()[size_t(Sim::squareOf(c.target))]; CHECK(p.kind == Moss && p.owner == 1 && o.sim->hash() == v[0].sim->hash()); }
         }},
         {"slow computer: the others wait, then go on", [] {
             Air air;

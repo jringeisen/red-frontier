@@ -103,7 +103,10 @@ void Game::updateFog(float dt) {
     for (int y = 0; y < m; y++) for (int x = 0; x < m; x++) {
         const size_t f = size_t(y * n / m) * n + size_t(x * n / m), i = size_t(y) * m + size_t(x);
         const float k = 0.07f + 0.42f * float(fogPixels_[f * 2 + 1]) / 255 + 0.51f * float(fogPixels_[f * 2]) / 255;
-        const glm::vec3 c = glm::clamp(mapBase_[i] * k, 0.f, 1.f) * 255.f;
+        glm::vec3 land = mapBase_[i];
+        if (!plantsSeen_.empty() && plantsSeen_[f].kind) land = glm::mix(land, (plantsSeen_[f].kind == Moss ? glm::vec3(0.46f, 0.58f, 0.27f) : glm::vec3(0.20f, 0.44f, 0.22f)) * (0.4f + 0.6f * land.x), 0.35f + 0.5f * float(plantsSeen_[f].growth) / 255);
+        if (const Wet w = sim_.wetAt(toSim(glm::vec2((float(x) + .5f) * per, (float(y) + .5f) * per))); w != Wet::Dry) land = w == Wet::Lake ? glm::vec3(0.16f, 0.42f, 0.62f) : glm::vec3(0.26f, 0.52f, 0.68f);
+        const glm::vec3 c = glm::clamp(land * k, 0.f, 1.f) * 255.f;
         mapPixels_[i * 4] = uint8_t(c.x); mapPixels_[i * 4 + 1] = uint8_t(c.y); mapPixels_[i * 4 + 2] = uint8_t(c.z); mapPixels_[i * 4 + 3] = 255;
     }
     mapDirty_ = true; mapAge_ = 0; mapStale_ = moved && !fogSnap_; fogSnap_ = false;
@@ -133,7 +136,7 @@ void Game::drawSiteLabels(UiCanvas& ui) {
         float share = 0; u8 by = k.owner;
         if (k.owner < 4) { t = "Key site: " + (k.owner == me_ ? std::string("yours") : colonyName(k.owner)); if (k.claim < m.claimTicks) share = float(k.claim) / float(std::max(1, m.claimTicks)); }
         else if (k.claimant < 4 && k.claim) { by = k.claimant; share = float(k.claim) / float(std::max(1, m.claimTicks)); t = by == me_ ? "You are claiming it" : colonyName(by) + " is claiming it"; }
-        if (k.owner != me_ && sim_.colony(me_).age < m.siteAge && std::any_of(sim_.units().begin(), sim_.units().end(), [&](const Unit& u) { return u.owner == me_ && dist(u.pos, k.pos) <= m.siteRadius; }))
+        if (k.owner != me_ && sim_.colony(me_).age < m.siteAge && std::any_of(sim_.units().begin(), sim_.units().end(), [&](const Unit& u) { return u.owner == me_ && !sim_.flies(u) && dist(u.pos, k.pos) <= m.siteRadius; }))
             t += ". You can claim it from the " + sim_.data().ages[size_t(m.siteAge)].name + " age on";
         const float w = ui.textWidth(13.5f * s, t) + 62 * s;
         ui.rect(q.x - w / 2, q.y - 28 * s, w, 26 * s, kPanel);
@@ -228,7 +231,7 @@ void Game::drawScores(UiCanvas& ui) {
         for (int i = 0; i < 3; i++) ui.text(col[i] - 17 * s, ry + 1 * s, 13.5f * s, share[i] >= 0.8f ? (p == me_ ? kAccent : kWarn) : kText, v[i]);
     }
     if (over >= 0) {
-        const std::string t = over == 0 ? "First to " + num(m.people) + " people wins" : over == 1 ? "First to make Mars breathable wins: run atmosphere plants" : "Hold all key sites for " + minutes(m.holdTicks) + " to win";
+        const std::string t = over == 0 ? "First to " + num(m.people) + " people wins" : over == 1 ? "First to make its full share of the air wins: run atmosphere plants" : "Hold all key sites for " + minutes(m.holdTicks) + " to win";
         const float tw = ui.textWidth(14 * s, t) + 20 * s, tx = std::min(x, size_.x - 16 * s - tw), ty = mapWide() ? y - 32 * s : y + h + 5 * s;
         ui.rect(tx, ty, tw, 27 * s, kSolid);
         ui.text(tx + 10 * s, ty + 5 * s, 14 * s, kText, t);
@@ -247,7 +250,7 @@ void Game::matchEvent(const Event& e) {
         if (!me) say(who + " has been lost");
         else if (sim_.result().how == Win::None) screen_ = Screen::End;
         break;
-    case EventType::GameOver: screen_ = Screen::End; placing_ = 0; leftDown_ = dragging_ = mapDrag_ = false; break;
+    case EventType::GameOver: screen_ = Screen::End; placing_ = planting_ = 0; stroke_ = false; leftDown_ = dragging_ = mapDrag_ = false; break;
     default: break;
     }
     // Somebody is close to winning
@@ -257,7 +260,7 @@ void Game::matchEvent(const Event& e) {
         const MatchParams& m = sim_.data().match;
         const auto warn = [&](u32 bit, bool now, const std::string& t) { if (now && !(warned_ >> bit & 1) && sim_.result().how == Win::None) { warned_ |= 1u << bit; say(t, true); } };
         warn(u32(p), c.people * 5 >= m.people * 4, colonyName(u8(p)) + " has " + num(c.people) + " of the " + num(m.people) + " people it needs to win");
-        warn(u32(p) + 8, c.terraform * 5 >= m.terraform * kSupply * 4, colonyName(u8(p)) + " has almost made Mars breathable");
+        warn(u32(p) + 8, c.terraform * 5 >= m.terraform * kSupply * 4, colonyName(u8(p)) + " has almost made its full share of the air");
     }
 }
 
@@ -278,7 +281,7 @@ void Game::drawScreen(UiCanvas& ui) {
         buttons_.push_back({{x, y, bw, bh}, action});
     };
     const auto goals = [&](float x, float y) {
-        const std::string t[3] = {num(m.people) + " people live in your colony", "You make Mars breathable: atmosphere plants, " + num(m.terraform) + " minutes of one at full power", "You hold all " + num(i64(sim_.sites().size())) + " key sites for " + minutes(m.holdTicks) + " (park rovers there, from the " + sim_.data().ages[size_t(m.siteAge)].name + " age on)"};
+        const std::string t[3] = {num(m.people) + " people live in your colony", "You make air for Mars: like one atmosphere plant in " + num(m.terraform) + " minutes. Greenhouses and plants help", "You hold all " + num(i64(sim_.sites().size())) + " key sites for " + minutes(m.holdTicks) + " (park rovers there, from the " + sim_.data().ages[size_t(m.siteAge)].name + " age on)"};
         static const int icons[3] = {IPeople, IPlanet, IFlag};
         for (int i = 0; i < 3; i++) { ui.icon(icons[i], x, y + float(i) * 25 * s, 20 * s); ui.text(x + 29 * s, y + float(i) * 25 * s + 1.5f * s, 14.5f * s, kText, t[i]); }
     };
@@ -317,18 +320,19 @@ void Game::drawScreen(UiCanvas& ui) {
     std::string why = "Everyone in your colony has died, and no more help can come.";
     if (over) switch (res.how) {
         case Win::People: why = (won ? "You have " : who + " has ") + num(m.people) + " people."; break;
-        case Win::Terraform: why = (won ? "You have" : who + " has") + " made Mars breathable."; break;
+        case Win::Terraform: why = (won ? "You have" : who + " has") + " made a full share of the air of Mars."; break;
         case Win::Sites: why = (won ? "You held" : who + " held") + " every key site for " + minutes(m.holdTicks) + "."; break;
         case Win::Last: why = won ? "Yours is the last colony left on Mars." : who + " is the last colony left on Mars."; break;
         default: break;
     }
+    if (won && sim_.data().climate.on()) why += sim_.air() < 1000 ? " Keep playing, and Mars goes on turning green." : " Keep playing and see it grow.";
     ui.rect(x, y, w, h, kSolid); ui.rect(x, y, w, 3 * s, won ? kAccent : rgba(0xff6a55));
     if (won) ui.icon(ICup, x + in, y + 18 * s, 52 * s);
     const float tx = x + in + (won ? 66 * s : 0);
     ui.text(tx, y + 18 * s, 32 * s, won ? kAccent : rgba(0xff8a70), won ? "Victory" : over ? "Defeat" : "Your colony is lost");
     ui.text(tx, y + 57 * s, 15.5f * s, kText, why);
     const float col[4] = {x + in + 190 * s, x + in + 290 * s, x + in + 400 * s, x + in + 490 * s};
-    static const char* const head[4] = {"People", "Breathable", "Key sites", "Buildings"};
+    static const char* const head[4] = {"People", "Share of air", "Key sites", "Buildings"};
     for (int i = 0; i < 4; i++) ui.text(col[i], y + 92 * s, 13 * s, kDim, head[i]);
     ui.text(x + in, y + 92 * s, 13 * s, kDim, "After " + num(sim_.tick() / (60 * kTicksPerSecond)) + " min");
     for (size_t p = 0; p < sim_.players(); p++) {
