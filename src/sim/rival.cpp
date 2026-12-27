@@ -66,7 +66,8 @@ void Sim::think(Brain& b) {
     iceMake = iceMake * (100 + c.perks[PMining]) / 100;
 
     // Air running low, or no ice in store to make it from: nothing new that needs either
-    const bool thin = c.age && (c.oxygen < c.oxygenCapacity * kSupply * 2 / 5 || c.whole(Ice) < 30);
+    const bool open = breathable();
+    const bool thin = c.age && ((!open && c.oxygen < c.oxygenCapacity * kSupply * 2 / 5) || c.whole(Ice) < 30);
 
     // ---- what to build next --------------------------------------------------------
     i32 want = -1;
@@ -89,7 +90,8 @@ void Sim::think(Brain& b) {
         const i32 day = std::max(1, sky.dayTicks), up = std::max(1, sky.sunTicks);
         const i64 perDay = i64(use + (heat * (day - up)) / day - base) * day / up * 5 / 4;
         const i64 night = i64(use + heat - base) * (day - up) / (60 * kTicksPerSecond);
-        if (green >= 0 && i64(c.people + 3) * data_.colony.oxygenUse > i64(amount(green)) * at(green).oxygenMake) want = green;
+        // Greenhouses for the oxygen people need; once they can breathe outside, for the food alone
+        if (green >= 0 && i64(c.people + 3) * (open ? data_.colony.foodUse : data_.colony.oxygenUse) > i64(amount(green)) * (open ? at(green).foodMake : at(green).oxygenMake)) want = green;
         else if (solar >= 0 && sky.dayTicks && perDay > i64(amount(solar)) * at(solar).solar * (100 + c.perks[PSolar]) / 100) want = solar;
         else if (battery >= 0 && sky.dayTicks && night > i64(amount(battery)) * at(battery).battery * (100 + c.perks[PBattery]) / 100) want = battery;
     }

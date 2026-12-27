@@ -22,7 +22,7 @@ void Game::restart(Sim s, const Bytes* view) {
     sim_ = std::move(s);
     if (other) { ground_ = Ground{}; ground_.build(sim_.terrain(), sim_.seed()); mapBase_.clear(); }
     views_.clear(); puffs_.clear(); markers_.clear(); newTracks_.clear(); sel_ = Selection{}; messages_.clear(); held_[0] = held_[1] = {};
-    shown_.clear(); depositSeen_.clear(); baseHeight_.clear(); pipes_.clear(); pipesFor_ = 0;
+    city_.forget(); shown_.clear(); depositSeen_.clear(); baseHeight_.clear(); pipes_.clear(); pipesFor_ = 0;
     building_ = deposit_ = hoverBuilding_ = hoverDeposit_ = warned_ = 0;
     placing_ = turn_ = 0; info_ = 0; keys2_ = progress_ = mapDrag_ = leftDown_ = dragging_ = false;
     acc_ = stormShown_ = 0; fogSnap_ = clearTracks_ = true; toastAge_ = 99; sinceSave_ = 0; savedAt_ = sim_.tick(); behind_.clear();
@@ -326,7 +326,7 @@ void Game::drawScreen(UiCanvas& ui) {
         case Win::Last: why = won ? "Yours is the last colony left on Mars." : who + " is the last colony left on Mars."; break;
         default: break;
     }
-    if (won && sim_.data().climate.on()) why += sim_.air() < 1000 ? " Keep playing, and Mars goes on turning green." : " Keep playing and see it grow.";
+    if (won && sim_.data().climate.on()) why += sim_.air() < 1000 ? " Keep playing, and Mars goes on turning green." : " Keep playing: people take off their space suits, and houses replace the domes.";
     ui.rect(x, y, w, h, kSolid); ui.rect(x, y, w, 3 * s, won ? kAccent : rgba(0xff6a55));
     if (won) ui.icon(ICup, x + in, y + 18 * s, 52 * s);
     const float tx = x + in + (won ? 66 * s : 0);

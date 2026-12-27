@@ -1,5 +1,6 @@
 // The shared air, planting, plants that spread, rain, and playing on after a win.
 #include "check.h"
+#include "client/city.h"
 #include "client/field.h"
 #include "client/grass.h"
 #include "sim/sim.h"
@@ -209,6 +210,49 @@ int main(int argc, char** argv) {
             CHECK(count(s.takeEvents(), EventType::GameOver) == 0 && s.result().how == r.how && s.result().winner == r.winner && s.result().tick == r.tick);
             CHECK(s.air() > air + 100 && s.colony(0).terraform > credit && squares(s, Trees) > 0 && s.waterFallen() > 0);
         }},
+        {"breathable air: nobody needs the tanks any more, and only then", [] {
+            GameData d = calm(); d.colony.oxygenUse = full().colony.oxygenUse; d.colony.startOxygen = 30; d.colony.arriveTicks = 1 << 28; // two minutes for four people at the most
+            const auto full100 = [](GameData e) { e.buildings[0].terraform = e.match.terraform * 4; return e; }; // 100% in a quarter of a minute
+            Sim thin(d, cfg(1, 0)), open(full100(d), cfg(1, 0));
+            for (int i = 0; i < 40 * kTicksPerSecond; i++) {
+                const i64 had = open.colony(0).oxygen; const bool before = open.breathable();
+                thin.step(); open.step();
+                CHECK(open.breathable() == (open.air() >= 1000) && (open.breathable() || !before)); // and it stays so
+                if (before) CHECK(open.colony(0).oxygenUse == 0 && open.colony(0).oxygen >= had);
+                else if (open.air() < 1000) CHECK(open.colony(0).oxygenUse > 0 && open.colony(0).oxygen < had);
+            }
+            CHECK(open.breathable() && !thin.breathable());
+            // Empty tanks: people die of it in thin air alone
+            GameData e = d; e.colony.startOxygen = 0;
+            Sim a(e, cfg(1, 0)), b(full100(e), cfg(1, 0));
+            run(a, 300); run(b, 300);
+            const auto lost = [](Sim& s) { return count(s.takeEvents(), EventType::Lost); };
+            CHECK(lost(a) > 0 && lost(b) == 0 && b.colony(0).people == e.colony.startPeople && b.colony(0).lack[NOxygen] == 0);
+            // Food is still needed
+            GameData f = full100(e); f.colony.foodUse = 60; f.colony.startFood = 0;
+            Sim hungry(f, cfg(1, 0)); run(hungry, 300);
+            CHECK(hungry.breathable() && lost(hungry) > 0);
+        }},
+        {"breathable air: new people come although the tanks are empty", [] {
+            GameData d = calm(); d.colony.oxygenUse = full().colony.oxygenUse; d.colony.startOxygen = 0; d.buildings[0].housing = 12;
+            GameData e = d; e.buildings[0].terraform = e.match.terraform * 4;
+            Sim thin(d, cfg(1, 0)), open(e, cfg(1, 0));
+            run(thin, 25); run(open, 25); // before anybody dies in the thin air
+            CHECK(thin.colony(0).arriving == 0 && open.breathable() && open.colony(0).arriving > 0);
+            run(open, 300); CHECK(open.colony(0).people > e.colony.startPeople && open.colony(0).wholeOxygen() == 0);
+            // A game saved then goes on in step
+            Sim again = Sim::load(e, open.save()); run(open, 60); run(again, 60);
+            CHECK(again.hash() == open.hash() && again.breathable());
+        }},
+        {"breathable air: computer colonies go on growing", [] {
+            GameData d = full(); d.match.people = 1000; d.match.sites = 0; d.sky.meteorGapMax = 0; d.buildings[0].terraform = d.match.terraform / 5;
+            Sim s(d, cfg(3, 1, 2, true)); run(s, 6 * 60);
+            CHECK(s.breathable());
+            const i32 people = s.colony(0).people + s.colony(1).people; (void)s.takeEvents(); run(s, 14 * 60);
+            const auto e = s.takeEvents(); int hungry = 0; for (const Event& v : e) { CHECK(!(v.type == EventType::Lacking && v.detail == NOxygen)); hungry += v.type == EventType::Lost && v.detail == NFood; }
+            std::printf("  %d people when the air was ready, %d fourteen minutes later; %d died of hunger\n", people, s.colony(0).people + s.colony(1).people, hungry);
+            CHECK(s.colony(0).people + s.colony(1).people > people && hungry == 0);
+        }},
         {"terraforming: won by one's own share, never by the air of others", [] {
             GameData d = calm(); d.match.people = 1000;
             Sim s(d, cfg(1, 1));
@@ -342,6 +386,30 @@ int main(int argc, char** argv) {
             const auto t0 = std::chrono::steady_clock::now();
             for (int i = 0; i < 20; i++) (void)Field::plan(s, 0, Moss, {0, 0}, {kWorldSize - 1, kWorldSize - 1}, 0.55f);
             std::printf("  the whole map: %.2f ms\n", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 20);
+        }},
+        {"city: domes make way for homes once, one after the other, when the air can be breathed", [] {
+            City c; const auto at = [&](u32 id, double seconds) { return c.stand(id, 1000 + seconds * kTicksPerSecond); };
+            CHECK(!c.look(0, 1) && !c.look(999, 999) && !c.open() && at(7, 500).dome == 1 && at(7, 500).homes == 0);
+            CHECK(c.look(1000, 1000) && c.open() && !c.look(1000, 1001));
+            int begun = 0; bool apart = false; double first = -1;
+            for (u32 id = 1; id <= 40; id++) {
+                CHECK(at(id, 0).homes == 0 && at(id, 0).dome > 0);
+                City::Stand last = at(id, 0); double start = -1;
+                for (double t = 0; t <= City::kSpread + City::kDown + City::kUp; t += 0.05) {
+                    const City::Stand s = at(id, t);
+                    CHECK((s.dome == 0 || s.homes == 0) && s.dome <= last.dome && s.homes >= last.homes); // comes down, then goes up, and never both
+                    if (start < 0 && s.dome < 1) start = t;
+                    last = s;
+                }
+                CHECK(last.homes == 1 && last.dome == 0);
+                begun += start < 10; if (first < 0) first = start; else apart |= std::abs(start - first) > 5;
+            }
+            CHECK(apart && begun < 25);
+            City old; CHECK(!old.look(1000, 50) && old.open() && old.stand(3, 50).homes == 1); // a saved game from then: all of it stands
+            old.forget(); CHECK(!old.open() && old.stand(3, 50).dome == 1);
+            int n[City::kStyles]{};
+            for (i32 y = 0; y < 60; y++) for (i32 x = 0; x < 60; x++) { const int s = City::style({x * 4 * kMetre, y * 4 * kMetre}); CHECK(s >= 0 && s < City::kStyles); n[s]++; }
+            for (int k : n) CHECK(k > 1000 && k < 1400);
         }},
     }, argc, argv);
 }

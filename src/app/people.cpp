@@ -1,4 +1,4 @@
-// Rover crews in space suits, and the light of day, night and storms.
+// Rover crews, in space suits until the air can be breathed, and the light of day, night and storms.
 #include "app/game.h"
 #include <algorithm>
 #include <cmath>
@@ -52,6 +52,7 @@ void Game::tickCrew(size_t i) {
                 }
             }
             p.goal = to;
+            p.look = city_.open() ? u8(1 + (u.id + u32(k)) % 2) : u8(0); // changes clothes in the rover, never outside
             v.side = glm::dot(at - v.cur, right) >= 0 ? 1.f : -1.f;
         }
         p.cur = float(c.out) / 1000;
@@ -87,7 +88,7 @@ void Game::drawCrews(Renderer& r) {
             const glm::vec4 rot(0, std::sin(yaw / 2), 0, std::cos(yaw / 2));
             const int pose = dig ? 2 : c.carrying ? 3 : 1;
             if (!dig) p.y += 0.07f * std::abs(std::cos(t)); // light steps in low gravity
-            r.people.push_back({p, rot, kTeam[sim_.units()[i].owner % 4], float(pose) * 10 + t});
+            r.people.push_back({p, rot, kTeam[sim_.units()[i].owner % 4], float(pose) * 10 + t, c.look});
             const Deposit* d = c.carrying ? sim_.findDeposit(sim_.units()[i].work.deposit) : nullptr;
             if (d && cam_.pixelsPerMetre(p) > 9) r.models.push_back({loadModel_[d->kind], p + glm::vec3(face.x * 0.66f, 1.13f, face.y * 0.66f), rot, glm::vec3(1), 1.15f, 800, true, true});
         }

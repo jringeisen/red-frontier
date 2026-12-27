@@ -70,6 +70,8 @@ void Game::initBase(const Renderer& r) {
         if (m < 0 || (r.model(t.id) < 0 && t.id == "reactor")) fatal("No model for building " + t.id);
         buildingModel_.push_back(m); buildingTop_.push_back(r.modelHeight(m));
     }
+    static const char* const homes[City::kStyles] = {"home_villas", "home_row", "home_flats"};
+    for (size_t i = 0; i < homeModel_.size(); i++) { if ((homeModel_[i] = r.model(homes[i])) < 0) fatal("Home model missing"); homeTop_[i] = r.modelHeight(homeModel_[i]); }
     static const char* const dep[kResources] = {"dep_ice", "dep_regolith", "dep_metals"};
     for (size_t i = 0; i < kResources; i++) if ((depositModel_[i] = r.model(dep[i])) < 0) fatal("Deposit model missing");
     static const char* const armful[kResources] = {"load_ice", "load_regolith", "load_metals"};
@@ -79,6 +81,17 @@ void Game::initBase(const Renderer& r) {
     if (std::min({droneModel_, rotorModel_, cableModel_, hookModel_}) < 0) fatal("Drone model missing");
 }
 
+Game::Look Game::lookOf(const Building& b) const {
+    const BuildingType& t = sim_.typeOf(b);
+    const float built = b.done ? 1.f : float(b.progress) / float(std::max(1, t.buildTicks * 100));
+    if (isHome(t)) {
+        const City::Stand s = city_.stand(b.id, double(sim_.tick()) + double(acc_ * kTicksPerSecond));
+        const size_t k = size_t(City::style(b.pos));
+        if (s.dome <= 0) return {homeModel_[k], homeTop_[k], built * s.homes, true};
+        return {buildingModel_[b.type], buildingTop_[b.type], built * s.dome, false};
+    }
+    return {buildingModel_[b.type], buildingTop_[b.type], built, false};
+}
 float Game::baseHeight(const Building& b) { // the slab sits on the highest point; its skirt reaches down
     const auto it = baseHeight_.find(b.id);
     if (it != baseHeight_.end()) return it->second;
@@ -96,7 +109,7 @@ u32 Game::buildingUnder(glm::vec2 px) const {
     float bestT = 1e9f;
     for (const Building& b : shown_) {
         const glm::vec3 c = sitePoint(b.pos);
-        const float h = float(sim_.typeOf(b).size) * kCellSize / kMetre / 2, top = b.done && b.type < buildingTop_.size() ? buildingTop_[b.type] * 0.85f : 1.5f;
+        const float h = float(sim_.typeOf(b).size) * kCellSize / kMetre / 2, top = b.done && b.type < buildingTop_.size() ? std::max(1.5f, topOf(b) * 0.85f) : 1.5f;
         const glm::vec3 lo = c - glm::vec3(h, 1, h), hi = c + glm::vec3(h, top, h), a = (lo - o) / d, e = (hi - o) / d, n = glm::min(a, e), f = glm::max(a, e);
         const float t0 = std::max({n.x, n.y, n.z}), t1 = std::min({f.x, f.y, f.z});
         if (t0 <= t1 && t1 > 0 && t0 < bestT) { bestT = t0; best = b.id; }
@@ -212,7 +225,7 @@ void Game::readEvents() {
         const Deposit* d = sim_.findDeposit(e.object);
         switch (e.type) {
         case EventType::Refused: if (const std::string why = Placing(e.detail) >= Placing::ThinAir && Placing(e.detail) <= Placing::TooFarOut ? refusal(Placing(e.detail)) : reason(Placing(e.detail), sim_, 255, me_); why != lastMessage()) say(why, true); break;
-        case EventType::Finished: if (b) say(sim_.typeOf(*b).name + " finished"); break;
+        case EventType::Finished: if (b) say(nameOf(sim_.typeOf(*b)) + (isHome(sim_.typeOf(*b)) ? " are finished" : " finished")); break;
         case EventType::DepositEmpty: if (d) say(std::string("A deposit of ") + kLower[d->kind] + " is used up", true); break;
         case EventType::Arrived: say("New people have arrived"); break;
         case EventType::Lost: { static const char* const why[kNeeds] = {"no oxygen", "no water", "no food", "the cold"}; say(std::string("One of your people has died: ") + why[e.detail % kNeeds], true); break; }
@@ -220,7 +233,7 @@ void Game::readEvents() {
         case EventType::AgeReached: say("Welcome to the " + sim_.data().ages[e.detail].name + " age"); break;
         case EventType::TechDone: say(sim_.data().techs[e.object].name + ": " + sim_.data().techs[e.object].about); break;
         case EventType::RoverBuilt: say(sim_.data().units[e.detail].flies ? "A new drone is ready" : "A new rover is ready"); break;
-        case EventType::Damaged: if (b) say("A meteor has hit: " + sim_.typeOf(*b).name + ". Select rovers and right-click it to repair it", true); break;
+        case EventType::Damaged: if (b) say("A meteor has hit: " + nameOf(sim_.typeOf(*b)) + ". Select rovers and right-click it to repair it", true); break;
         case EventType::StormSoon: say("A dust storm arrives in " + num(sim_.data().sky.warning / kTicksPerSecond) + " seconds", true); break;
         case EventType::StormBegan: say(sim_.fleet(me_, true) ? "Dust storm: solar fields are dim, rovers slow, and drones stay down" : "Dust storm: solar fields are dim and rovers slow", true); break;
         case EventType::StormOver: say("The dust storm has passed"); break;
@@ -290,10 +303,11 @@ void Game::drawBase(Renderer& r) {
         const BuildingType& t = sim_.typeOf(b);
         const glm::vec2 c = toMetres(b.pos);
         const glm::vec3 p(c.x, baseHeight(b), c.y);
-        const float half = float(t.size) * kCellSize / kMetre / 2, full = buildingTop_[b.type];
-        const float top = b.done ? 800 : 0.32f + full * float(b.progress) / float(std::max(1, t.buildTicks * 100));
+        const float half = float(t.size) * kCellSize / kMetre / 2;
+        const Look l = lookOf(b);
+        const float top = l.up >= 1 && b.done ? 800 : 0.32f + l.full * l.up;
         const bool lit = b.done && b.running != Running::Cut && (t.powerUse == 0 || (b.running == Running::Working && sim_.colony(b.owner).speed > 0)) && sim_.visible(me_, b.pos);
-        r.models.push_back({buildingModel_[b.type], p, turned(b.turn), kTeam[b.owner % 4], 1, top, lit});
+        r.models.push_back({l.model, p, turned(b.turn), kTeam[b.owner % 4], 1, top, lit && (!l.home || air_.lamps > 0.1f), false, false, l.home}); // by day nobody needs a lamp at home
         if (!b.done) outline(r.decals, c, half, wide(p, 0.2f, 2), {1.3f, 0.75f, 0.2f, 0.7f});
         if (b.id == building_ || b.id == hoverBuilding_) outline(r.decals, c, half + 0.9f, wide(p, 0.28f, 2.6f), b.id == building_ ? pick : hover);
         signature = (signature ^ (u64(b.id) << 32 | b.pipeTo)) * 0x100000001b3ull;
@@ -345,7 +359,7 @@ void Game::drawBase(Renderer& r) {
         const float half = float(t.size) * kCellSize / kMetre / 2;
         glm::vec3 p = sitePoint(check_.at);
         for (float a : {-1.f, 1.f}) for (float b : {-1.f, 1.f}) p.y = std::max(p.y, ground_.height(c.x + a * half, c.y + b * half));
-        r.models.push_back({buildingModel_[placing_], p, turned(turn_), color, 1, 800, true, false, true});
+        r.models.push_back({isHome(t) ? homeModel_[size_t(City::style(check_.at))] : buildingModel_[placing_], p, turned(turn_), color, 1, 800, true, false, true});
         outline(r.decals, c, half, wide(p, 0.25f, 2.5f), glm::vec4(color, 0.9f));
         const Building* near = nullptr;
         for (const Building& b : sim_.buildings()) if (b.owner == me_) if (!near || dist2(b.pos, check_.at) < dist2(near->pos, check_.at)) near = &b;
@@ -358,7 +372,7 @@ std::string Game::workText(const Unit& u) const {
     const Work& w = u.work;
     if (w.boarding) return "Waiting for the crew to get in";
     const std::string load = w.cargo ? ", " + num(w.cargo) + " " + kLower[w.cargoKind] + " on board" : "";
-    if (w.job == Job::Build) { const Building* b = sim_.findBuilding(w.building); return (w.phase == Phase::Load ? "Building: " : "Driving to build: ") + (b ? sim_.typeOf(*b).name : "") + load; }
+    if (w.job == Job::Build) { const Building* b = sim_.findBuilding(w.building); return (w.phase == Phase::Load ? "Building: " : "Driving to build: ") + (b ? nameOf(sim_.typeOf(*b)) : "") + load; }
     const Deposit* d = sim_.findDeposit(w.deposit);
     const std::string kind = d ? kLower[d->kind] : "";
     if (w.phase == Phase::Unload && w.timer > 0 && sim_.colony(u.owner).whole(w.cargoKind) >= sim_.colony(u.owner).capacity) return "Waiting: the stores are full of " + std::string(kLower[w.cargoKind]);
@@ -412,8 +426,8 @@ float Game::drawSiteCard(UiCanvas& ui) {
         return h;
     }
     const BuildingType& t = sim_.typeOf(*b);
-    ui.icon(buildingIcon(t), x + 8 * s, y + 8 * s, ic);
-    ui.text(tx, y + 11 * s, 21 * s, kText, t.name);
+    ui.icon(iconOf(t), x + 8 * s, y + 8 * s, ic);
+    ui.text(tx, y + 11 * s, 21 * s, kText, nameOf(t));
     infoDot(ui, x + w - 17 * s, y + 18 * s, InfoBuilding + int(b->type));
     if (b->owner != me_) { // rivals keep the rest to themselves
         ui.text(tx, y + 41 * s, 14.5f * s, rgba(kTeamUi[b->owner % 4]), colonyName(b->owner));
@@ -465,7 +479,7 @@ void Game::buildBaseUi(UiCanvas& ui) {
         if (b.owner != me_) continue;
         const BuildingType& t = sim_.typeOf(b);
         glm::vec2 q;
-        const glm::vec3 at = sitePoint(b.pos) + glm::vec3(0, (b.done ? buildingTop_[b.type] : buildingTop_[b.type] * float(b.progress) / float(std::max(1, t.buildTicks * 100))) + 1.2f, 0);
+        const glm::vec3 at = sitePoint(b.pos) + glm::vec3(0, topOf(b) + 1.2f, 0);
         if (!cam_.visible(at, 1) || !cam_.project(at, q)) continue;
         bool bad = false;
         const std::string st = stateText(b, sim_, bad);
@@ -503,7 +517,8 @@ void Game::buildBaseUi(UiCanvas& ui) {
     const int stored = c.energyCapacity ? int(c.energy * 100 / c.energyCapacity) : 0;
     const bool drain = c.powerUse > c.powerMake;
     items.push_back({IPower, num(c.powerUse) + " / " + num(c.powerMake) + " kW", c.speed < 1000 ? "Short: runs at " + num(c.speed / 10) + "%" : c.energyCapacity ? "Batteries " + num(stored) + "%" : "Used / made", c.speed < 1000 ? kBad : drain ? kWarn : kText});
-    items.push_back({IOxygen, num(c.wholeOxygen()) + "  " + (net >= 0 ? "+" : "-") + num(std::abs(net)) + "/min", std::string("Oxygen"), c.wholeOxygen() == 0 && c.people ? kBad : net < 0 && c.wholeOxygen() * 60 < -net * 120 ? kWarn : kText});
+    if (sim_.breathable()) items.push_back({IOxygen, "Free", "Oxygen", kText});
+    else items.push_back({IOxygen, num(c.wholeOxygen()) + "  " + (net >= 0 ? "+" : "-") + num(std::abs(net)) + "/min", std::string("Oxygen"), c.wholeOxygen() == 0 && c.people ? kBad : net < 0 && c.wholeOxygen() * 60 < -net * 120 ? kWarn : kText});
     const int fed = c.foodMake - c.foodUse;
     items.push_back({IFood, num(c.wholeFood()) + "  " + (fed >= 0 ? "+" : "-") + num(std::abs(fed)) + "/min", std::string("Food"), c.people && !c.wholeFood() ? kBad : fed < 0 && c.wholeFood() * 60 < -fed * 180 ? kWarn : kText});
     items.push_back({IPeople, num(c.people) + " / " + num(c.housing), c.crew ? num(c.crew) + " working" : "People", kText});
@@ -605,8 +620,8 @@ void Game::buildBaseUi(UiCanvas& ui) {
         for (size_t r = 0; r < kResources; r++) pay = pay && c.whole(Resource(r)) >= t.cost[r];
         if (placing_ == type) ui.rect(q.x + 2 * z, q.y + 2 * z, cw - 4 * z, ch - 4 * z, rgba(0x7dffd0, 0.22f));
         else if (in) ui.rect(q.x + 2 * z, q.y + 2 * z, cw - 4 * z, ch - 4 * z, rgba(0xffffff, 0.08f));
-        ui.icon(buildingIcon(t), q.x + (cw - 66 * z) / 2, q.y + 5 * z, 66 * z, pay ? 1.f : 0.45f);
-        ui.text(q.x + (cw - ui.textWidth(13.5f * z, t.name)) / 2, q.y + 73 * z, 13.5f * z, pay ? kText : kDim, t.name);
+        ui.icon(iconOf(t), q.x + (cw - 66 * z) / 2, q.y + 5 * z, 66 * z, pay ? 1.f : 0.45f);
+        ui.text(q.x + (cw - ui.textWidth(13.5f * z, nameOf(t))) / 2, q.y + 73 * z, 13.5f * z, pay ? kText : kDim, nameOf(t));
         float need = 0;
         for (size_t r = 0; r < kResources; r++) if (t.cost[r]) need += 17 * z + ui.textWidth(12.5f * z, num(t.cost[r])) + 5 * z;
         float qx = q.x + (cw - need + 5 * z) / 2;
@@ -622,7 +637,7 @@ void Game::buildBaseUi(UiCanvas& ui) {
     std::string hint = gardenHint();
     if (over) hint = types[over].about + (types[over].powerUse ? ". Uses " + num(types[over].powerUse) + " kW" : "");
     else if (placing_) {
-        hint = types[placing_].name + ": click to place · R turns it · Esc cancels";
+        hint = nameOf(types[placing_]) + ": click to place · R turns it · Esc cancels";
         if (ghostOn_ && check_.ok == Placing::Ok && sim_.holdsLake(placing_, check_.at)) hint = "Low ground: a lake would gather here. It stays lower for as long as you build here";
     } else if (keys2_) hint = n > 13 ? "Press 1-9, 0, -, =, \\ or ] to choose a building" : n > 12 ? "Press 1-9, 0, -, = or \\ to choose a building" : n > 11 ? "Press 1-9, 0, - or = to choose a building" : n > 10 ? "Press 1-9, 0 or - to choose a building" : n > 9 ? "Press 1-9 or 0 to choose a building" : "Press 1-" + num(i64(n)) + " to choose a building";
     else if (!sel_.ids().empty() && hoverDeposit_) hint = std::string("Right-click to gather ") + kLower[sim_.findDeposit(hoverDeposit_)->kind];

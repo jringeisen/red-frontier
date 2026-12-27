@@ -13,9 +13,10 @@ struct ModelDraw {
     float top = 800;                     // nothing above this height is drawn (building in progress)
     bool lit = true, clean = false;      // lamps on; no red dust on it
     bool plan = false;                   // see-through preview
+    bool home = false;                   // a home of the green Mars: kept free of red dust altogether
 };
-// One suited person. step: 10 * pose (0 stand, 1 walk, 2 dig, 3 carry) + 0..2 pi
-struct PersonDraw { glm::vec3 pos; glm::vec4 rot; glm::vec3 color; float step; };
+// One person. look: 0 in a space suit, 1 and 2 in everyday clothes. step: 10 * pose (0 stand, 1 walk, 2 dig, 3 carry) + 0..2 pi
+struct PersonDraw { glm::vec3 pos; glm::vec4 rot; glm::vec3 color; float step; int look = 0; };
 struct Lamp { glm::vec4 a, b; };         // x,z, reach, 1 = headlight; colour, direction
 struct Atmosphere {                      // light of the moment; as it stands, a clear late afternoon
     glm::vec3 sunDir{-0.80f, 0.47f, -0.42f}, sun = glm::vec3(1.0f, 0.80f, 0.62f) * 5.2f, low{0.80f, 0.52f, 0.33f}, high{0.30f, 0.20f, 0.145f}, ambient{1};
@@ -151,7 +152,7 @@ private:
     std::vector<SDL_GPUTexture*> bloom_;
     std::vector<glm::uvec2> bloomSize_;
     uint32_t w_ = 0, h_ = 0, rw_ = 0, rh_ = 0; // window and 3D picture size
-    Mesh terrainLod_[4], outer_, rover_[3], suit_[2], rock_[5][3];
+    Mesh terrainLod_[4], outer_, rover_[3], person_[3][2], rock_[5][3];
     SDL_GPUBuffer *terrainVb_{}, *pebbleVb_{}, *boulderVb_{}, *trackVb_{}, *trackIb_{};
     struct Range { uint32_t first = 0, count = 0; };
     Range pebble_[Ground::kChunks * Ground::kChunks][5], boulder_[5];

@@ -15,8 +15,8 @@ float Game::under(glm::vec2 p, bool landing) {
         const glm::vec2 d = glm::abs(toMetres(b.pos) - p);
         const float half = float(sim_.typeOf(b).size) * kCellSize / kMetre / 2 + (landing ? 0.f : 2.f);
         if (d.x > half || d.y > half) continue;
-        const float top = sim_.typeOf(b).drones ? 0.53f : std::min(buildingTop_[b.type], kRoof);
-        y = std::max(y, baseHeight(b) + (b.done ? top : top * float(b.progress) / float(std::max(1, sim_.typeOf(b).buildTicks * 100))));
+        const Look l = lookOf(b);
+        y = std::max(y, baseHeight(b) + (sim_.typeOf(b).drones ? 0.53f : l.home ? l.full : std::min(l.full, kRoof)) * l.up);
     }
     return y;
 }

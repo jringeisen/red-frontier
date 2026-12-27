@@ -518,7 +518,7 @@ void Sim::stepEconomy(Colony& c, u8 player) {
         if (!room) b.running = Running::Full;
         else if (!input) b.running = Running::NoInput;
         else if (t.use[Regolith] && c.stock[Regolith] < data_.colony.saveRegolith * kSupply + more(Running::Saving)) b.running = Running::Saving;
-        else if (t.oxygenMake && c.stock[Ice] < data_.colony.saveIce * kSupply + more(Running::Saving) && c.oxygen > i64(c.people) * data_.colony.oxygenUse * reserve * kSupply / 2 && c.food >= i64(c.people) * data_.colony.foodUse * reserve * kSupply / 2) b.running = Running::Saving;
+        else if (t.oxygenMake && c.stock[Ice] < data_.colony.saveIce * kSupply + more(Running::Saving) && (breathable() || c.oxygen > i64(c.people) * data_.colony.oxygenUse * reserve * kSupply / 2) && c.food >= i64(c.people) * data_.colony.foodUse * reserve * kSupply / 2) b.running = Running::Saving;
         else { c.powerUse += t.powerUse + (dark ? t.heat : 0); c.arrivePct += t.arrivePct; }
     }
     if (data_.colony.dronePower) for (const Unit& u : units_) if (u.owner == player && flies(u) && u.work.job != Job::None && !u.grounded) c.powerUse += data_.colony.dronePower;
@@ -552,7 +552,7 @@ void Sim::stepEconomy(Colony& c, u8 player) {
         if (t.oxygenMake) { c.oxygen = std::min(std::max(c.oxygen, c.oxygenCapacity * kSupply), c.oxygen + t.oxygenMake * speed); c.oxygenMake += static_cast<i32>(t.oxygenMake * speed / 1000); }
     }
     stepLeaves(c, player);
-    c.oxygenUse = static_cast<i32>(i64(c.people) * data_.colony.oxygenUse * (100 - std::min(90, c.perks[POxygen])) / 100);
+    c.oxygenUse = breathable() ? 0 : static_cast<i32>(i64(c.people) * data_.colony.oxygenUse * (100 - std::min(90, c.perks[POxygen])) / 100);
     c.foodUse = static_cast<i32>(i64(c.people) * data_.colony.foodUse);
     c.food = std::max<i64>(0, c.food - i64(c.foodUse) * 1000);
     c.stock[Ice] = std::max<i64>(0, c.stock[Ice] - i64(c.people) * data_.colony.waterUse * 1000);
@@ -573,18 +573,18 @@ void Sim::stepColony() {
         if (c.out) continue;
         stepEconomy(c, player);
         // Needs. Homes without enough power get cold at night; the lander keeps its own few warm.
-        const std::array<bool, kNeeds> met{c.oxygen > 0, !p.waterUse || c.stock[Ice] > 0, !p.foodUse || c.food > 0, !night() || c.speed >= 500 || c.people <= data_.buildings[0].housing};
+        const std::array<bool, kNeeds> met{c.oxygen > 0 || breathable(), !p.waterUse || c.stock[Ice] > 0, !p.foodUse || c.food > 0, !night() || c.speed >= 500 || c.people <= data_.buildings[0].housing};
         for (size_t n = 0; n < kNeeds; n++) {
             if (met[n] || !c.people) { c.lack[n] = 0; continue; }
             if (!c.lack[n]) tell(EventType::Lacking, player, 0, static_cast<u8>(n));
             c.lack[n]++;
             if (c.lack[n] >= p.grace[n] && (c.lack[n] - p.grace[n]) % p.lossTicks == 0) { c.people--; tell(EventType::Lost, player, 0, static_cast<u8>(n)); }
         }
-        // Newcomers need a free bed, a safe reserve of oxygen and something to eat. If everyone is
+        // Newcomers need a free bed, a safe reserve of oxygen (or air outside) and something to eat. If everyone is
         // lost, a relief crew comes with its own supplies, so a colony can always recover.
         const bool relief = c.people == 0;
         if (relief && match_ && c.reliefs >= data_.match.relief) continue; // stepMatch ends this colony
-        const bool welcome = relief || (c.people < c.housing && c.oxygen * 4 > c.oxygenCapacity * kSupply && c.speed >= 500 && (!p.foodUse || c.food > i64(c.people) * kSupply) && met[NWater]);
+        const bool welcome = relief || (c.people < c.housing && (breathable() || c.oxygen * 4 > c.oxygenCapacity * kSupply) && c.speed >= 500 && (!p.foodUse || c.food > i64(c.people) * kSupply) && met[NWater]);
         c.arriving = welcome ? c.arriving + 100 + c.arrivePct : 0;
         if (c.arriving >= p.arriveTicks * 100) {
             c.arriving = 0;

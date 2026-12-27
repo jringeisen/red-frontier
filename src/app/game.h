@@ -3,6 +3,7 @@
 #include "app/audio.h"
 #include "app/renderer.h"
 #include "app/updates.h"
+#include "client/city.h"
 #include "client/field.h"
 #include "client/grass.h"
 #include "client/voyage.h"
@@ -47,7 +48,11 @@ public:
     void issue(Command c);
     // Colony (base.cpp)
     void setSky(float time, bool storm) { skyTime_ = time; skyStorm_ = storm; } // pictures: fixes the drawn sky. 0..1 day, 1..2 night
-    int peopleOut() const;                    // crew members outside their rovers
+    int peopleOut() const;
+    int suitsOut() const { int n = 0; for (const View& v : views_) for (const auto& c : v.crew) n += c.what != 0 && !c.look; return n; }
+    const City& city() const { return city_; }
+    void showCity() { city_.found(); }        // for pictures: as if the air could be breathed
+    int homesShown() const { int n = 0; for (const Building& b : shown_) if (const Look l = lookOf(b); l.home && l.up >= 1) n++; return n; }                    // crew members outside their rovers
     float demoBase(int buildings);            // sandbox only: a ready-made base for pictures and speed tests. Returns the longest step in ms
     glm::vec3 sitePoint(Vec2i p) const { const glm::vec2 m = toMetres(p); return {m.x, ground_.height(m.x, m.y), m.y}; }
     int infoOpen() const { return info_; }
@@ -122,7 +127,7 @@ private:
         float wheel = 0, dustDebt = 0;
         glm::vec2 trackAt{}; glm::vec3 trackL{}, trackR{}; bool trackOn = false;
         float trackV = 0;
-        struct Person { float prev = 0, cur = 0, step = 0; glm::vec2 goal{}; u8 what = 0; bool carrying = false; } crew[kCrew];
+        struct Person { float prev = 0, cur = 0, step = 0; glm::vec2 goal{}; u8 what = 0, look = 0; bool carrying = false; } crew[kCrew];
         float side = 1;                       // which side they get out on
         bool seen = true;                     // yours, or in sight
         i32 cargo = 0;                        // a frame ago, to hear it unloaded
@@ -291,6 +296,12 @@ private:
     // base.cpp
     void drawProgress(UiCanvas& ui);          // ages and research
     void initBase(const Renderer& r);
+    struct Look { int model; float full, up; bool home; }; // what a building looks like now; up: 0..1, how much of it stands
+    Look lookOf(const Building& b) const;
+    float topOf(const Building& b) const { const Look l = lookOf(b); return l.full * l.up; }
+    bool isHome(const BuildingType& t) const { return city_.open() && t.id == "dome"; }
+    std::string nameOf(const BuildingType& t) const { return isHome(t) ? "Homes" : t.name; }
+    int iconOf(const BuildingType& t) const { return isHome(t) ? 35 : buildingIcon(t); }
     void updateBase(float dt);
     void drawBase(Renderer& r);
     void buildBaseUi(UiCanvas& ui);
@@ -346,6 +357,9 @@ private:
     struct Held { std::string text; uint32_t color = 0; float until = 0; } held_[2]; // oxygen and battery warnings
     std::vector<int> buildingModel_;          // per building type
     std::vector<float> buildingTop_;
+    City city_;
+    std::array<int, City::kStyles> homeModel_{};
+    std::array<float, City::kStyles> homeTop_{};
     int depositModel_[kResources]{}, loadModel_[kResources]{}, pipeModel_ = -1;
     int droneModel_ = -1, rotorModel_ = -1, cableModel_ = -1, hookModel_ = -1;
     std::map<u32, float> baseHeight_;

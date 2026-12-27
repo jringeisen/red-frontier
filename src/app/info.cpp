@@ -60,7 +60,7 @@ Game::Card Game::cardFor(int topic) const {
     const auto per = [](i32 ticks) { return num(ticks / kTicksPerSecond) + " s"; };
     if (topic >= InfoBuilding && topic < InfoBuilding + int(d.buildings.size())) {
         const BuildingType& t = d.buildings[size_t(topic - InfoBuilding)];
-        k = {t.name, "Building, " + d.ages[size_t(t.age)].name + " age", t.info.empty() ? t.about + "." : t.info, buildingIcon(t), {}, t.cost};
+        k = {nameOf(t), "Building, " + d.ages[size_t(t.age)].name + " age", isHome(t) ? "Family houses, town houses and apartments: nobody needs a dome any more. People arrive by themselves while there is a free home and food to spare. It needs heat at night." : t.info.empty() ? t.about + "." : t.info, iconOf(t), {}, t.cost};
         for (std::string f : factsOf(t)) { f[0] = char(std::toupper(static_cast<unsigned char>(f[0]))); k.facts.push_back(f); }
         if (t.oxygenStore) k.facts.push_back("Stores " + num(t.oxygenStore) + " oxygen");
         if (t.foodStore) k.facts.push_back("Stores " + num(t.foodStore) + " food");
@@ -88,12 +88,14 @@ Game::Card Game::cardFor(int topic) const {
         {"Gather them from the dark rocks", "Or make them from regolith in a refinery"}, {}};
     case InfoPower: return {"Power", "Colony need", "The first number is what your buildings use, the second what you make. With too little, everything that needs power slows down by the same share.", IPower,
         {"Solar fields work by day only", "Batteries carry you through nights and storms", "Homes need extra heat at night"}, {}};
-    case InfoOxygen: return {"Oxygen", "Colony need", "People breathe it all the time. The number with a sign shows how fast your tanks fill or empty.", IOxygen,
-        {"Greenhouses make it from ice", "Domes and greenhouses add room to store it", "Without it people start to die after " + per(c.grace[NOxygen])}, {}};
+    case InfoOxygen: if (sim_.breathable()) return {"Oxygen", "No longer a need", "The air of Mars can be breathed, so nobody uses oxygen from the tanks any more.", IOxygen,
+        {"People still need food, water and warmth", "Greenhouses go on growing food", "New people no longer wait for full tanks"}, {}};
+        return {"Oxygen", "Colony need", "People breathe it all the time. The number with a sign shows how fast your tanks fill or empty.", IOxygen,
+        {"Greenhouses make it from ice", "Domes and greenhouses add room to store it", "Without it people start to die after " + per(c.grace[NOxygen]), "Free for everybody once the air of Mars reaches 100%"}, {}};
     case InfoFood: return {"Food", "Colony need", "Grown in greenhouses. It runs down slowly, so a shortage is easy to miss until it is close.", IFood,
         {"Greenhouses grow it and store some", "Without it people start to die after " + per(c.grace[NFood])}, {}};
-    case InfoPeople: return {"People", "Colony", "The first number is how many live here, the second how many homes you have. They run greenhouses, refineries and labs. New people come by themselves when there is a free home and oxygen to spare.", IPeople,
-        {"Habitat domes add homes", "A landing pad brings people faster", sim_.isMatch() ? "First to " + num(d.match.people) + " people wins" : "More people open the next age"}, {}};
+    case InfoPeople: return {"People", "Colony", "The first number is how many live here, the second how many homes you have. They run greenhouses, refineries and labs. New people come by themselves when there is a free home and " + std::string(sim_.breathable() ? "food" : "oxygen") + " to spare.", IPeople,
+        {city_.open() ? "Houses and apartments give them homes" : "Habitat domes add homes", "A landing pad brings people faster", sim_.isMatch() ? "First to " + num(d.match.people) + " people wins" : "More people open the next age"}, {}};
     case InfoSky: return {"Day, night, storms, meteors", "Weather", "The sun drives your solar fields, so everything changes at sunset. Dust storms come now and then, and you are warned " + per(d.sky.warning) + " before one arrives.", ISun,
         {"Night: no solar power, and homes need heat", "Dust storm: solar power falls to " + num(d.sky.solarPct) + "% at worst, and rovers are slower", "Meteors: a ring shows the place " + per(d.sky.meteorWarning) + " ahead. Rovers repair what is hit"}, {}};
     case InfoRover: return {"Rover", "Vehicle with a crew of " + num(kCrew), "Drives your crew to work. At a deposit the crew gets out, digs by hand and carries the pieces back, then drives home when the rover is full. They go on by themselves until you stop them.", IRover,

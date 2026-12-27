@@ -92,14 +92,17 @@ void Renderer::loadModels(const std::string& dir) {
     }
     cgltf_free(rover);
     cgltf_data* suit = open("suit.glb");
-    for (int l = 0; l < 2; l++) {
+    cgltf_data* folk = open("people.glb");
+    for (int look = 0; look < 3; look++) for (int l = 0; l < 2; l++) {
+        const cgltf_data* from = look ? folk : suit;
+        const std::string who = (look ? look == 1 ? "a_lod" : "b_lod" : "lod") + std::to_string(l);
         MeshData m;
         static const std::pair<const char*, float> parts[] = {{"_body", 0.f}, {"_legL", 2.f}, {"_legR", 3.f}, {"_armL", 4.f}, {"_armR", 5.f}, {"_tool", 6.f}};
-        for (const auto& [part, joint] : parts) for (size_t n = 0; n < suit->nodes_count; n++)
-            if (suit->nodes[n].mesh && suit->nodes[n].name && "lod" + std::to_string(l) + part == suit->nodes[n].name) append(m, suit->nodes[n], joint);
-        suit_[l] = upload(m);
+        for (const auto& [part, joint] : parts) for (size_t n = 0; n < from->nodes_count; n++)
+            if (from->nodes[n].mesh && from->nodes[n].name && who + part == from->nodes[n].name) append(m, from->nodes[n], joint);
+        person_[look][l] = upload(m);
     }
-    cgltf_free(suit);
+    cgltf_free(suit); cgltf_free(folk);
     cgltf_data* rocks = open("rocks.glb");
     for (int v = 0; v < 5; v++) for (int l = 0; l < 3; l++) {
         MeshData m;
@@ -117,7 +120,7 @@ void Renderer::loadModels(const std::string& dir) {
         plant_[v][l] = upload(m);
     }
     cgltf_free(plants);
-    for (const char* file : {"buildings.glb", "earth.glb", "drone.glb", "pump.glb"}) {
+    for (const char* file : {"buildings.glb", "earth.glb", "drone.glb", "pump.glb", "city.glb"}) {
     cgltf_data* base = open(file);
     for (size_t n = 0; n < base->nodes_count; n++) {
         const std::string name = base->nodes[n].name ? base->nodes[n].name : "";

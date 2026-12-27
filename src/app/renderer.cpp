@@ -374,19 +374,22 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
     inst.insert(inst.end(), shadowInst.begin(), shadowInst.end());
     // People: left out where they would be a speck
     crew_.clear(); crewCast_.clear();
-    for (auto& v : lod) v.clear();
-    shadowInst.clear();
+    static thread_local std::vector<MeshInstance> folk[3][3]; // by look: near, far, shadow
+    for (auto& a : folk) for (auto& v : a) v.clear();
     for (const PersonDraw& p : people) {
         const glm::vec3 c = p.pos + glm::vec3(0, 1, 0);
         const float px = cam.pixelsPerMetre(c) * 2;
         if (px < 9 || !cam.visible(c, 2)) continue;
         const MeshInstance m{glm::vec4(p.pos, 1.12f), p.rot, glm::vec4(p.color, p.step)};
-        lod[px > 75 ? 0 : 1].push_back(m);
-        if (px > 16) shadowInst.push_back(m);
+        auto& a = folk[size_t(p.look)];
+        a[px > 75 ? 0 : 1].push_back(m);
+        if (px > 16) a[2].push_back(m);
         stats_.people++;
     }
-    for (size_t l = 0; l < 2; l++) if (!lod[l].empty()) { crew_.push_back({&suit_[l], uint32_t(inst.size()), uint32_t(lod[l].size())}); inst.insert(inst.end(), lod[l].begin(), lod[l].end()); }
-    if (!shadowInst.empty()) { crewCast_.push_back({&suit_[1], uint32_t(inst.size()), uint32_t(shadowInst.size())}); inst.insert(inst.end(), shadowInst.begin(), shadowInst.end()); }
+    for (size_t k = 0; k < 3; k++) for (size_t l = 0; l < 3; l++) if (const auto& v = folk[k][l]; !v.empty()) {
+        (l < 2 ? crew_ : crewCast_).push_back({&person_[k][l ? 1 : 0], uint32_t(inst.size()), uint32_t(v.size())});
+        inst.insert(inst.end(), v.begin(), v.end());
+    }
     // The same for buildings, deposits and pipes, grouped by model
     solid_.clear(); clear_.clear(); cast_.clear();
     static thread_local std::vector<std::array<std::vector<MeshInstance>, 5>> groups; // near, far, glass, plan, shadow
@@ -396,7 +399,7 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
         const Model& m = models_[size_t(d.model)];
         const float r = m.radius * d.scale;
         const glm::vec3 c = d.pos + glm::vec3(0, r * 0.3f, 0);
-        const MeshInstance mi{glm::vec4(d.pos, d.scale), d.rot, glm::vec4(d.color, 100 + std::min(d.top, 800.f) + (d.lit ? 1000.f : 0.f) + (d.clean ? 2000.f : 0.f) + (d.plan ? 4000.f : 0.f))};
+        const MeshInstance mi{glm::vec4(d.pos, d.scale), d.rot, glm::vec4(d.color, 100 + std::min(d.top, 800.f) + (d.lit ? 1000.f : 0.f) + (d.clean ? 2000.f : 0.f) + (d.plan ? 4000.f : 0.f) + (d.home ? 8000.f : 0.f))};
         auto& a = groups[size_t(d.model)];
         if (!d.plan && inLight(f.lightVP, c, r)) a[4].push_back(mi);
         if (!cam.visible(c, r)) continue;

@@ -3,7 +3,7 @@ struct In {
     float3 pos : TEXCOORD0; float3 normal : TEXCOORD1; float4 color : TEXCOORD2; float4 mat : TEXCOORD3; float4 pivot : TEXCOORD4;
     float4 iPos : TEXCOORD5;   // w: scale
     float4 iRot : TEXCOORD6;   // quaternion
-    float4 iTint : TEXCOORD7;  // w: wheel angle, for people 10 * pose + step, or for buildings 100 + visible height + 1000 lit + 2000 clean + 4000 plan
+    float4 iTint : TEXCOORD7;  // w: wheel angle, for people 10 * pose + step, or for buildings 100 + visible height + 1000 lit + 2000 clean + 4000 plan + 8000 home
 };
 struct Out { float4 pos : SV_Position; float3 wp : TEXCOORD0; float3 n : TEXCOORD1; float4 color : TEXCOORD2; float4 mat : TEXCOORD3; float3 tint : TEXCOORD4; float3 lp : TEXCOORD5; float3 ln : TEXCOORD6; float4 ex : TEXCOORD7; };
 float3 rotq(float4 q, float3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
@@ -32,10 +32,12 @@ Out main(In i) {
     float e = i.iTint.w;
     o.ex = float4(1e6, 1, 0, 0); // visible height, lit, clean, plan
     if (e > 50.0) {
+        float home = step(8000.0, e); e -= 8000.0 * home;
         o.ex.w = step(4000.0, e); e -= 4000.0 * o.ex.w;
         o.ex.z = step(2000.0, e); e -= 2000.0 * o.ex.z;
         o.ex.y = step(1000.0, e); e -= 1000.0 * o.ex.y;
         o.ex.x = e - 100.0;
+        o.ex.z = max(o.ex.z, 2.0 * home); // clean: 1 hardly any dust, and always lit; 2 no dust at all
     }
     return o;
 }

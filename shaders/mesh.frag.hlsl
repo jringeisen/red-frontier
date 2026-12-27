@@ -16,12 +16,12 @@ float4 main(float4 sp : SV_Position, float3 wp : TEXCOORD0, float3 n : TEXCOORD1
     // Red dust settles low down and on upward faces
     float d = saturate(saturate(1.25 - lp.y * 0.75) * 0.75 + ln.y * 0.16) * (0.55 + 0.45 * vnoise(lp.xz * 5.0 + lp.y * 7.0));
     d *= 1.0 - saturate(mat.b * 8.0);
-    d = lerp(d, saturate(0.55 - lp.y * 1.4) * 0.8, ex.z);
+    d = lerp(d, saturate(0.55 - lp.y * 1.4) * 0.8, min(ex.z, 1.0)) * (1.0 - step(1.5, ex.z));
     d *= 1.0 - place.x;
     base = lerp(base, float3(0.30, 0.143, 0.080), d * 0.85);
     float rough = lerp(mat.r, 0.95, d), metal = mat.g * (1.0 - d);
     float s = shadowAt(shadowMap, shadowSmp, wp, n);
-    float3 c = shade(wp, n, base, rough, metal, color.a, s) + base * mat.b * 8.0 * lerp(0.05, 1.0, max(ex.y, ex.z));
+    float3 c = shade(wp, n, base, rough, metal, color.a, s) + base * mat.b * 8.0 * lerp(0.05, 1.0, max(ex.y, ex.z * (1.0 - step(1.5, ex.z))));
     c += base * (1.0 - metal * 0.6) * lampLight(lamps, lampSmp, wp, n) * color.a;
     c += float3(2.6, 1.1, 0.25) * smoothstep(0.14, 0.0, ex.x - lp.y); // work edge
 #ifndef ROVER

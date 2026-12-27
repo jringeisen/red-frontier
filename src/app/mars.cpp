@@ -91,7 +91,7 @@ void Game::meteorEvent(const Event& e) {
         if (!sim_.visible(me_, w)) return;
         const Building* near = nullptr;
         for (const Building& b : shown_) if (!near || dist2(b.pos, w) < dist2(near->pos, w)) near = &b;
-        say("Meteor! It strikes " + (near && near->owner == me_ ? "near your " + sim_.typeOf(*near).name : std::string("close by")) + " in " + std::to_string(sim_.data().sky.meteorWarning / kTicksPerSecond) + " seconds", true);
+        say("Meteor! It strikes " + (near && near->owner == me_ ? "near your " + nameOf(sim_.typeOf(*near)) : std::string("close by")) + " in " + std::to_string(sim_.data().sky.meteorWarning / kTicksPerSecond) + " seconds", true);
         hear(Sound::StormWarning, 0.7f);
         return;
     }

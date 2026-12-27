@@ -32,7 +32,7 @@ static void usage() {
               "  --base N            a ready-made base of N buildings, for --shot and --bench\n"
               "  --crews             with --bench --base: everyone is out gathering\n"
               "  --time T --storm    light for --shot and --bench: 0 sunrise, 1 sunset, 2 the next sunrise\n"
-              "  --green 0..1000 --rain 0..1   with --shot or --bench: a made-up living Mars, to look at plants, water and weather\n"
+              "  --green 0..1000 --rain 0..1   with --shot or --bench: a made-up living Mars, to look at plants, water and weather; at 1000 with houses\n"
               "  --meteor S          with --shot: S seconds after the next meteor has struck (below 0: before)\n"
               "  --story, --launch, --trip, --landing   begin there; with --seconds or --bench the computer flies\n"
               "  --mute              start with the sound off (M turns it on)\n"
@@ -51,6 +51,7 @@ static void crowdDrive(Game& g, glm::vec2 to) { Command c; for (const Unit& u : 
 static void makeGreen(Renderer& r, Game& g, const Options& o) {
     if (o.green <= 0 && o.rain <= 0) return;
     g.ownLiving = false;
+    if (o.green >= 1000) g.showCity();
     std::vector<glm::vec4> built;
     const auto keep = [&](Vec2i at, float half) { const glm::vec2 c = toMetres(at); built.push_back({c.x - half, c.y - half, c.x + half, c.y + half}); };
     for (const Building& b : g.sim().buildings()) keep(b.pos, float(g.sim().typeOf(b).size) + 1.5f); // a cell is 2 m

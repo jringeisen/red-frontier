@@ -27,6 +27,8 @@ and matches for 2 to 4 people over a network. There is no music. The Mac app of 
 
 ![Green spreads as the air thickens](screenshots/green.png)
 
+![Houses once the air can be breathed](screenshots/city.png)
+
 ![A small colony](screenshots/colony.png)
 
 ![A crew at work](screenshots/crew.png)
@@ -134,7 +136,11 @@ The meter above the build menu shows how far it has come and what the next chang
   the land. It is free, belongs to nobody, and gives neither air nor oxygen. When and how much is in `data/climate.ini`, `[grass]`.
 - Rovers drive over plants. A building clears the ground it stands on.
 - Rain dims solar fields a little, a thunderstorm much more and slows work outside. Neither damages anything. Dust storms get rarer and weaker.
-- After a win, "Keep playing" goes on with the same planet.
+- At **100%** the air can be breathed. Crews leave their space suits in the rovers, and within a minute every habitat dome gives way
+  to family houses, town houses or apartments, with their windows lit at night. New ones are built as houses from then on; homes hold,
+  cost and need what a dome did. **Oxygen is free**: nobody uses the tanks any more, and new people no longer wait for them to fill. Food,
+  water and warmth are still needed.
+- After a win, "Keep playing" goes on with the same planet. Alone, 100% is also the moment you win by air, so that is where the houses are seen.
 
 Rain gathers in the low ground. **Rivers** run after the first shower and **lakes** rise step by step; about 60 mm of rain, three or
 four showers, fill everything. The small map shows them.
@@ -479,5 +485,6 @@ notice stays with it. That covers everything made for this game: code, models, s
 | Earth, Mars, sky, clouds and stars | Calculated while playing, `shaders/earth.frag.hlsl` | - |
 | Drone, drone pad and their menu pictures | Made for this game, `tools/make_drone.py` (run it after `make_buildings.py`: both write `assets/ui/icons.png`) | - |
 | Water pump and its menu picture | Made for this game, `tools/make_pump.py` (after `make_buildings.py`) | - |
+| Houses, people in everyday clothes, and the menu picture of the homes | Made for this game, `tools/make_city.py` (after `make_buildings.py`) | - |
 | Moss, bushes and trees outdoors | Made for this game, `tools/make_plants.py` | - |
 | Lander, buildings, meteor, lamps, mast, plants, deposits, carried rocks, pipes, key-site mast and menu pictures | Made for this game, `tools/make_buildings.py` | - |

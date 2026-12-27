@@ -108,6 +108,7 @@ public:
     Placing canPlace(u8 player, u8 type, Vec2i p, bool quick) const; // quick leaves out the slow check that the way stays open
     // Climate (climate.cpp): the same air and weather for everyone
     i32 air() const;                                    // per mille of breathable
+    bool breathable() const { return data_.climate.on() && air() >= 1000; } // people need no oxygen from the tanks
     bool stage(Stage s) const { return climate_.stages >> s & 1; }
     const std::vector<Plant>& plants() const { return climate_.plants; } // squares like the fog of war; empty without a climate
     static i32 squareOf(Vec2i p) { return p.y / kFogCell * kFog + p.x / kFogCell; }

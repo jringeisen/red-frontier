@@ -238,6 +238,7 @@ void Game::tickViews() {
         else if (sim_.hasColony()) tickCrew(i);
     }
     if (sim_.hasColony()) { refreshShown(); seePlants(); }
+    if (sim_.hasColony() && sim_.data().climate.on() && city_.look(sim_.air(), sim_.tick())) say("The air can be breathed! Oxygen is free, suits stay in the rovers, and houses replace the domes");
 }
 
 void Game::update(float dt) {

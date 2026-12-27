@@ -725,6 +725,67 @@ void gardenPart(Player& first, const std::string& data, u64 seed, uint32_t w, ui
     first.failures += p.failures; first.checks += p.checks;
 }
 
+// The air can be breathed: no more space suits, and houses where the domes stood.
+void cityPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
+    std::printf("City\n");
+    using S = Game::Screen;
+    const auto change = [](GameData& d) { // breathable after two minutes
+        d.sky.firstStorm = 1000000; d.sky.meteorGapMax = 0; d.sky.dayTicks = d.sky.sunTicks = 400000; d.sky.startTicks = 200000;
+        d.colony.start = {900, 900, 900}; d.buildings[0].store = 2000; d.buildings[0].terraform = 1; d.match.terraform = 2;
+        d.climate.gapMin = d.climate.gapMax = 1000000;
+        for (BuildingType& t : d.buildings) if (t.id == "dome") { t.age = 0; t.buildTicks = 100; }
+    };
+    Game g(data, seed, 0, Game::Mode::Match, change, {0, 1});
+    g.folder = first.dir + "/city_home"; std::filesystem::remove_all(g.folder);
+    g.resize(w, h, density); g.edgePan = false; g.showHelp = false; g.start(first.r); g.audio = &Player::ears(); g.setVolume(2);
+    Player p{&g, first.r, first.dir};
+    const Sim& sim = g.sim();
+    const Vec2i home = sim.buildings()[0].pos;
+    const u8 dome = typeId(g, "dome");
+    std::vector<UnitId> all; for (const Unit& u : sim.units()) all.push_back(u.id);
+    for (int n = 0; n < 2; n++) { // two domes side by side
+        Command c; c.type = CommandType::Place; c.building = dome; c.units = all;
+        for (i32 r = 4; r < 20 && !c.target.x; r++) for (i32 y = -r; y <= r && !c.target.x; y++) for (i32 x = -r; x <= r; x++)
+            if (const Vec2i q = sim.snap(dome, {home.x + x * 4 * kMetre, home.y + y * 4 * kMetre}); sim.canPlace(0, dome, q) == Placing::Ok) { c.target = q; break; }
+        g.issue(c); p.frames(6);
+    }
+    const auto done = [&] { int n = 0; for (const Building& b : sim.buildings()) n += b.type == dome && b.done; return n; };
+    p.check(p.wait(60, [&] { return done() == 2; }) && !g.homesShown() && !g.city().open(), "two domes stand while the air is thin");
+    const auto dig = [&] {
+        Command c; c.type = CommandType::Gather; c.units = all; const Deposit* near = nullptr;
+        for (const Deposit& d : sim.deposits()) if (d.amount > 0 && (!near || dist2(d.pos, home) < dist2(near->pos, home))) near = &d;
+        c.object = near->id; g.issue(c);
+        return near->pos;
+    };
+    const i32 housing = sim.colony(0).housing;
+    const Vec2i pile = dig();
+    p.check(p.wait(50, [&] { return g.peopleOut() >= 2; }) && g.suitsOut() == g.peopleOut(), "whoever goes out wears a space suit");
+    g.camera().lookAt(toMetres(home), 75, 0.55f); p.frames(12); p.shot("63a_domes");
+    for (int i = 0; i < 200 && g.screen() == S::None; i++) g.skip(1);
+    p.check(g.screen() == S::End && sim.air() == 1000 && g.city().open() && g.told("can be breathed"), "the air can be breathed, and the game says so");
+    p.frames(30);
+    p.check(!g.homesShown(), "nothing changes behind the end screen");
+    const i32 tanks = sim.colony(0).wholeOxygen();
+    p.click(g.buttonPoint(131)); p.frames(4);
+    const int out = g.suitsOut(); int before = out; bool fewer = true;
+    p.check(g.screen() == S::None, "the match goes on");
+    p.check(p.wait(City::kSpread + City::kDown + City::kUp + 2, [&] { fewer = fewer && g.suitsOut() <= before; before = g.suitsOut(); return g.homesShown() == 2; }) && done() == 2, "houses replace both domes");
+    p.check(sim.colony(0).housing == housing, "and just as many people live there");
+    g.camera().lookAt(toMetres(home), 75, 0.55f); p.frames(60); p.shot("63b_houses");
+    dig();
+    p.check(p.wait(90, [&] { fewer = fewer && g.suitsOut() <= before; before = g.suitsOut(); return g.peopleOut() >= 2 && !g.suitsOut(); }) && fewer, "nobody puts on a space suit any more");
+    g.camera().lookAt(toMetres(pile), 16, 0.9f); p.frames(12); p.shot("63c_everyday_clothes");
+    p.check(first.r.stats().people > 0, "people in everyday clothes can be seen");
+    p.check(sim.breathable() && sim.colony(0).oxygenUse == 0 && sim.colony(0).wholeOxygen() >= tanks, "and oxygen is free");
+    p.click(g.buttonPoint(384)); p.frames(2); p.shot("63e_oxygen_free"); p.tap(SDL_SCANCODE_ESCAPE); p.frames(2);
+    const Building* b = nullptr; for (const Building& q : sim.buildings()) if (q.type == dome) b = &q;
+    g.camera().lookAt(toMetres(b->pos), 45, 0.55f); p.frames(12); p.click(g.screenPoint(g.sitePoint(b->pos) + glm::vec3(0, 2, 0))); p.frames(2);
+    p.check(g.selectedBuilding() == b->id, "a click chooses the houses"); p.shot("63d_homes_card");
+    p.check(g.saveGame(SaveKind::Own) && g.loadGame(listSaves(g.folder + "/saves")[0].file) && (p.frames(4), g.homesShown() == 2), "a saved game opens with its houses");
+    std::filesystem::remove_all(g.folder);
+    first.failures += p.failures; first.checks += p.checks;
+}
+
 // Rivals, fog, the small map, key sites, winning and losing; again only with clicks and keys.
 void matchPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
     std::printf("Match\n");
@@ -1428,6 +1489,7 @@ int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string
     skyPart(p, data, seed, w, h, density); dronePart(p, data, seed, w, h, density);
     marsPart(p, data, seed, w, h, density);
     gardenPart(p, data, seed, w, h, density);
+    cityPart(p, data, seed, w, h, density);
     livingPart(p, data, seed, w, h, density);
     waterPart(p, data, seed, w, h, density);
     matchPart(p, data, seed, w, h, density);
