@@ -23,6 +23,7 @@ void Game::seeStreets() {
     for (const Building& b : shown_) mix(u64(b.id) << 1 | u64(homeOf(b.id) != nullptr));
     for (const Deposit& d : sim_.deposits()) mix(d.amount > 0);
     mix(sim_.climateWet());
+    for (size_t p = 0; p < sim_.players(); p++) mix(u64(sim_.colony(u8(p)).people));
     if (h == streetsFor_) return;
     streetsFor_ = h;
     streets_.homes.clear(); streets_.blocks.clear();
@@ -38,10 +39,14 @@ void Game::seeStreets() {
         return sim_.terrain().passableAt(toSim(p)) && !(sim_.climateWet() && sim_.wetAt(toSim(p)) != Wet::Dry);
     };
     std::erase_if(residents_, [&](const Resident& r) { return !homeOf(r.from); });
+    // Never more of them than people live in the colony: nobody walks through a city that has died out
+    int room[4] = {};
+    for (size_t p = 0; p < sim_.players() && p < 4; p++) room[p] = sim_.colony(u8(p)).people;
+    std::erase_if(residents_, [&](const Resident& r) { return --room[shown(r.from)->owner % 4] < 0; });
     for (u32 id : homes) {
-        int here = 0;
+        int here = 0, &left = room[shown(id)->owner % 4];
         for (const Resident& r : residents_) here += r.home == id;
-        for (; here < kPerHome && int(residents_.size()) < kMostOut; here++) {
+        for (; here < kPerHome && left > 0 && int(residents_.size()) < kMostOut; here++, left--) {
             Resident r; r.home = r.from = id; r.who = residentsBorn_++; r.wait = rnd() * 25;
             residents_.push_back(std::move(r));
         }
@@ -110,8 +115,8 @@ bool Game::residentAt(const Resident& r, glm::vec2& p, glm::vec2& face, float& w
     for (size_t i = 0; i < views_.size(); i++) {
         const View& v = views_[i];
         const glm::vec2 q = p - glm::vec2(v.pos.x, v.pos.z), side(-face.y, face.x);
-        if (!v.seen || std::abs(q.x) > 3 || std::abs(q.y) > 3 || sim_.flies(sim_.units()[i])) continue;
-        const float a = glm::dot(q, face), l = glm::dot(q, side), room = std::sqrt(std::max(0.f, 2.9f * 2.9f - a * a));
+        if (!v.seen || std::abs(q.x) > 3.5f || std::abs(q.y) > 3.5f || sim_.flies(sim_.units()[i])) continue;
+        const float a = glm::dot(q, face), l = glm::dot(q, side), room = std::sqrt(std::max(0.f, 3.4f * 3.4f - a * a));
         if (std::abs(l) < room) p += side * ((l < 0 ? -room : room) - l);
     }
     return true;

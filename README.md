@@ -424,7 +424,7 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 - In a small window "Large" can make the interface only a little larger, because the panels must still fit.
 - When the stores are full, loaded rovers wait beside them.
 - Drones pass through each other, and through thin antennas, when many share one place.
-- Residents in the streets are decoration too: they are not counted, and step aside for rovers. At night and in rain fewer go out, in storms none.
+- Residents in the streets are decoration too: up to three from each home, never more than live in the colony. They step aside for rovers. At night and in rain fewer go out, in storms none.
 - The airlocks on the dome are decoration. Pipes lay themselves, are drawn straight and rovers drive over them.
 - In small windows the text in the build menu gets small.
 

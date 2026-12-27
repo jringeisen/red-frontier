@@ -587,6 +587,7 @@ void Game::buildBaseUi(UiCanvas& ui) {
         if (c.oxygen <= 0) air = "No oxygen! People die unless a greenhouse runs", airColor = kBad;
         else if (left < 240) air = "Oxygen lasts " + (left >= 60 ? num(left / 60) + " min " : std::string()) + num(left % 60) + " s. Build a greenhouse", airColor = left < 90 ? kBad : kWarn;
     }
+    if (sim_.breathable()) held_[0].text.clear(); // no longer true
     hold(0, air, airColor);
     if (c.people) {
         if (c.lack[NWater]) note("No water! People drink melted ice: bring some in", kBad, 1);

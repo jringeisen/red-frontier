@@ -798,6 +798,80 @@ void cityPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint
     first.failures += p.failures; first.checks += p.checks;
 }
 
+// A small city by day, at night, in rain and in a thunderstorm; and where the pipes run while one builds.
+void cityWeather(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
+    std::printf("City weather\n");
+    const auto change = [](GameData& d) {
+        d.sky.firstStorm = 100000000; d.sky.meteorGapMax = 0; d.sky.dayTicks = 600 * 20; d.sky.sunTicks = 300 * 20; d.sky.startTicks = 0;
+        d.colony.startPeople = 18; d.colony.foodUse = d.colony.waterUse = 0; d.buildings[0].housing = 18; d.buildings[0].powerMake = 400; // nothing to look after
+        d.buildings[0].terraform = d.match.terraform * 4;
+        d.climate.gapMin = d.climate.gapMax = 60 * 20; d.climate.rainMin = d.climate.rainMax = 110 * 20; d.climate.thunderPct = 40;
+        for (BuildingType& t : d.buildings) if (t.id == "dome" || t.id == "solar") { t.age = 0; t.buildTicks = 20; t.cost = {}; }
+    };
+    Game g(data, seed, 0, Game::Mode::Match, change, {0, 1});
+    g.resize(w, h, density); g.edgePan = false; g.showHelp = false; g.start(first.r);
+    Player p{&g, first.r, first.dir};
+    const Sim& sim = g.sim();
+    const Vec2i home = sim.buildings()[0].pos;
+    std::vector<UnitId> all; for (const Unit& u : sim.units()) all.push_back(u.id);
+    for (int n = 0; n < 8; n++) {
+        Command c; c.type = CommandType::Place; c.building = typeId(g, n == 3 || n == 6 ? "solar" : "dome"); c.units = all;
+        for (i32 r = 4; r < 20 && !c.target.x; r++) for (i32 y = -r; y <= r && !c.target.x; y++) for (i32 x = -r; x <= r; x++)
+            if (const Vec2i q = sim.snap(c.building, {home.x + x * 4 * kMetre, home.y + y * 4 * kMetre}); sim.canPlace(0, c.building, q) == Placing::Ok) { c.target = q; break; }
+        g.issue(c); p.frames(6); g.skip(20);
+    }
+    for (int i = 0; i < 60 && g.screen() == Game::Screen::None; i++) g.skip(1);
+    p.frames(30); p.click(g.buttonPoint(131)); p.frames(4);
+    g.skip(int(City::kSpread) + 40);
+    p.check(g.homesShown() == 6 && sim.breathable(), "a small city stands");
+    // How many are out, second by second
+    double sum[4] = {}; int n[4] = {}; size_t late = 0; int lates = 0;
+    const auto kind = [&] { return sim.thunder() ? 3 : sim.raining() ? 2 : sim.night() ? 1 : 0; };
+    for (int i = 0, since = 0, was = 0; i < 2400; i++) {
+        g.skip(1);
+        const int now = kind(); since = now == was ? since + 1 : 0; was = now;
+        if (since < 40) continue; // whoever is out already goes on walking
+        sum[now] += double(g.residentsOut().size()); n[now]++;
+        if (now == 3 && since > 95) late = std::max(late, g.residentsOut().size()), lates++;
+    }
+    double mean[4]; for (int i = 0; i < 4; i++) mean[i] = n[i] ? sum[i] / n[i] : -1;
+    std::printf("          of 18 residents are out: day %.1f, dry night %.1f, rain %.1f, thunderstorm %.1f\n", mean[0], mean[1], mean[2], mean[3]);
+    p.check(n[0] && n[1] && n[2] && n[3] && mean[0] > 6 && mean[1] > 1 && mean[1] < mean[0] * 0.8 && mean[2] > 0.5 && mean[2] < mean[0] * 0.8, "fewer go out at night and in rain");
+    p.check(lates > 0 && !late, "nobody is left in the streets when a thunderstorm lasts");
+    const auto look = [&](const std::function<bool()>& when, const char* shot, float far) {
+        for (int i = 0; i < 1500 && !when(); i++) g.skip(1);
+        const auto out = g.residentsOut();
+        p.check(when() && !out.empty(), std::string("there are residents to look at: ") + shot);
+        // Whoever is farthest from any building, so that none is in the way
+        glm::vec2 best(0); float room = -1;
+        for (const glm::vec2& q : out) { float d = 1e9f; for (const Building& b : sim.buildings()) d = std::min(d, glm::length(q + glm::vec2(4, 6) - toMetres(b.pos))); if (d > room) room = d, best = q; }
+        if (!out.empty()) g.camera().lookAt(best, far, 0.55f);
+        p.frames(20); p.shot(shot);
+    };
+    look([&] { return kind() == 0 && g.residentsOut().size() >= 4; }, "63g_city_day", 80);
+    look([&] { return kind() == 1 && g.residentsOut().size() >= 3 && sim.timeOfDay() > 420 * 20 && sim.timeOfDay() < 520 * 20; }, "63h_city_night", 80);
+    look([&] { return kind() == 1 && g.residentsOut().size() >= 2 && sim.timeOfDay() > 420 * 20 && sim.timeOfDay() < 520 * 20; }, "63i_resident_night", 24);
+    look([&] { return kind() == 2 && !sim.night() && sim.rain() > 900 && g.residentsOut().size() >= 2; }, "63j_city_rain", 60);
+    look([&] { return kind() == 2 && !sim.night() && sim.rain() > 900 && g.residentsOut().size() >= 1; }, "63k_resident_rain", 24);
+    // Placing a building shows where the pipes run
+    for (int i = 0; i < 1500 && !(kind() == 0 && sim.timeOfDay() > 60 * 20 && sim.timeOfDay() < 240 * 20); i++) g.skip(1);
+    g.camera().lookAt(toMetres(home), 90, 0.55f); p.frames(20);
+    const glm::vec2 view(float(w) / density, float(h) / density);
+    p.click(g.buttonPoint(typeId(g, "solar"))); p.move({view.x * 0.62f, view.y * 0.45f}); p.frames(6);
+    p.shot("63l_pipe_lines");
+    // The same with a colony that dies out
+    Game dead(data, seed, 0, Game::Mode::Match, [&](GameData& d) { change(d); d.colony.foodUse = 600; d.colony.startFood = 0; d.colony.lossTicks = 20; d.colony.grace[NFood] = 160 * 20; d.match.relief = 0; }, {0, 1});
+    dead.resize(w, h, density); dead.edgePan = false; dead.showHelp = false; dead.start(first.r);
+    Command c; c.type = CommandType::Place; c.building = typeId(g, "dome"); c.units = all;
+    for (const Building& b : sim.buildings()) if (b.type == c.building) { c.target = b.pos; break; }
+    dead.issue(c);
+    bool lived = false;
+    for (int i = 0; i < 300 && dead.sim().colony(0).people; i++) { dead.skip(1); lived = lived || !dead.residentsOut().empty(); }
+    dead.skip(2);
+    p.check(lived && !dead.sim().colony(0).people && dead.residentsOut().empty(), "nobody walks through a city that has died out");
+    first.failures += p.failures; first.checks += p.checks;
+}
+
 // Rivals, fog, the small map, key sites, winning and losing; again only with clicks and keys.
 void matchPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
     std::printf("Match\n");
@@ -1566,6 +1640,7 @@ int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string
     marsPart(p, data, seed, w, h, density);
     gardenPart(p, data, seed, w, h, density);
     cityPart(p, data, seed, w, h, density);
+    cityWeather(p, data, seed, w, h, density);
     livingPart(p, data, seed, w, h, density);
     waterPart(p, data, seed, w, h, density);
     matchPart(p, data, seed, w, h, density);
