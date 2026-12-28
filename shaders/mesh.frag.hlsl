@@ -80,7 +80,7 @@ float4 main(float4 sp : SV_Position, float3 wp : TEXCOORD0, float3 n : TEXCOORD1
             // Age: broad patches, and streaks that rain or dust left on upright faces
             float wall = 1.0 - smoothstep(0.25, 0.7, abs(g.y));
             float streak = vnoise(float2(q.x * 3.1, q.y * 0.22)) * vnoise(float2(q.x * 11.0 + 4.0, q.y * 0.5));
-            float worn = smoothstep(0.35, 0.8, broad) * 0.22 + wall * smoothstep(0.22, 0.62, streak) * 0.30;
+            float worn = smoothstep(0.35, 0.8, broad) * 0.22 + wall * smoothstep(0.22, 0.62, streak) * (ex.z > 1.5 ? 0.14 : 0.30); // a city washes its walls
             base *= 1.0 - worn * (metal > 0.5 ? 0.6 : 1.0);
             base *= lerp(1.0, 0.72 + 0.28 * smoothstep(0.0, 0.9, lp.y + (broad - 0.5) * 0.7), wall); // splashed at the foot
             rough = saturate(rough + worn * 0.4);

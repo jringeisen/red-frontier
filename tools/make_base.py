@@ -359,4 +359,4 @@ def key_site(): # a radio mast with banners in the colour of whoever holds the p
     return p + [cyl(.36, .08, (0, 0, 10.24), M["steel"], "Z", 16), cyl(.17, .30, (0, 0, 10.45), M["lampwarm"], "Z", 14), cyl(.21, .05, (0, 0, 10.63), M["steel"], "Z", 14), cyl(.03, 1.25, (0, 0, 11.2), M["steel"], "Z", 7)], []
 
 every = ["lander", "ship", "solar", "battery", "reactor", "greenhouse", "extractor", "pump", "garage", "lab", "refinery", "atmosphere", "pad_", "dronepad", "pipe", "lamp_post", "antenna", "key_site"]
-build(some or every, (PRE + "/" if some else OUT) + "base.glb")
+if some != ["library"]: build(some or every, (PRE + "/" if some else OUT) + "base.glb")
