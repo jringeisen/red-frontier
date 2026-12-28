@@ -9,7 +9,7 @@
 #include <map>
 
 namespace rf {
-constexpr u32 kTurnTicks = 2, kProtocol = 7, kCompareTicks = 100; // games are compared every 5 s
+constexpr u32 kTurnTicks = 2, kProtocol = 8, kCompareTicks = 100; // games are compared every 5 s
 constexpr u32 kMostBehind = 25;                                    // turns before the others wait
 constexpr u32 kMaxBuffered = 256;                                  // turns a guest will hold unplayed (far above any real backlog) before it gives up on a flooding host
 constexpr auto kHelloBy = std::chrono::seconds(3);                 // a visitor that never introduces itself is let go, freeing its slot (well under a joiner's own wait, so a real player gets the freed slot before giving up)

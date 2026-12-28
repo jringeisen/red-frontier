@@ -109,7 +109,7 @@ std::vector<Goal> goalsOf(const Sim& s, u8 player, Told told) {
         const std::string ours = s.team() ? "Your share. Every settlement gives as much" : "It flows there from your stores by itself";
         const Building* site = s.launchSite(player);
         std::string kind = "launchsite";
-        g.push_back({"Build a launch site on level ground", s.team() ? "One is enough for all of you: the ship is built there" : "The ship to a new world is built there", site != nullptr, 1, kind});
+        g.push_back({"Build a launch site on level ground", s.team() ? "One is enough for all of you: the ship is built there" : "The ship to a new world is built there", site || s.shipGone(player), 1, kind});
         if (site && !site->done) g.push_back({"Finish the launch site", "More trucks build it faster", 0, 1, ""});
         const auto given = [&](size_t part) { return c.given[part] / kSupply; };
         const auto part = [&](std::string text, std::string why, i64 have, i64 want) { g.push_back({std::move(text), std::move(why), have, want, "", false, site && site->done}); };
@@ -118,6 +118,8 @@ std::vector<Goal> goalsOf(const Sim& s, u8 player, Told told) {
         part("Give food for the journey", "Titan is years away. Farms, orchards and boats must bring more than people eat", given(ShipFood), p.need[ShipFood]);
         if (s.team()) g.push_back({"Wait until every partner has given their share", "Click the launch site to see who is how far", s.shipStage(player) >= ShipCrew, 1, "", true});
         g.push_back({"Four people go on board", "They have volunteered. Four came, four go on", s.shipCrew(player), p.crew, "", true});
+        const Sim::Launch now = s.canLaunch(player);
+        g.push_back({"Launch the ship: click the launch site", now == Sim::Launch::Storm ? "It waits until the storm is over" : s.team() ? "Anyone of you can give the word, and all of you fly it" : "You choose the moment, and fly it yourself", s.shipGone(player), 1, "", false, now != Sim::Launch::NotReady});
     }
     if (next && chapter + 1 < kChapters) {
         Goal a{"", chapterText(chapter + 1).question, 0, 1, ""};
@@ -163,7 +165,8 @@ std::string shipSays(const Sim& s, u8 player) {
     case ShipIdle: return "The launch site stands still: it needs power and crew";
     case ShipTooEarly: return "You can help from the Space age on";
     case ShipWaits: return "Your share is done. The others are still at it";
-    case ShipDone: return now[ShipReady];
+    case ShipDone: return s.canLaunch(player) == Sim::Launch::Storm ? "The ship waits until the storm is over" : now[ShipReady];
+    case ShipAway: return "The ship is on its way to Titan";
     default: return "";
     }
 }

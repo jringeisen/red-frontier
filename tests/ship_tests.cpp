@@ -210,6 +210,48 @@ int main(int argc, char** argv) {
             int site = 0, minute = 0, stage = 0; for (; minute < 150 && s.shipStage(0) != ShipReady; minute++) { run(s, 60); (void)s.takeEvents(); if (!site && s.launchSite(0) && s.launchSite(0)->done) site = minute; if (int(s.shipStage(0)) != stage) { stage = s.shipStage(0); std::printf("  stage %d after %d min\n", stage, minute); } }
             std::printf("  site after %d min, ship after %d\n", site, minute);
             CHECK(site > 0 && s.shipStage(0) == ShipReady && s.shipCrew(0) == 4);
+            CHECK(until(s, 600, [&] { return s.shipGone(0) && s.shipGone(1); })); // with no person to wait for they launch it, too
+        }},
+        {"launch: a ready ship, no storm, and only once", [] {
+            GameData d = easy(); d.sky.firstStorm = 450 * kTicksPerSecond; Sim s(d, cfg(4));
+            using L = Sim::Launch;
+            send(s, CommandType::Ship, 0, 2); CHECK(s.canLaunch(0) == L::NotReady && !s.shipGone(0)); // there is no site
+            const u32 site = build(s, "launchsite"); send(s, CommandType::Ship, site, 2); CHECK(!s.shipGone(0) && s.canLaunch(0) == L::NotReady && !s.colony(0).shipRest);
+            CHECK(until(s, 400, [&] { return s.shipStage(0) == ShipReady; }) && s.canLaunch(0) == L::Ok);
+            CHECK(until(s, 3000, [&] { return s.storm(); }) && s.canLaunch(0) == L::Storm && shipSays(s, 0).find("storm") != std::string::npos);
+            send(s, CommandType::Ship, site, 2); CHECK(!s.shipGone(0));
+            CHECK(until(s, 3000, [&] { return !s.storm() && !s.thunder(); }) && s.canLaunch(0) == L::Ok); (void)s.takeEvents();
+            const auto left = [&] { int n = 0; for (const Event& e : s.takeEvents()) n += e.type == EventType::ShipLeft && e.player == 0 && e.object == site; return n; };
+            const i32 people = s.colony(0).people; const Sim before = s;
+            send(s, CommandType::Ship, site, 2); CHECK(s.shipGone(0) && s.colony(0).ship == ShipAway && left() == 1 && s.canLaunch(0) == L::Gone && s.hash() != before.hash());
+            send(s, CommandType::Ship, site, 2); run(s, 30); CHECK(left() == 0 && s.colony(0).ship == ShipAway && s.colony(0).people >= people && s.shipCrew(0) == 4);
+            const RocketLook l = rocketLook(s, 0); CHECK(l.gone && !l.whole && !l.vapour && !l.trucks && shipSays(s, 0).find("Titan") != std::string::npos);
+            const Bytes b = s.save(); Sim t = Sim::load(d, b); CHECK(t.shipGone(0) && t.hash() == s.hash() && t.save() == b);
+        }},
+        {"launch: one word from anybody in a team, but rivals fly their own", [] {
+            GameData d = easy();
+            Sim s(d, cfg(3, 1)); const u32 site = build(s, "launchsite"); CHECK(until(s, 400, [&] { return s.shipStage(0) == ShipReady; })); (void)s.takeEvents();
+            send(s, CommandType::Ship, site, 2, 1); int told = 0; for (const Event& e : s.takeEvents()) told += e.type == EventType::ShipLeft ? 1 << e.player : 0;
+            CHECK(told == 3 && s.shipGone(0) && s.shipGone(1));
+            Sim r(d, cfg(3, 1, false)); build(r, "launchsite"); build(r, "launchsite", 1);
+            CHECK(until(r, 400, [&] { return r.shipStage(0) == ShipReady && r.shipStage(1) == ShipReady; }));
+            send(r, CommandType::Ship, 0, 2, 1); CHECK(r.shipGone(1) && !r.shipGone(0) && r.canLaunch(0) == Sim::Launch::Ok && rocketLook(r, 0).whole == kRocketParts);
+        }},
+        {"launch: a computer leaves the word to the person it plays with", [] {
+            GameData d = easy(); for (auto& l : d.match.levels) l.thinkTicks = 20;
+            SimConfig c = cfg(3, 1); c.humans = 1; Sim s(d, c); CHECK(s.team() && s.computer(1) && !s.computer(0));
+            build(s, "launchsite"); CHECK(until(s, 900, [&] { return s.shipStage(0) == ShipReady; })); run(s, 90);
+            CHECK(!s.shipGone(0)); send(s, CommandType::Ship, 0, 2); CHECK(s.shipGone(0) && s.shipGone(1));
+        }},
+        {"launch: the last goal of the story, and nothing comes back after it", [] {
+            GameData d = easy(); for (AgeType& a : d.ages) a.cost = {}, a.ticks = 1, a.buildings = a.people = a.techs = a.air = a.team = 0;
+            Sim s(d, cfg(4)); for (int i = 0; i < 5; i++) { send(s, CommandType::Advance, 0); run(s, 1); }
+            const u32 site = build(s, "launchsite"); CHECK(s.colony(0).age == 5 && until(s, 400, [&] { return s.shipStage(0) == ShipReady; }));
+            const auto open = [&] { std::vector<std::string> v; for (const Goal& g : goalsOf(s, 0, {})) if (g.have < g.want) v.push_back(g.text); return v; };
+            CHECK(open().size() == 1 && open()[0].find("Launch the ship") == 0);
+            send(s, CommandType::Ship, site, 2); CHECK(s.shipGone(0) && open().empty());
+            send(s, CommandType::Demolish, site); CHECK(!s.launchSite(0) && s.shipGone(0) && s.canLaunch(0) == Sim::Launch::Gone && open().empty());
+            run(s, 30); CHECK(s.colony(0).ship == ShipAway && rocketLook(s, 0).gone);
         }},
     }, argc, argv);
 }

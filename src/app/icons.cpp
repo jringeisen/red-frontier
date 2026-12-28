@@ -45,6 +45,7 @@ int makeIcons(Renderer& r, const std::string& assets, const std::string& file) {
             r.models.push_back({r.model("plane"), p, {0, 0, 0, 1}, team, 1, 800, false, true});
             for (float side : {-1.f, 1.f}) r.models.push_back({r.model("propeller"), p + glm::vec3(2.35f, 2.28f, side * 2.1f), {0.2f, 0, 0, 0.98f}, team, 1, 800, false, true});
         }
+        if (icon.cell == 49) for (const char* top : {"launch_crane", "launch_arms"}) r.models.push_back({r.model(top), at + glm::vec3(kTowerX, 0, 0), {0, 0, 0, 1}, team, 1, 800, true, true});
         if (icon.cell == 49) for (int k = 0; k < kRocketParts; k++) r.models.push_back({r.model("rocket" + std::to_string(k)), at + glm::vec3(kRocketX, kRocketDeck, 0), {0, 0, 0, 1}, team, 1, 800, true, true});
         if (drone || icon.cell == 32) { // rotors; on the pad stands one drone
             const float size = drone ? 1.f : kDroneSize;

@@ -40,6 +40,7 @@ void Game::hearEvent(const Event& e) {
     case EventType::Lost: hear(Sound::Lost, 0.8f); break;
     case EventType::DepositEmpty: case EventType::Lacking: case EventType::SiteLost: hear(Sound::Warning, 0.6f); break;
     case EventType::AgeReached: hear(Sound::Age, 0.7f); break;
+    case EventType::ShipLeft: return; // the launch has sounds of its own
     case EventType::ShipGrew: hear(e.detail == ShipReady ? Sound::Win : Sound::Built, 0.8f); break;
     case EventType::TechDone: hear(Sound::Research, 0.6f); break;
     case EventType::RoverBuilt: case EventType::BoatBuilt: hear(Sound::RoverReady, 0.6f); break;
@@ -91,8 +92,8 @@ void Game::updateSound(float dt) {
     float machines = waiting ? 0.f : rotors; // drones hum
     if (sim_.hasColony()) for (const Building& b : shown_)
         if (b.done && b.running == Running::Working && sim_.typeOf(b).powerUse && sim_.colony(b.owner).speed > 0 && sim_.visible(me_, b.pos)) { const float n = nearness(sitePoint(b.pos)); machines += n * n; }
-    if (coming()) machines = voyagePart() == 2 ? 0.7f : 0;            // the ship hums on its way
-    const float quiet = voyagePart() == 0 && voyagePage() > 0 ? 0.5f : voyagePart() == 1 ? 0.5f * std::exp(-launching()->pos.y / 5000) : voyage_ ? 0.f : 1.f; // no wind in space
+    if (away()) machines = voyagePart() == 2 || (leaving() && !launching()) ? 0.7f : 0;            // the ship hums on its way
+    const float quiet = voyagePart() == 0 && (leaving() ? overCity() : voyagePage() > 0) ? 0.5f : voyagePart() == 1 ? 0.5f * std::exp(-launching()->pos.y / 5000) : voyage_ ? 0.f : 1.f; // no wind in space
     const Landing* ship = flying();
     const rf::Launch* rocket = launching();
     const float jets = flightPaused() ? 0.f : ship && ship->end == Landing::End::Flying ? ship->engine : rocket && rocket->end != rf::Launch::End::Lost ? rocket->engine : crossing() ? 0.18f * std::abs(crossing()->push) : 0.f;
@@ -100,7 +101,7 @@ void Game::updateSound(float dt) {
     const float calm = waiting ? 0.4f : 1.f;
     audio->loop(Sound::Engine, 0.55f * std::min(1.f, std::sqrt(engines)) * (waiting ? 0.f : 1.f), 0.7f + 0.5f * (weight > 0 ? speed / weight : 0.f));
     float wings = 0, props = 0;
-    if (!waiting && !coming()) for (const Flights& f : flights_) if (const Airfield* a = sim_.airfield(f.airport)) for (bool next : {false, true}) if (next ? a->coming : a->was) if (const PlanePose p = f.way.at(flightTime(*a, next)); p.there && p.prop > 0) {
+    if (!waiting && !away()) for (const Flights& f : flights_) if (const Airfield* a = sim_.airfield(f.airport)) for (bool next : {false, true}) if (next ? a->coming : a->was) if (const PlanePose p = f.way.at(flightTime(*a, next)); p.there && p.prop > 0) {
         const float n = nearness(p.pos) * p.size * (0.45f + 0.55f * std::min(1.f, p.speed / 25)) * std::min(1.f, p.prop / 9);
         wings += n * n; props = std::max(props, p.prop / 9);
     }
@@ -111,7 +112,7 @@ void Game::updateSound(float dt) {
     const float coming = sim_.hasColony() && !sim_.storm() && from > tick && from - tick < u32(sim_.data().sky.warning) ? 1 - float(from - tick) / float(std::max(1, sim_.data().sky.warning)) : 0;
     audio->loop(Sound::Wind, (0.22f + 0.5f * coming) * (1 - 0.6f * stormShown_) * calm * quiet, 1 + 0.25f * coming);
     audio->loop(Sound::Storm, 0.85f * stormShown_ * calm, 1);
-    const float rain = voyage_ ? 0.f : float(sim_.rain()) / 1000;
+    const float rain = voyage_ && !overCity() ? 0.f : float(sim_.rain()) / 1000;
     audio->loop(Sound::Rain, 0.6f * rain * calm, 1);
     float since = 99; // thunder follows its flash
     Renderer::lightning(time_, sim_.thunder() ? rain : 0, &since);

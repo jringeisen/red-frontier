@@ -7,7 +7,7 @@ namespace rf {
 RocketLook rocketLook(const Sim& s, u8 player) {
     RocketLook l;
     const Building* site = s.launchSite(player);
-    if (!site || !site->done) return l;
+    if (!site || !site->done || s.shipGone(player)) { l.crew = s.shipCrew(player); l.gone = s.shipGone(player); return l; }
     const ShipParams& p = s.data().colony.ship;
     l.stage = s.shipStage(player);
     l.crew = s.shipCrew(player);

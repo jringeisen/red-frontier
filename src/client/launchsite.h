@@ -6,6 +6,7 @@
 
 namespace rf {
 // Places on the site, as built in tools/make_launch.py: x along it, z across (which is -y there)
+constexpr float kTowerX = -10.5f; // what stands on it turns about this axis
 constexpr float kRocketX = -2, kRocketDeck = 3.2f, kJib = 55.7f, kSiteFloor = 0.3f;
 constexpr int kRocketParts = 6;
 constexpr float kRocketCut[kRocketParts + 1] = {0, 6, 14.5f, 22, 27.5f, 34, 42};
@@ -14,7 +15,7 @@ struct RocketLook {
     int whole = 0;                       // so many pieces stand on each other
     float lift = 0;                      // the next one hangs on the crane, so high above its place
     float frost = 0;                     // 0..1: how high the tanks are filled
-    bool vapour = false, trucks = false;
+    bool vapour = false, trucks = false, gone = false; // gone: it has taken off
     int crew = 0;                        // so many are on board
     ShipStage stage = ShipHull;
 };

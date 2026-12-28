@@ -301,7 +301,7 @@ float Game::leafy(glm::vec2 at) const {
 }
 // Lakes and rivers. Working out a new surface takes a while, so several rises are shown together.
 void Game::drawWater(Renderer& r) {
-    const bool none = voyage_ || !sim_.hasWater();
+    const bool none = coming() || !sim_.hasWater();
     u64 used = 7; // ground that brooks give way to
     if (!none) {
         const auto mix = [&](u64 v) { used = (used ^ v) * 0x100000001b3ull; };
@@ -339,7 +339,7 @@ void Game::drawLiving(Renderer& r) {
     if (!livingFor_) wetSent_ = false;
     drawWater(r);
     if (!livingFor_) r.snapClimate(); // another game: nothing is left of the weather of the last one
-    if (voyage_ || !sim_.data().climate.on()) { if (!livingFor_) { r.setPlants({}); livingFor_ = 1; } return; } // not there yet
+    if (coming() || !sim_.data().climate.on()) { if (!livingFor_) { r.setPlants({}); livingFor_ = 1; } return; } // not there yet
     const float rain = float(sim_.rain()) / 1000;
     r.climate = {greenShare(), float(sim_.cloudiness()) / 1000, rain, sim_.thunder() ? rain : 0};
     // Plants, and where none may stand: buildings, pipes and deposits

@@ -37,6 +37,7 @@ static void usage() {
               "  --green 0..1000 --rain 0..1   with --base, --shot or --bench: a made-up living Mars; at 1000 the base turns into a city\n"
               "  --meteor S          with --shot: S seconds after the next meteor has struck (below 0: before)\n"
               "  --story, --launch, --trip, --landing   begin there; with --seconds or --bench the computer flies\n"
+              "  --load FILE --launch   (or --story) the ship to Titan leaves at once, or its closing pictures\n"
               "  --mute              start with the sound off (M turns it on)\n"
               "  --load FILE         go on with a saved game\n"
               "  --host  --join ADDRESS   open or join a shared game at once\n"
@@ -131,7 +132,8 @@ static int benchFlight(Renderer& r, const Options& o) {
     const uint32_t w = o.w ? o.w : 3456, h = o.h ? o.h : 2234;
     Game g(findDir("data"), o.seed, 0, Game::Mode::Match, {}, {1, 1, false, false, true});
     r.init(nullptr, false, findDir("assets"), g.ground());
-    g.resize(w, h, 2); g.settings.low = o.low; g.edgePan = false; g.start(r); g.flyNow(o.part); g.autoFly = true;
+    g.resize(w, h, 2); g.settings.low = o.low; g.edgePan = false; g.start(r); g.autoFly = true;
+    if (!o.load.empty()) { if (!g.loadGame(o.load)) { std::fprintf(stderr, "%s\n", g.note().c_str()); return 1; } g.leaveNow(o.part); } else g.flyNow(o.part);
     std::vector<double> t; double sum = 0;
     while (g.voyagePart() == o.part) {
         const auto a = Clock::now();
@@ -289,10 +291,11 @@ int main(int argc, char** argv) {
             if (o.green >= 1000) { g.showCity(); g.skip(30); } // until people are about
             makeGreen(r, g, o);
             if (o.meteor > -50) { while (!g.sim().meteorComing()) g.skip(1); const u32 at = g.sim().meteor().at; while (float(g.sim().tick()) < float(at) + o.meteor * kTicksPerSecond) g.update(1.f / 60); g.camera().lookAt(toMetres(g.sim().meteor().where), o.dist > 0 ? o.dist : 90, o.yaw); for (int i = 0; i < 2; i++) g.update(1.f / 600); }
-            if (o.run > 0) crowdDrive(g, openSpot(g, 260));
+            if (o.part >= 0 && !o.load.empty()) g.leaveNow(o.part), g.autoFly = true;
+            else if (o.run > 0) crowdDrive(g, openSpot(g, 260));
             for (int i = 0; i < int(o.run * 60); i++) {
                 g.update(1.f / 60);
-                if (o.run > 0 && o.cx < 0) { glm::vec3 c = g.unitPoint(1); g.camera().jumpTo({c.x, c.z}); }
+                if (o.part < 0 && o.cx < 0) { glm::vec3 c = g.unitPoint(1); g.camera().jumpTo({c.x, c.z}); }
                 if (i % 10 == 9) g.render(r, false);
             }
             g.render(r, false);
@@ -342,7 +345,8 @@ int main(int argc, char** argv) {
             if (o.host) g.host();
             if (!o.join.empty()) g.join(o.join);
             if (o.seconds > 0 && !shared) crowdDrive(g, openSpot(g, 260));
-            if (o.part >= 0 && !shared) { g.flyNow(o.part); g.autoFly = o.seconds > 0; }
+            if (o.part >= 0 && !shared && !o.load.empty()) g.leaveNow(o.part), g.autoFly = o.seconds > 0;
+            else if (o.part >= 0 && !shared) { g.flyNow(o.part); g.autoFly = o.seconds > 0; }
             std::unique_ptr<Updates> updates;
             if (menu && !shared && o.part < 0) updates = makeUpdates(); // only when the game opens as players open it
             g.updates = updates.get();

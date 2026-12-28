@@ -213,6 +213,8 @@ void Game::press(int action) {
         issue(c);
         toast(std::string("Cargo planes will bring ") + kLower[size_t(action - Cargo0)]);
     }
+    if (action == ShipLaunch && sim_.canLaunch(me_) == Sim::Launch::Ok) { Command c; c.type = CommandType::Ship; c.object = sim_.launchSite(me_)->id; c.building = 2; issue(c); }
+    if (action == ShipAgain && sim_.shipGone(me_)) startVoyage(1, true);
     if (action == ShipRest && sim_.launchSite(me_)) { Command c; c.type = CommandType::Ship; c.object = sim_.launchSite(me_)->id; c.building = sim_.colony(me_).shipRest ? 0 : 1; issue(c); }
     if (action >= Send0 && action < Send0 + int(kResources)) sendSupplies(Resource(action - Send0));
     if (action == TakeDown && mine(building_)) {
@@ -301,6 +303,7 @@ void Game::readEvents() {
             if (e.player == me_ && e.detail < std::size(how)) say(how[e.detail]);
             break;
         }
+        case EventType::ShipLeft: if (e.player == me_ && !quiet_ && playing_) startVoyage(1, true); break;
         case EventType::BoatBuilt: say("A new boat is ready: it goes fishing by itself"); break;
         case EventType::Damaged: if (b) say("A meteor has hit: " + nameOf(sim_.typeOf(*b)) + ". Select rovers and right-click it to repair it", true); break;
         case EventType::StormSoon: say("A dust storm arrives in " + num(sim_.data().sky.warning / kTicksPerSecond) + " seconds", true); break;
@@ -553,6 +556,13 @@ float Game::drawSiteCard(UiCanvas& ui) {
             ui.button(e.x, e.y, e.w, e.h, s, rests ? rgba(0x1f7a62, 0.95f) : rgba(0x2b1b15, 0.95f), over(e));
             ui.text(e.x + 8 * s, e.y + 3 * s, 13 * s, kText, label);
             buttons_.push_back({e, ShipRest});
+        } else if (const Sim::Launch now = sim_.canLaunch(me_); now == Sim::Launch::Ok || now == Sim::Launch::Gone) {
+            const bool gone = now == Sim::Launch::Gone;
+            const std::string label = gone ? "Fly it once more" : "Launch the ship";
+            const Rect e{x + 13 * s, y + h - 26 * s, ui.textWidth(13 * s, label) + 16 * s, 20 * s};
+            ui.button(e.x, e.y, e.w, e.h, s, gone ? rgba(0x2b1b15, 0.95f) : rgba(0x1f7a62, 0.95f), over(e));
+            ui.text(e.x + 8 * s, e.y + 3 * s, 13 * s, kText, label);
+            buttons_.push_back({e, gone ? int(ShipAgain) : int(ShipLaunch)});
         }
         if (b->owner != me_) return h;
     }

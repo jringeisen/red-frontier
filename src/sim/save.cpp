@@ -112,6 +112,7 @@ template <class A> void Sim::archiveAll(A& a) {
         b(c.energyCapacity);
         for (size_t i = 0; i < (version == 4 ? 10 : c.perks.size()); i++) b(c.perks[i]); // version 4: there were ten
         if (version >= 10) { b(c.given); b(c.sent); b(c.boarding); b(c.shipRest); }
+        if (version >= 11) b(c.gone);
     });
     each(a, sites_, 99, [](A& b, KeySite& s) { b(s.pos); b(s.owner); b(s.claimant); b(s.claim); });
     each(a, sight_, 4, [](A& b, std::vector<u8>& s) { // long runs of the same value: count, value
@@ -184,7 +185,7 @@ void Sim::checkLoaded(const std::vector<i32>& goals) const {
         // Keep the people and research bonuses within sane limits, so the economy maths cannot overflow.
         must(c.people >= 0 && c.people <= 1000000 && c.advancing >= 0 && c.arriving >= 0 && c.arriving <= data_.colony.arriveTicks * 100 * std::max(1, data_.colony.flightSeats + 1) + 100000);
         for (size_t i = 0; i < kShipParts; i++) must(c.given[i] >= 0 && c.given[i] <= data_.colony.ship.need[i] * kSupply);
-        must(c.sent >= 0 && c.sent <= data_.colony.ship.crew && c.boarding >= 0 && c.boarding <= data_.colony.ship.boardTicks);
+        must(c.sent >= 0 && c.sent <= data_.colony.ship.crew && c.boarding >= 0 && c.boarding <= data_.colony.ship.boardTicks && c.gone <= tick_);
         for (i32 perk : c.perks) must(perk >= 0 && perk <= 100000);
     }
     for (const KeySite& s : sites_) must(inMap(s.pos) && someone(s.owner) && someone(s.claimant));

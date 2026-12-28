@@ -583,7 +583,7 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
         if (mars) SDL_PushGPUFragmentUniformData(cb, 1, &inv, sizeof inv);
         else {
             const struct { glm::mat4 inv; glm::vec4 what, where, ball[2]; } u{inv, {back.kind, back.height, 2 * std::tan(Camera::kFov / 2) / float(rh_), back.smog}, {back.shift.x, back.shift.y, back.spin, f.lightArea.w},
-                {glm::vec4(back.ball[0].centre, back.ball[0].mars), glm::vec4(back.ball[1].centre, back.ball[1].mars)}};
+                {glm::vec4(back.ball[0].centre, back.ball[0].kind), glm::vec4(back.ball[1].centre, back.ball[1].kind)}};
             SDL_PushGPUFragmentUniformData(cb, 1, &u, sizeof u);
             SDL_BindGPUFragmentSamplers(rp, 0, few, 2);
         }

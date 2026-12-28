@@ -206,6 +206,12 @@ void Sim::think(Brain& b) {
         for (Hand& h : hands) if (h.u && std::find(out.begin(), out.end(), h.u->id) != out.end()) h.u = nullptr;
         return out;
     };
+    // Where people play together, a person gives the word; computers among themselves do it at once
+    if (c.ship == ShipDone && canLaunch(b.player) == Launch::Ok) {
+        bool alone = true;
+        for (size_t p = 0; team_ && p < colonies_.size(); p++) alone = alone && computer(static_cast<u8>(p));
+        if (alone) order(CommandType::Ship, {}, launchSite(b.player)->id, {}, 2);
+    }
     // Its share of the ship is done: supplies for a partner who is not as far
     if (c.ship == ShipWaits && tick_ / kTicksPerSecond % 20 == 0) for (size_t p = 0; p < colonies_.size(); p++) {
         const Colony& o = colonies_[p];

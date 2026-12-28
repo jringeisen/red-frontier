@@ -440,16 +440,16 @@ void Game::render(Renderer& r, bool present) {
     if (r.groundMade() != ground_.made) { r.setGround(ground_); livingFor_ = 0; }
     if (r.drawnFor != this) { fogDirty_ = mapDirty_ = true; townFor_ = livingFor_ = 0; r.setTown(std::vector<uint8_t>(size_t(Renderer::kTownSide) * Renderer::kTownSide * 4, 0)); r.drawnFor = this; }
     if (clearTracks_) { r.clearTracks(); clearTracks_ = false; }
-    if (coming() && !allSeen_) { allSeen_ = true; r.setFog(std::vector<uint8_t>(size_t(Renderer::kFogSide) * Renderer::kFogSide * 2, 255)); }
-    if (!coming() && allSeen_) { allSeen_ = false; fogDirty_ = true; }
-    if (fogDirty_ && !coming()) { r.setFog(fogPixels_); fogDirty_ = false; }
+    if (voyage_ || flight_) { if (!allSeen_) { allSeen_ = true; r.setFog(std::vector<uint8_t>(size_t(Renderer::kFogSide) * Renderer::kFogSide * 2, 255)); } }
+    if (!voyage_ && !flight_ && allSeen_) { allSeen_ = false; fogDirty_ = true; }
+    if (fogDirty_ && !allSeen_) { r.setFog(fogPixels_); fogDirty_ = false; }
     if (mapDirty_ && !mapPixels_.empty()) { r.setMap(mapPixels_); mapDirty_ = false; }
     drawLiving(r);
-    if (voyage_) { drawMeteors(r); drawVoyage(r); }
+    if (voyage_ && !overCity()) { drawMeteors(r); drawVoyage(r); }
     else if (flight_) { drawBase(r); drawFlight(r); drawMeteors(r); }
-    else if (sim_.hasColony()) { drawTown(r); drawBase(r); drawPlanting(r); drawCrews(r); drawResidents(r); drawBoats(r); drawPlanes(r); drawLaunch(r); drawDrones(r); drawSites(r); drawMeteors(r); }
-    if (air_.lamps > 0 && !coming()) drawLamps(r);
-    if (!coming()) for (size_t i = 0; i < views_.size(); i++) {
+    else if (sim_.hasColony()) { drawTown(r); drawBase(r); drawPlanting(r); drawCrews(r); drawResidents(r); drawBoats(r); drawPlanes(r); drawLaunch(r); drawDrones(r); drawSites(r); drawMeteors(r); if (voyage_) drawVoyage(r); }
+    if (air_.lamps > 0 && !away()) drawLamps(r);
+    if (!away()) for (size_t i = 0; i < views_.size(); i++) {
         const View& v = views_[i];
         if (!v.seen) continue;
         if (!sim_.flies(sim_.units()[i])) r.units.push_back({v.pos, {v.rot.x, v.rot.y, v.rot.z, v.rot.w}, kTeam[sim_.units()[i].owner % 4], v.wheel, v.truck, v.tip * kTipped});
@@ -463,7 +463,8 @@ void Game::render(Renderer& r, bool present) {
         ring(r.decals, m.pos, (3.4f * (1 - t) + 0.5f) * px, w, glm::vec4(glm::vec3(kPick), 1 - t));
         ring(r.decals, m.pos, 0.45f * px, w, glm::vec4(glm::vec3(kPick), 1 - t));
     }
-    for (const Puff& p : puffs_) {
+    if (!leaving() || overCity() || launching()) for (const Puff& p : puffs_) {
+        if (leaving() && !overCity() && p.pos.y < 700) continue; // the city goes on below
         const float t = p.age / p.life, a = p.alpha * std::min(1.f, t * 7) * (1 - t) * (1 - t * 0.4f);
         r.dust.push_back({glm::vec4(p.pos, p.size), {p.rot, a, p.ground, p.seed}});
     }

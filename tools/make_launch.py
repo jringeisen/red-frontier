@@ -10,7 +10,7 @@ R = random.Random(83)
 T, ROCKET, TOWER, DECK, JIB = .30, -2.0, -10.5, 3.2, 56.0
 CUTS = (0, 6.0, 14.5, 22.0, 27.5, 34.0, 42.0) # where the rocket's pieces meet
 HULL = 2.6
-IN_THE_AIR = tuple("rocket%d" % i for i in range(6)) + ("crane_hook", "rocket_frost")
+IN_THE_AIR = tuple("rocket%d" % i for i in range(6)) + ("crane_hook", "rocket_frost", "launch_crane", "launch_arms")
 mat("hull", (0.66, 0.655, 0.63), 0.36, 0, 0, "round"); mat("tiles", (0.030, 0.030, 0.034), 0.62, 0, 0, "slate"); mat("inox", (0.50, 0.505, 0.51), 0.28, 0.85); mat("nozzle", (0.15, 0.125, 0.11), 0.38, 0.85); mat("soot", (0.05, 0.047, 0.045), 0.9)
 mat("cockpit", (0.02, 0.03, 0.04), 0.06); mat("redlamp", (1.0, 0.10, 0.06), 0.4, 0, 3.0); mat("flood", (1.0, 0.95, 0.85), 0.3, 0, 2.6); mat("steelred", (0.29, 0.066, 0.038), 0.6); mat("steelwhite", (0.52, 0.52, 0.50), 0.5); mat("tankwhite", (0.60, 0.60, 0.58), 0.4, 0, 0, "round"); mat("frost", (0.80, 0.84, 0.86), 0.7); mat("line", (0.50, 0.49, 0.46), 0.9)
 M["teamgloss"] = material("team", (0.9, 0.35, 0.08), 0.4)
@@ -104,14 +104,17 @@ def tower():
         if k % 3 == 1: p += [box((.25, .5, .3), (x + w + .2, c * (w - .5), z1 - .4), M["flood"], .03) for c in (-1, 1)]
     p += [b(x - .95, x + .95, -.95, .95, T + .5, H + 2.4, M["ribgrey"], .02), b(x + .95, x + 1.05, -.6, .6, DECK - .85, DECK + 1.4, M["yellow"], .02), b(x + 1.05, x + 1.08, -.03, .03, DECK - .8, DECK + 1.35, M["black"])] # the lift
     p += [b(x - w - .3, x + w + .3, -w - .3, w + .3, H, H + .3, M["steel"], .03)] + ladder(x - w - .25, 1.0, T + .5, H, pi, .5, "yellow")
-    # The crane on top: its beam reaches out over the rocket
-    q = JIB; p += truss((x, 0, H + .3), (x, 0, q + 4.2), 1.9, 1.2, "yellow", 4, .09, 4, .04) + [b(x + .5, x + 2.0, -1.7, -.6, q - .7, q + .9, M["white"], .06), b(x + 1.95, x + 2.03, -1.6, -.7, q - .1, q + .7, M["cockpit"])]
+    return p + tube([(x + 1.6, 1.5, T), (x + 1.6, 1.5, DECK + 20.1), (x + 2.4, .3, DECK + 20.2)], .16, "silver", 8) + tube([(x + 1.6, -1.5, T), (x + 1.6, -1.5, DECK + 9.6), (x + 2.4, -.3, DECK + 9.7)], .16, "silver", 8)
+def launch_crane(): # stands on top of the tower and swings aside before the ship leaves: its axis is the tower's
+    x, H, q = TOWER, 54.0, JIB; p = truss((x, 0, H + .3), (x, 0, q + 4.2), 1.9, 1.2, "yellow", 4, .09, 4, .04) + [b(x + .5, x + 2.0, -1.7, -.6, q - .7, q + .9, M["white"], .06), b(x + 1.95, x + 2.03, -1.6, -.7, q - .1, q + .7, M["cockpit"])]
     for c in (-.55, .55): p += [rod((x - 6.5, c, q), (ROCKET + 2.2, c, q), .10, M["yellow"], 6)]
     p += [rod((x - 6.5, 0, q + 1.15), (ROCKET + 2.0, 0, q + 1.15), .10, M["yellow"], 6)]; L = ROCKET + 2.2 - (x - 6.5); k = 14
     for i in range(k):
         u, v = x - 6.5 + L * i / k, x - 6.5 + L * (i + 1) / k; p += [rod((u, c, q), ((u + v) / 2, 0, q + 1.15), .04, M["yellow"], 5) for c in (-.55, .55)] + [rod(((u + v) / 2, 0, q + 1.15), (v, c, q), .04, M["yellow"], 5) for c in (-.55, .55)] + [rod((v, -.55, q), (v, .55, q), .035, M["yellow"], 5)]
     p += [rod((x, 0, q + 4.2), (ROCKET - .5, 0, q + 1.2), .035, M["cable"], 5), rod((x, 0, q + 4.2), (x - 6.3, 0, q + 1.2), .035, M["cable"], 5), b(x - 6.6, x - 4.6, -.8, .8, q - 1.7, q - .1, M["concretedark"], .04), b(ROCKET - .7, ROCKET + .7, -.65, .65, q - .32, q - .08, M["steel"], .03), rod((x, 0, q + 4.2), (x, 0, q + 7.5), .05, M["steel"], 6), cyl(.16, .3, (x, 0, q + 7.6), M["redlamp"], "Z", 10)]
-    return p + arm(DECK + 9.5, 1.6, m) + arm(DECK + 20.0, 1.6, m) + arm(DECK + CUTS[4] + .35, 2.0, m, True) + tube([(x + 1.6, 1.5, T), (x + 1.6, 1.5, DECK + 20.1), (x + 2.4, .3, DECK + 20.2)], .16, "silver", 8) + tube([(x + 1.6, -1.5, T), (x + 1.6, -1.5, DECK + 9.6), (x + 2.4, -.3, DECK + 9.7)], .16, "silver", 8)
+    return spin(p, 0, -TOWER), []
+def launch_arms(): # so do the arms
+    m = "steelred"; return spin(arm(DECK + 9.5, 1.6, m) + arm(DECK + 20.0, 1.6, m) + arm(DECK + CUTS[4] + .35, 2.0, m, True), 0, -TOWER), []
 def launchsite():
     p = [b(-19.5, 19.5, -19.5, 19.5, -4.6, T - .03, M["concretedark"], .06), b(-19.1, 19.1, -19.1, 19.1, T - .08, T, M["concrete"])]
     seams = [b(-19.1, 19.1, k * 4.8 - .03, k * 4.8 + .03, T - .02, T + .006, M["black"]) for k in range(-3, 4) if k] + [b(k * 4.8 - .03, k * 4.8 + .03, -19.1, 19.1, T - .02, T + .006, M["black"]) for k in range(-3, 4) if k]; p += seams
@@ -165,5 +168,5 @@ def supply_truck(): # with a cold box; its foot is on the road, it drives along 
     for s in (-1, 1): p += [q for x in (-2.7, -1.75, 2.55) for q in (cyl(.48, .32, (x, s * .92, .48), M["rubber"], "Y", 20, .03), cyl(.27, .34, (x, s * .92, .48), M["steel"], "Y", 12))] + [box((.06, .34, .18), (3.45, s * .72, .95), M["lampwarm"], .02), box((.05, .3, .12), (-3.56, s * .85, .9), M["red"], .02), box((.1, .22, .4), (3.1, s * 1.25, 1.8), M["black"], .02)]
     return p, []
 
-ALL = ["launchsite"] + ["rocket%d" % i for i in range(6)] + ["rocket_frost", "crane_hook", "supply_truck"]
+ALL = ["launchsite"] + ["rocket%d" % i for i in range(6)] + ["rocket_frost", "crane_hook", "supply_truck", "launch_crane", "launch_arms"]
 build(wanted or ALL, (PRE + "/" if wanted else OUT) + "launch.glb")

@@ -189,7 +189,7 @@ void Game::updateMeteors(float dt) {
         b.age += dt;
         b.vel.y -= 3.7f * 2.2f * dt; // Mars pulls less than Earth
         b.pos += b.vel * dt;
-        const float g = voyage_ ? 0.3f : ground_.height(std::clamp(b.pos.x, 1.f, 1022.f), std::clamp(b.pos.z, 1.f, 1022.f));
+        const float g = away() && voyage_ ? 0.3f : ground_.height(std::clamp(b.pos.x, 1.f, 1022.f), std::clamp(b.pos.z, 1.f, 1022.f));
         if (b.pos.y < g) { b.pos.y = g; b.vel = b.vel.y < -3 ? glm::vec3(b.vel.x * 0.4f, -b.vel.y * 0.25f, b.vel.z * 0.4f) : glm::vec3(0); }
     }
     std::erase_if(bits_, [](const Bit& b) { return b.age > 14; });
@@ -261,7 +261,7 @@ void Game::milestones(bool tell) {
     if (sim_.hasColony() && chapterOf(sim_, me_) == 4 && once(19, sim_.peopleOf(me_) >= cityCrowd(sim_))) // the city is what it was meant to be
         card_ = {std::to_string(sim_.peopleOf(me_)) + " people on Mars", "They have homes, schools, doctors and more than one thing to eat. The city stands.", "It is ready to look further. Open the Space age: press T.", 0};
     if (const Building* site = sim_.hasColony() ? sim_.launchSite(me_) : nullptr; site && once(20, site->done && sim_.shipStage(me_) == ShipReady))
-        card_ = {"The ship is ready", sim_.team() ? "Built by all of you, with four of your people on board." : "Fuel, food and four of your people are on board.", "Next stop: Titan. The launch comes with the next part of the game; build on as you like.", 0};
+        card_ = {"The ship is ready", sim_.team() ? "Built by all of you, with four of your people on board." : "Fuel, food and four of your people are on board.", sim_.team() ? "Next stop: Titan. Click the launch site: anyone of you can give the word." : "Next stop: Titan. Click the launch site and give the word when you like.", 0};
     if (!sim_.isMatch() || sim_.contest()) return;
     const MatchParams& m = sim_.data().match;
     const i32 crowd = m.people * (sim_.team() ? i32(sim_.players()) : 1);

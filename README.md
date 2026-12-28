@@ -87,8 +87,8 @@ for what is done; the arrow in its corner folds it down to the chapter and the y
 The story has a chapter for every age: Landing (2091), Outpost, Colony, Terraforming, City and Space. A card tells when a new one
 begins. The calendar moves on a year with every day, and faster while the air thickens: about a century passes until it can be
 breathed. Goals are worked out from the state of the game, so older saved games find their place by themselves. The City
-chapter ends with 200 people, and the last one with a ship of your own, ready to go on to Titan. **It cannot take off yet**: the
-launch is the next part of the work.
+chapter ends with 200 people, and the last one with a ship of your own, ready to go on to Titan. You give the word, fly it up
+yourself, and see what became of Earth and Mars. After that Mars goes on for as long as you like. Titan itself cannot be played.
 
 1. Your 4 people have oxygen for 10 minutes. Send rovers to gather: select some, right-click the
    brown regolith heap or the dark metal rocks. Two people in suits get out, dig, carry the pieces
@@ -168,6 +168,10 @@ The meter above the build menu shows how far it has come and what the next chang
   regolith), fuel (6,000 ice), food for the journey (1,000), and four volunteers from your city. Everything flows by itself, and a
   reserve always stays at home; **Pause** on the site's card stops the flow. Taking the site down loses nothing that was given. Played by the
   computer it takes 23 to 32 minutes from the finished site to the finished ship. The numbers are in `data/colony.ini`, `[ship]`.
+- The **launch**: click the finished ship's site, then **Launch the ship**. Only a dust storm or a thunderstorm makes you wait. **Space**
+  starts the engines and drops the first stage; **A** and **D** keep the ship on the green path. Who strays too far simply tries again: the
+  ship and its crew are never lost. The flight can be skipped, and the closing pictures too. The city waits meanwhile. Afterwards the
+  card of the site offers to fly it once more. Matches against rivals are won as before; a rival may launch a ship of its own.
 - A **marina** (City age) stands within 10 m of a lake; rivers and ponds have too few fish. It turns to the water and builds its own
   jetty. Order up to 3 boats there, as you order trucks: they sail out, fish and come home by themselves, and bring 8 food a minute each.
   A lake feeds one boat for every 1,500 m² of water, shared by all colonies: first come, first served. In dust storms and
@@ -271,6 +275,8 @@ Saves from 0.5.0 on can be loaded, older ones cannot.
 - The Space age opens with 150 people for each settlement, counted together. **One launch site and one ship serve everybody.** Every
   settlement gives the full amounts, computers too, once it has reached the Space age; the site's card shows how far each one is.
   Four people go in all, from different settlements. Pause holds back only your own supplies.
+- Anyone can give the word to launch; computers leave it to you. Everybody sees it, and each flies it, or skips it, on their own screen.
+  Mars goes on meanwhile for all.
 - Anyone can light an old relay mast. It stays lit for all.
 - The panel by the small map shows how many people each settlement has, its chapter, and what it lacks.
 - Send supplies: click a building of a partner, then Ice, Regolith or Metals. Each press sends one rover with one load
@@ -366,7 +372,7 @@ macOS may reserve Ctrl+number for switching desktops; Option+number does the sam
 ctest --test-dir build -j 4
 ```
 
-196 tests, two to five minutes on mains power (macOS can slow them several times over on battery): the launch (30 flights by the computer, 400 by imitation players) and the trip, the landing (flown by the computer on 20 maps, and by 400 clumsy imitation players), rules and repeatability, 500 rovers through a gap, 500 rovers across
+200 tests, two to five minutes on mains power (macOS can slow them several times over on battery): the launch (30 flights by the computer, 400 by imitation players) and the trip, the landing (flown by the computer on 20 maps, and by 400 clumsy imitation players), rules and repeatability, 500 rovers through a gap, 500 rovers across
 30 random maps, crews, gathering, placing, building, power, batteries, needs, weather, meteors and repairs, ages, research, drones,
 camera and selection, a graphics check, sound files and mixing, fog, key sites, every way to win and to lose, fair landings on
 16 maps, whole matches between computer colonies at each difficulty, the air, planting, plants that spread, wild grass, dust and rain, lakes and rivers on 60 maps and in whole matches (nobody may drown or be cut off), pumps, fords, marinas and boats (which may not sail over land), airports, flights and cargo (planes may not fly through the ground), what a city needs, playing on after a win, saving and going on
@@ -516,6 +522,7 @@ models sooner. The rules of the game stay the same. The heaviest scene, 500 truc
 - Updating on any other Mac, from GitHub itself, or from an app Apple has checked. On this Mac a signed copy replaced itself
   with a newer one from a local page; a changed image and a changed page were refused, and saved games stayed as they were.
 
+- The launch from Mars flown by a person. It has the same path, wind and time as the launch from Earth.
 - Whether story, launch and trip are fun, and how hard the launch is for a person. The first version was too easy
   for a person, so the path is now less than half as wide and the wind three times as strong. Imitation players lost 2 of 400
   flights; letting go of the keys loses the rocket after 8 seconds.
@@ -574,7 +581,8 @@ notice stays with it. That covers everything made for this game: code, models, s
 | All sounds | Made for this game, `tools/make_sounds.py` | - |
 | Rock models | Made for this game, `tools/make_models.py` | - |
 | Rovers, dump trucks, space suits and people in everyday clothes | Made for this game, `tools/make_living.py` (reuses the parts of `make_port.py`) | - |
-| Rocket, launch tower, city blocks, oil pump, dead tree | Made for this game, `tools/make_earth.py` | - |
+| City blocks, oil pump, dead tree | Made for this game, `tools/make_earth.py` | - |
+| Rocket and launch tower on Earth, the ship to Mars, engines and wings of the ship to Titan | Made for this game, `tools/make_rocket.py` (reuses the parts of the other tools) | - |
 | Earth, Mars, sky, clouds and stars | Calculated while playing, `shaders/earth.frag.hlsl` | - |
 | Drone and drone pad, first versions | Made for this game, `tools/make_drone.py` (after `make_buildings.py`) | - |
 | Water pump | Made for this game, `tools/make_pump.py` (after `make_buildings.py`) | - |
@@ -583,7 +591,7 @@ notice stays with it. That covers everything made for this game: code, models, s
 | Marina, jetty and fishing boat, first versions | Made for this game, `tools/make_marina.py` (after `make_modern.py`) | - |
 | Habitat dome, storage and town houses with real-looking surfaces | Made for this game, `tools/make_real.py` (takes the place of the older models with the same names) | - |
 | All other buildings of the Mars base with real-looking surfaces | Made for this game, `tools/make_base.py` (reuses the parts of `make_real.py`) | - |
-| Launch site, rocket, crane hook and supply truck | Made for this game, `tools/make_launch.py` (reuses the parts of the other tools) | - |
+| Launch site, rocket, crane, its hook, arms and supply truck | Made for this game, `tools/make_launch.py` (reuses the parts of the other tools) | - |
 | City buildings, homes and street lamps with real-looking surfaces | Made for this game, `tools/make_town.py` (reuses the parts of `make_base.py`) | - |
 | Marina, jetty, fishing boats, airport and planes with real-looking surfaces | Made for this game, `tools/make_port.py` (reuses the parts of `make_town.py`) | - |
 | Ice, regolith and ore, the pieces people carry, and the cargo drone with its grab, with real-looking surfaces | Made for this game, `tools/make_outdoors.py` (reuses the parts of `make_living.py`) | - |

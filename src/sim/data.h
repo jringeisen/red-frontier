@@ -59,7 +59,7 @@ enum CityNeed : u8 { CNone, CSchool, CClinic, CFood }; // what new people wait f
 // What the ship to a new world takes from each settlement, and how much a minute flows to it. crew 0: there is no such ship
 enum ShipPart : u8 { ShipMetals, ShipRegolith, ShipIce, ShipFood, kShipParts };
 enum ShipStage : u8 { ShipHull, ShipFuel, ShipProvisions, ShipCrew, ShipReady };
-enum ShipFlow : u8 { ShipNoSite, ShipFlows, ShipShort, ShipPaused, ShipIdle, ShipTooEarly, ShipWaits, ShipDone }; // Short: the stores have nothing to spare. Idle: the site does not work. Waits: for the partners
+enum ShipFlow : u8 { ShipNoSite, ShipFlows, ShipShort, ShipPaused, ShipIdle, ShipTooEarly, ShipWaits, ShipDone, ShipAway }; // Short: the stores have nothing to spare. Idle: the site does not work. Waits: for the partners
 struct ShipParams { std::array<i32, kShipParts> need{}, rate{}; i32 crew = 0, boardTicks = 1, keep = 0; }; // keep: what stays in the stores
 struct ColonyParams {
     ShipParams ship;

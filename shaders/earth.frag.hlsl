@@ -5,11 +5,11 @@ Texture2D shadowMap : register(t0, space2); SamplerComparisonState shadowSmp : r
 Texture2D lamps : register(t1, space2); SamplerState lampSmp : register(s1, space2);
 cbuffer Scene : register(b1, space3) {
     float4x4 invVP;
-    float4 what;     // 1 launch pad, 2 city, 3 dry land, 4 space; height of the camera, km; angle of a pixel; smog
+    float4 what;     // 1 launch pad, 2 city, 3 dry land, 4 space, 5 green Mars; height of the camera, km; angle of a pixel; smog
     float4 where_;   // metres to add to the drawn place; turn of the planets; lamps
-    float4 ball[2];  // planets of radius 1: centre from the camera; 1 for Mars
+    float4 ball[2];  // planets of radius 1: centre from the camera; which one, as in renderer.h
 };
-static const float R = 6371.0, H = 8.0; // km: Earth, and how fast its air thins out
+static float R = 6371.0, H = 8.0; // km: Earth, and how fast its air thins out. Set anew for Mars
 float rnd2(int2 p) { uint2 q = uint2(p); uint n = (q.x * 1597334673u) ^ (q.y * 3812015801u); n = (n ^ (n >> 15)) * 2246822519u; n ^= n >> 13; return float(n & 0xffffffu) / 16777216.0; }
 float rnd3(int3 p) { return rnd2(int2(p.x + p.z * 7919, p.y - p.z * 5381)); }
 float noise2(float2 p) {
@@ -57,9 +57,40 @@ float3 dryLand(float2 m, float px) { // m: metres
     col = lerp(col, float3(0.115, 0.13, 0.055), saturate((fbm(m / 5200.0 + 90.0, px / 5200.0) - 0.56) * 6.0) * 0.6); // what is left of the green
     return col * (0.72 + 0.34 * c + 0.22 * e);
 }
+// Mars with water and life: moss and meadows, woods in the hollows, red rock on the heights, lakes in old craters, rivers
+float3 greenMars(float2 m, float px, out float shine) {
+    float a = fbm(m / 14000.0 + 21.0, px / 14000.0), b = fbm(m / 2300.0 + 4.0, px / 2300.0), c = fbm(m / 260.0, px / 260.0), e = fbm(m / 24.0, px / 24.0);
+    float high = a * 0.68 + b * 0.32;
+    float3 col = lerp(float3(0.085, 0.120, 0.036), float3(0.150, 0.165, 0.060), saturate(b * 2.4 - 0.7));
+    col = lerp(col, float3(0.036, 0.066, 0.022), smoothstep(0.53, 0.60, fbm(m / 1500.0 + 60.0, px / 1500.0)) * 0.9);        // woods
+    col = lerp(col, float3(0.205, 0.128, 0.056), smoothstep(0.545, 0.63, high + (c - 0.5) * 0.12) * 0.90);                  // bare heights
+    col = lerp(col, float3(0.225, 0.165, 0.085), smoothstep(0.58, 0.66, fbm(m / 800.0 + 9.0, px / 800.0)) * 0.45);
+    float wet = smoothstep(0.372, 0.362, high);
+    float line_ = abs(fbm(m / 9000.0 + 70.0, px / 9000.0) - 0.5) * 9000.0, wide = 34.0 + 60.0 * saturate(0.55 - high) * 4.0;   // rivers, where a height is crossed
+    wet = max(wet, smoothstep(wide + px * 1.5, wide * 0.5, line_ * 1.1) * saturate(1.6 - px / 60.0) * smoothstep(0.60, 0.52, high));
+    [unroll] for (int k = 0; k < 2; k++) { // craters: a bright rim, and water in the older ones
+        float cell = k ? 5200.0 : 17000.0; float2 g = m / cell + 0.37; int2 i = int2(floor(g)); float2 f = frac(g);
+        [unroll] for (int y = -1; y <= 1; y++) [unroll] for (int x = -1; x <= 1; x++) {
+            int2 o = int2(x, y), q = i + o + 57 * k; if (rnd2(q + 5) < 0.62) continue;
+            float rad = lerp(0.10, 0.30, rnd2(q + 77)); float2 at = float2(o) + 0.25 + 0.5 * float2(rnd2(q), rnd2(q + 333)) - f;
+            float r = length(at) / rad + (b - 0.5) * 0.35 + (c - 0.5) * 0.10, w = px / (cell * rad);
+            float rim = smoothstep(0.80 - w, 0.95, r) * smoothstep(1.25 + w, 1.0, r);
+            col = lerp(col, float3(0.23, 0.150, 0.085), rim * 0.50); col *= 1.0 - 0.25 * smoothstep(1.0, 0.8, r) * smoothstep(0.5, 0.8, r);
+            if (rnd2(q + 19) < 0.7) wet = max(wet, smoothstep(0.66 + w, 0.62 - w, r));
+        }
+    }
+    float town = smoothstep(560.0 + 160.0 * (c - 0.5), 300.0, length(m)); wet *= 1.0 - town;                               // the city that built the ship
+    float2 street = abs(frac(m / 62.0) - 0.5) * 62.0; float road = smoothstep(27.0 - px, 28.5, max(street.x, street.y));
+    float roof = rnd2(int2(floor(m / 62.0))); float2 yard = abs(frac(m / 31.0) - 0.5) * 31.0;
+    float3 built = lerp(lerp(float3(0.40, 0.38, 0.35), float3(0.27, 0.12, 0.07), step(0.55, roof)), float3(0.13, 0.17, 0.06), smoothstep(8.5, 9.5 + px, max(yard.x, yard.y)));
+    col = lerp(col, lerp(built, float3(0.16, 0.155, 0.15), road), town * step(0.34, roof) * 0.85);
+    shine = wet;
+    return lerp(col * (0.70 + 0.36 * c + 0.24 * e), lerp(float3(0.018, 0.055, 0.060), float3(0.030, 0.085, 0.080), b), wet);
+}
 float3 earthGround(float2 m, float t, float mu, float3 wp, float3 d, float3 sun, out float shine) {
     float px = t * what.z / max(-mu, 0.03) * 0.55;
     shine = 0.0;
+    if (what.x > 4.5) return greenMars(m, px, shine);
     float3 c = dryLand(m, px);
     if (what.x > 2.5) { // the bed of a lake that is gone
         float2 g = m / 2.6 + 0.5 * float2(noise2(m / 3.0), noise2(m / 3.0 + 9.0)); int2 i = int2(floor(g)); float2 f = frac(g); float d1 = 9.0, d2 = 9.0;
@@ -90,6 +121,7 @@ float3 fromEarth(float3 d, float t, out float dark) {
     float h = max(what.y, 0.001), mu = d.y, b = (R + h) * mu, c = h * (2.0 * R + h), disc = b * b - c;
     bool hit = mu < 0.0 && disc > 0.0;
     float3 sun = sunDir.xyz, tr = float3(0.050, 0.115, 0.270), tm = what.w * float3(0.75, 0.95, 1.25);  // blue air, brown smog: straight up
+    if (what.x > 4.5) tr = float3(0.036, 0.066, 0.120);                                // a thinner blue: the ground shows through
     float here = exp(-h / H), low = exp(-h / 1.6), sa = air(sun.y);
     float3 sunlit = sunColor.rgb;                                                       // already reddened by the caller
     // How much air lies along this look
@@ -125,7 +157,7 @@ float3 fromEarth(float3 d, float t, out float dark) {
     col += sky;
     // One layer of clouds, seen from below or from above
     const float hc = 4.5; float cc = (h - hc) * (2.0 * R + h + hc), cd = b * b - cc;
-    if (cd > 0.0 && what.x < 1.5) {
+    if (cd > 0.0 && (what.x < 1.5 || what.x > 4.5)) {
         float tc = h > hc ? (mu < 0.0 ? cc / (-b + sqrt(cd)) : -1.0) : -cc / (b + sqrt(cd));
         if (tc > 0.0 && (h > hc || !hit) && tc < 1800.0) {
             float2 k = km0 + d.xz * tc; float a = cloud(k, tc * what.z / max(abs(mu), 0.05) * 0.5, 0.10);
@@ -138,13 +170,41 @@ float3 fromEarth(float3 d, float t, out float dark) {
     return col;
 }
 float3 turn(float3 p, float a) { float s, c; sincos(a, s, c); return float3(p.x * c - p.z * s, p.y, p.x * s + p.z * c); }
+// Saturn: pale bands, and rings of ice about it
+float3 saturn(float3 C, float3 d, float3 behind) {
+    const float3 N = normalize(float3(-0.20, 0.90, 0.38)); float3 sun = sunDir.xyz, c = behind;
+    float along = dot(C, d), miss2 = dot(C, C) - along * along, px = what.z * max(along, 0.0), hit = 1e9;
+    float cover = along > 0.0 ? saturate((1.0 - sqrt(max(miss2, 0.0))) / max(px, 1e-5) + 0.5) : 0.0;
+    if (cover > 0.0) {
+        hit = along - sqrt(max(1.0 - miss2, 0.0)); float3 n = normalize(d * hit - C); float y = dot(n, N), day = saturate(dot(n, sun));
+        float band = 0.5 + 0.5 * sin(y * 21.0 + 1.3 * sin(y * 47.0)), soft = noise2(float2(y * 34.0, 1.0));
+        float3 g = lerp(float3(0.62, 0.50, 0.33), float3(0.82, 0.72, 0.53), band * 0.6 + soft * 0.4); g = lerp(g, float3(0.45, 0.44, 0.38), smoothstep(0.70, 0.95, abs(y)));
+        float up = dot(sun, N), t = up != 0.0 ? -y / up : -1.0;                                                       // the shadow of the rings
+        if (t > 0.0) { float r = length(n + sun * t); day *= 1.0 - 0.65 * smoothstep(1.24, 1.30, r) * smoothstep(2.27, 2.22, r) * (r > 1.95 && r < 2.03 ? 0.2 : 1.0); }
+        c = lerp(c, g * (day * sunColor.rgb / PI) * (1.0 - 0.35 * pow(1.0 - saturate(dot(n, -d)), 2.0)), cover);
+    }
+    float dn = dot(d, N), t = abs(dn) > 1e-5 ? dot(C, N) / dn : -1.0;
+    if (t > 0.0 && t < hit) {
+        float3 P = d * t - C; float r = length(P), w = px / max(abs(dn), 0.05);
+        float a = smoothstep(1.24 - w, 1.24 + w, r) * smoothstep(2.27 + w, 2.27 - w, r);
+        if (a > 0.0) {
+            float fine = lerp(noise2(float2(r * 95.0, 3.0)), 0.5, saturate(w * 60.0)), coarse = noise2(float2(r * 17.0, 8.0));
+            float thick = lerp(0.28, 0.92, smoothstep(1.50, 1.56, r)) * (0.62 + 0.24 * coarse + 0.24 * fine);
+            thick *= 1.0 - 0.94 * smoothstep(1.945 - w, 1.955, r) * smoothstep(2.035 + w, 2.025, r); thick *= 1.0 - 0.25 * smoothstep(2.02, 2.05, r);
+            float s = dot(P, sun), dark = s < 0.0 ? smoothstep(1.04, 0.98, length(P - sun * s)) : 0.0;
+            c = lerp(c, float3(0.70, 0.62, 0.49) * (0.75 + 0.4 * coarse) * sunColor.rgb * 0.24 * (1.0 - 0.96 * dark), a * saturate(thick));
+        }
+    }
+    return c;
+}
 float3 planet(int k, float3 d, float3 behind) {
-    float3 C = ball[k].xyz; bool mars = ball[k].w > 0.5;
+    float3 C = ball[k].xyz; float what_ = ball[k].w; int kind = int(floor(what_ + 0.001)); bool mars = kind == 1, green = kind == 2, titan = kind == 4; float healed = kind == 5 ? frac(what_) : 0.0;
+    if (kind == 3) return saturn(C, d, behind);
     float along = dot(C, d); if (along <= 0.0) return behind;
     float miss2 = dot(C, C) - along * along, miss = sqrt(max(miss2, 0.0)), px = what.z * along;
     float3 sun = sunDir.xyz, near = normalize(d * along - C);
-    float thick = mars ? 0.010 : 0.022, lit = smoothstep(-0.25, 0.35, dot(near, sun));
-    float3 tint = mars ? float3(1.0, 0.62, 0.38) * 0.25 : float3(0.30, 0.62, 1.30) * 0.9;
+    float thick = titan ? 0.045 : mars ? 0.010 : 0.022, lit = smoothstep(-0.25, 0.35, dot(near, sun));
+    float3 tint = titan ? float3(1.15, 0.72, 0.30) * 0.75 : mars ? float3(1.0, 0.62, 0.38) * 0.25 : float3(0.30, 0.62, 1.30) * 0.9;
     float3 c = behind + tint * lit * sunColor.rgb * 0.16 * exp(-max(miss - 1.0, 0.0) / thick) * step(1.0, miss);
     float cover = saturate((1.0 - miss) / max(px, 1e-5) + 0.5);
     if (cover <= 0.0) return c;
@@ -152,7 +212,25 @@ float3 planet(int k, float3 d, float3 behind) {
     float3 p = turn(n, where_.z * (mars ? 0.6 : 1.0)); float day = saturate(dot(n, sun)), edge = pow(1.0 - saturate(dot(n, -d)), 3.0);
     int fine = px > 0.05 ? 3 : 6;
     float3 g;
-    if (mars) {
+    if (titan) { // haze hides nearly everything: a few dark plains and the seas in the north
+        float a = fbm3(p * 1.7 + 12.0, fine), b = fbm3(p * float3(3.0, 9.0, 3.0) + 2.0, fine);
+        g = lerp(float3(0.74, 0.47, 0.17), float3(0.86, 0.60, 0.26), b);
+        g = lerp(g, float3(0.52, 0.31, 0.11), smoothstep(0.48, 0.60, a) * 0.42); g = lerp(g, float3(0.36, 0.22, 0.10), smoothstep(0.52, 0.58, fbm3(p * 6.0 + 31.0, fine)) * smoothstep(0.45, 0.75, p.y) * 0.6);
+        g = g * (smoothstep(-0.20, 1.0, dot(n, sun)) * sunColor.rgb / PI) + edge * lit * float3(0.95, 0.62, 0.30) * 0.55;
+    } else if (green) {
+        float a = fbm3(p * 2.1 + 3.0, fine), b = fbm3(p * 5.0 + 20.0, fine), e = fbm3(p * float3(14.0, 22.0, 14.0), fine), low = a * 0.75 + b * 0.25;
+        float3 soil = lerp(float3(0.105, 0.150, 0.045), float3(0.215, 0.215, 0.080), saturate(b * 2.4 - 0.7));
+        soil = lerp(soil, float3(0.045, 0.085, 0.028), smoothstep(0.50, 0.62, fbm3(p * 8.0 + 9.0, fine)) * 0.85);
+        soil = lerp(soil, float3(0.40, 0.195, 0.095), smoothstep(0.38, 0.30, low + (e - 0.5) * 0.10) * 0.95) * (0.72 + 0.55 * e);  // red heights
+        float gash = smoothstep(0.030, 0.0, abs(p.y + 0.13 + 0.05 * sin(p.x * 5.0) + (b - 0.5) * 0.10)) * smoothstep(0.75, 0.35, length(p - float3(0.25, -0.12, 0.95)));
+        float sea = max(smoothstep(0.535, 0.545, low - 0.10 * smoothstep(0.1, -0.7, p.y) + 0.05 * smoothstep(0.1, 0.8, p.y)), smoothstep(0.5, 0.8, gash)); // the north lies low; a long lake in the great canyon
+        g = lerp(soil, float3(0.016, 0.052, 0.080), sea); g = lerp(g, float3(0.80, 0.83, 0.86), smoothstep(0.915, 0.94, abs(p.y) + (b - 0.5) * 0.10));
+        float spec = sea * pow(saturate(dot(n, normalize(sun - d))), 60.0) * 0.35;
+        float cl = smoothstep(0.55, 0.74, fbm3(float3(p.x, p.y * 2.2, p.z) * 3.4 + 90.0 + 0.7 * fbm3(p * 5.0, 3), fine)), night = smoothstep(0.10, -0.10, dot(n, sun));
+        g = lerp(g, 0.80, cl * 0.88);
+        float town = (1.0 - sea) * smoothstep(0.60, 0.70, fbm3(p * 7.0 + 41.0, fine)), spark = pow(noise3(p * 210.0), 4.0) * 3.0;           // a few towns
+        g = g * (smoothstep(-0.06, 0.9, dot(n, sun)) * sunColor.rgb / PI) + spec * sunColor.rgb * day + edge * lit * float3(0.34, 0.56, 0.95) * 0.8 + night * town * spark * (1.0 - 0.7 * cl) * float3(1.9, 1.15, 0.5);
+    } else if (mars) {
         float a = fbm3(p * 2.1 + 3.0, fine), b = fbm3(p * 5.0 + 20.0, fine), e = fbm3(p * float3(14.0, 22.0, 14.0), fine);
         g = lerp(float3(0.46, 0.205, 0.095), float3(0.62, 0.34, 0.18), saturate(b * 2.2 - 0.6));
         g = lerp(g, float3(0.175, 0.090, 0.060), smoothstep(0.47, 0.60, a) * 0.85) * (0.75 + 0.5 * e);
@@ -164,13 +242,15 @@ float3 planet(int k, float3 d, float3 behind) {
         float a = fbm3(p * 1.55 + 7.0, fine), b = fbm3(p * 7.0, fine), land = smoothstep(0.485, 0.497, a);
         float3 soil = lerp(float3(0.30, 0.215, 0.125), float3(0.42, 0.33, 0.20), saturate(b * 2.0 - 0.5)); // brown nearly everywhere
         soil = lerp(soil, float3(0.10, 0.125, 0.045), saturate((fbm3(p * 4.0 + 30.0, fine) - 0.55) * 8.0) * 0.55);
+        if (healed > 0.0) soil = lerp(soil, lerp(float3(0.060, 0.115, 0.030), float3(0.130, 0.165, 0.055), saturate(b * 2.0 - 0.5)), smoothstep(0.75 - 0.62 * healed, 0.85 - 0.62 * healed, fbm3(p * 3.2 + 60.0, fine) * 0.7 + 0.15 + 0.25 * (1.0 - abs(p.y)))); // it comes back from a few places
         g = lerp(float3(0.014, 0.042, 0.075), soil, land);
         g = lerp(g, float3(0.75, 0.77, 0.80), smoothstep(0.955, 0.975, abs(p.y) + (b - 0.5) * 0.08));
         float3 hv = normalize(sun - d); float spec = (1.0 - land) * pow(saturate(dot(n, hv)), 60.0) * 0.35;
         float cl = smoothstep(0.52, 0.72, fbm3(float3(p.x, p.y * 2.2, p.z) * 3.2 + 50.0 + 0.7 * fbm3(p * 5.0, 3), fine));
         g = lerp(g, float3(0.72, 0.70, 0.66), cl * 0.85);
+        g = lerp(g, g * float3(0.95, 1.0, 1.06), healed);
         float night = smoothstep(0.10, -0.10, dot(n, sun));
-        float town = land * saturate((fbm3(p * 9.0 + 70.0, fine) - 0.43) * 7.0), spark = pow(noise3(p * 230.0), 3.0) * 2.6 + pow(noise3(p * 95.0), 3.0) * 1.3; // cities without end
+        float town = land * (1.0 - 0.45 * healed) * saturate((fbm3(p * 9.0 + 70.0, fine) - 0.43) * 7.0), spark = pow(noise3(p * 230.0), 3.0) * 2.6 + pow(noise3(p * 95.0), 3.0) * 1.3; // cities without end
         g = g * (smoothstep(-0.06, 0.9, dot(n, sun)) * sunColor.rgb / PI) + spec * sunColor.rgb * day + edge * lit * float3(0.30, 0.55, 1.05) * 0.9 + night * town * spark * (1.0 - 0.7 * cl) * float3(1.9, 1.05, 0.42);
     }
     return lerp(c, g, cover);
@@ -178,7 +258,8 @@ float3 planet(int k, float3 d, float3 behind) {
 float4 main(float4 sp : SV_Position, float2 uv : TEXCOORD0) : SV_Target0 {
     float4 f = mul(invVP, float4(uv * float2(2, -2) + float2(-1, 1), 0.5, 1));
     float3 d = normalize(f.xyz / f.w - camPos.xyz), c;
-    if (what.x > 3.5) {
+    if (what.x > 4.5) { R = 3390.0; H = 10.0; }
+    if (what.x > 3.5 && what.x < 4.5) {
         c = stars(d);
         float s = dot(d, sunDir.xyz); c += sunColor.rgb * (smoothstep(0.99985, 0.9999, s) * 12.0 + pow(saturate(s), 900.0) * 0.9 + pow(saturate(s), 60.0) * 0.03);
         c = planet(0, d, c); c = planet(1, d, c);

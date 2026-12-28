@@ -39,12 +39,25 @@ bool Sim::hullWaits(u8 player) const {
     return site && site->done && c.age >= typeOf(*site).age;
 }
 
+Sim::Launch Sim::canLaunch(u8 player) const {
+    if (colonies_[player].gone) return Launch::Gone;
+    const Building* site = launchSite(player);
+    if (!data_.colony.ship.crew || !site || !site->done || shipStage(player) != ShipReady) return Launch::NotReady;
+    return storm() || thunder() ? Launch::Storm : Launch::Ok;
+}
+void Sim::launch(u8 player) {
+    if (canLaunch(player) != Launch::Ok) return;
+    const u32 site = launchSite(player)->id;
+    for (size_t p = 0; p < colonies_.size(); p++) if (team_ || p == player) { colonies_[p].gone = std::max<u32>(1, tick_); colonies_[p].ship = ShipAway; tell(EventType::ShipLeft, static_cast<u8>(p), site); }
+}
+
 void Sim::stepShip() {
     const ShipParams& s = data_.colony.ship;
     if (!s.crew) return;
     for (size_t i = 0; i < colonies_.size(); i++) {
         Colony& c = colonies_[i];
         const u8 player = static_cast<u8>(i);
+        if (c.gone) { c.ship = ShipAway; continue; }
         c.ship = ShipNoSite;
         const Building* site = launchSite(player);
         if (!site || !site->done || c.out) continue;
@@ -77,11 +90,11 @@ void Sim::stepShip() {
 }
 void Sim::hashShip(Hasher& h) const { // nothing before there is one: older games stay what they were
     for (const Colony& c : colonies_) {
-        bool any = c.sent || c.boarding || c.shipRest;
+        bool any = c.sent || c.boarding || c.shipRest || c.gone;
         for (i64 g : c.given) any = any || g;
         if (!any) continue;
         for (i64 g : c.given) h.add(static_cast<u64>(g));
-        h.add(u64(static_cast<u32>(c.sent)) | u64(static_cast<u32>(c.boarding)) << 32); h.add(u64(c.shipRest));
+        h.add(u64(static_cast<u32>(c.sent)) | u64(static_cast<u32>(c.boarding)) << 32); h.add(u64(c.shipRest) | u64(c.gone) << 1);
     }
 }
 } // namespace rf

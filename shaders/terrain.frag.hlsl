@@ -95,7 +95,7 @@ float4 main(float4 sp : SV_Position, float3 wp : TEXCOORD0, float4 nao : TEXCOOR
     }
     float smoothest = 0.88;
 #ifdef LIVING
-    float2 grown = cover.Sample(coverSmp, xz / 1024.0).rg;
+    float2 grown = cover.Sample(coverSmp, 1.0 - abs(frac(xz / 2048.0) * 2.0 - 1.0)).rg; // beyond the edge the land is a mirror of what lies inside
     float under = deep.Sample(deepSmp, (onMap(xz) + 0.5) / 1024.0).r;
     float far = distance(wp, camPos.xyz);
     float g1 = 0.0;

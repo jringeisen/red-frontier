@@ -26,12 +26,12 @@ struct Atmosphere {                      // light of the moment; as it stands, a
 };
 // Somewhere other than Mars: the whole background is painted by earth.frag, and Mars' ground is left out.
 struct Backdrop {
-    enum Kind { Mars, Pad, City, Dry, Space };
+    enum Kind { Mars, Pad, City, Dry, Space, Home }; // Home: Mars turned green, from the air
     float kind = Mars, height = 0;       // of the camera above the ground, km
     float smog = 0.3f, fire = 0;         // fire: how much the smoke is lit from below
     glm::vec2 shift{0};                  // metres from the drawn world to the real place
     float base = 0;                      // height of the shadows' middle in the drawn world
-    struct Ball { glm::vec3 centre{0, 0, -1e3f}; float mars = 0; } ball[2]; // planets of radius 1, from the camera
+    struct Ball { glm::vec3 centre{0, 0, -1e3f}; float kind = 0; } ball[2]; // planets of radius 1, from the camera. 0 Earth, 1 Mars, 2 green Mars, 3 Saturn, 4 Titan, 5 to 6 Earth growing green
     float spin = 0;
 };
 // A Mars that comes alive. All zero is the red Mars, which then costs nothing extra.

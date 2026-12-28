@@ -13,7 +13,7 @@ using UnitId = u32;
 
 enum class CommandType : u8 { Move = 1, Stop = 2, Gather = 3, Build = 4, Place = 5, Demolish = 6,
     Advance = 7, Research = 8, Train = 9, Handover = 10,
-    Plant = 11, Road = 12, Cargo = 13, Send = 14, Ship = 15 }; // Ship: building 1 keeps the supplies for the ship back, 0 lets them flow. // Send, in a team: units fetch a load of supply building and bring it to the partner's stores object. target: where, building: which PlantKind. Road: building 1 lays a square of road, 0 takes it up. Cargo: object: which airport, building: which supply its planes bring. Handover: the computer runs this colony from now on, building: how well; object 1: a person runs it again.
+    Plant = 11, Road = 12, Cargo = 13, Send = 14, Ship = 15 }; // Ship: building 1 keeps the supplies for the ship back, 0 lets them flow, 2 launches it. // Send, in a team: units fetch a load of supply building and bring it to the partner's stores object. target: where, building: which PlantKind. Road: building 1 lays a square of road, 0 takes it up. Cargo: object: which airport, building: which supply its planes bring. Handover: the computer runs this colony from now on, building: how well; object 1: a person runs it again.
     // next age; object: which research; object: which garage
 struct Command {
     u32 tick = 0;              // executes at the start of this tick (or as soon as possible)
@@ -28,7 +28,7 @@ struct Command {
 template <class A> void archive(A& a, Command& c); // for Writer and Reader
 template <class A> void archive(A& a, Building& b);
 bool savedByTeam(const std::vector<u8>& save); // a look at the first bytes only
-constexpr u32 kSaveVersion = 10; // from 4, of version 0.5.0, on they can be read
+constexpr u32 kSaveVersion = 11; // from 4, of version 0.5.0, on they can be read
 
 enum class UnitState : u8 { Idle, Moving };
 struct Unit {
@@ -159,6 +159,9 @@ public:
     i32 crewShare(u8 player) const;
     bool hullWaits(u8 player) const;                    // for regolith: refineries leave it some
     i32 shipCrew(u8 player) const;                      // on board
+    enum class Launch : u8 { Ok, NotReady, Storm, Gone };
+    Launch canLaunch(u8 player) const;                  // in a team anybody can give the word
+    bool shipGone(u8 player) const { return colonies_[player].gone; }
     i32 crowdFor(const AgeType& a) const { return team_ && a.team ? a.team * static_cast<i32>(colonies_.size()) : a.people; } // people an age needs
     i32 crowdOf(u8 player, const AgeType& a) const { return a.team ? peopleOf(player) : colonies_[player].people; }           // and how many count
     // Matches
@@ -268,6 +271,7 @@ private:
     void stepAirport(Colony& c, u8 player, bool welcome);
     void hashAirports(Hasher& h) const;
     void stepShip();
+    void launch(u8 player);
     void hashShip(Hasher& h) const;
     void tendGarden(const Brain& b, const Amounts& goal);
     bool climateSound() const;

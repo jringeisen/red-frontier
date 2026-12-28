@@ -54,6 +54,7 @@ struct Colony {
     std::array<i64, kShipParts> given{};
     i32 sent = 0, boarding = 0;
     bool shipRest = false;         // the player keeps the supplies for now
+    u32 gone = 0;                  // the step in which the ship took off; 0: not yet. In a team, for everybody
     // Matches only
     bool out = false;              // everyone lost and no more relief: this colony is over
     i32 reliefs = 0;               // relief crews that have come
@@ -91,7 +92,8 @@ enum class EventType : u8 { Refused, Finished, DepositEmpty, Arrived, Lost, Lack
     StageReached, RainSoon, RainBegan, RainOver, WaterCame,
     BoatBuilt,
     PlaneCame, Supplied,
-    ShipGrew };  // object: the launch site; detail: the stage that begins
+    ShipGrew,    // object: the launch site; detail: the stage that begins
+    ShipLeft };  // for everyone whose ship it is; object: the launch site
     // for everyone too. WaterCame: object 0 the first lake, 1 the first river. object: which stage; PlaneCame: object: the airport, detail: how many people. 1 for the first rain ever. detail: thunder. SiteTaken, SiteLost: object: site. GameOver: player is the winner, detail how
 // Supplied: a partner's rover has unloaded. player: who got it; object: how much; detail: which supply + 4 * the sender
 constexpr u8 kNobody = 255;

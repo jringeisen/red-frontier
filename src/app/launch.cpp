@@ -10,8 +10,8 @@ static std::string num(i64 v) { return std::to_string(v); }
 
 void Game::initLaunch(const Renderer& r) {
     for (int i = 0; i < kRocketParts; i++) if ((rocketModel_[size_t(i)] = r.model("rocket" + std::to_string(i))) < 0) fatal("Rocket model missing");
-    frostModel_ = r.model("rocket_frost"); craneModel_ = r.model("crane_hook"); supplyModel_ = r.model("supply_truck");
-    if (std::min({frostModel_, craneModel_, supplyModel_}) < 0) fatal("Launch site model missing");
+    frostModel_ = r.model("rocket_frost"); craneModel_ = r.model("crane_hook"); supplyModel_ = r.model("supply_truck"); jibModel_ = r.model("launch_crane"); armsModel_ = r.model("launch_arms");
+    if (std::min({frostModel_, craneModel_, supplyModel_, jibModel_, armsModel_}) < 0) fatal("Launch site model missing");
 }
 static glm::vec2 turnedBy(glm::vec2 v, int quarter) { for (int i = 0; i < (quarter & 3); i++) v = {v.y, -v.x}; return v; }
 
@@ -45,8 +45,14 @@ void Game::drawLaunch(Renderer& r) {
         const auto piece = [&](int k, float lift) { r.models.push_back({rocketModel_[size_t(k)], world({kRocketX, kRocketDeck + lift, 0}), rot, color, 1, 800, lit, true}); };
         for (int k = 0; k < l.whole; k++) piece(k, 0);
         float hook = kJib - 0.6f;
-        if (l.whole < kRocketParts) { piece(l.whole, l.lift); hook = kRocketDeck + l.lift + kRocketCut[l.whole + 1] + 2.4f; }
-        r.models.push_back({craneModel_, world({kRocketX, hook, 0}), rot, color, 1, kJib - hook, lit, true});
+        // The crane swings aside when the rocket is ready, the arms when the engines are about to burn
+        const bool ready = l.gone || l.stage == ShipReady;
+        const rf::Launch* fly = b.owner == me_ || sim_.team() ? launching() : nullptr;
+        const float arms = !l.gone ? 0.f : fly && fly->part == rf::Launch::Part::Ready ? 0.f : fly && fly->part == rf::Launch::Part::Countdown ? 1 - fly->count / std::max(0.1f, fly->rules().countdown) : 1.f;
+        const auto swing = [&](int model, float by) { const float q = (a + by) / 2; r.models.push_back({model, world({kTowerX, 0, 0}), {0, std::sin(q), 0, std::cos(q)}, color, 1, 800, lit, true}); };
+        swing(jibModel_, ready ? 2.3f : 0.f); swing(armsModel_, 1.9f * arms * arms * (3 - 2 * arms));
+        if (l.whole < kRocketParts && !l.gone) { piece(l.whole, l.lift); hook = kRocketDeck + l.lift + kRocketCut[l.whole + 1] + 2.4f; }
+        if (!ready) r.models.push_back({craneModel_, world({kRocketX, hook, 0}), rot, color, 1, kJib - hook, lit, true});
         if (l.frost > 0.02f) r.models.push_back({frostModel_, world({kRocketX, kRocketDeck, 0}), rot, color, 1, kRocketCut[1] + 10.3f * l.frost, false, true});
         if (lit && air_.lamps > 0) for (const glm::vec2 q : {glm::vec2(8, 0), glm::vec2(-2, 7), glm::vec2(-2, -7), glm::vec2(12, 12)}) { const glm::vec3 p = world({q.x, 0, q.y}); r.lamps.push_back({{p.x, p.z, 15, 0}, {glm::vec3(2.6f, 2.3f, 1.8f) * 0.8f, 0}}); }
         if (!sim_.visible(me_, b.pos)) continue;

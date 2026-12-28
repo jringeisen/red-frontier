@@ -1277,6 +1277,29 @@ void launchPart(Player& first, const std::string& data, u64 seed, uint32_t w, ui
     p.check(bad.empty(), "every card fits" + (bad.empty() ? "" : ": " + bad));
     p.click(g.screenPoint(g.sitePoint(spot) + glm::vec3(5, 1, 5))); p.frames(6); p.check(g.selectedBuilding() == id && g.buttonPoint(178).x < 0, "nothing is left to pause"); p.tap(SDL_SCANCODE_ESCAPE);
     g.setSky(1.5f, false); p.wait(3, never); p.shot("90m_ready_at_night");
+    // The launch: a click on the card, then the player flies
+    p.click(g.screenPoint(g.sitePoint(spot) + glm::vec3(5, 1, 5))); p.frames(6); p.check(g.buttonPoint(179).x > 0, "the card offers the launch"); p.shot("91a_launch_the_ship"); p.check(g.panelsApart(), "beside everything else");
+    p.click(g.buttonPoint(179)); p.wait(1, [&] { return g.leaving(); });
+    const u32 left = sim.tick();
+    p.check(g.leaving() && g.voyagePart() == 1 && sim.shipGone(0), "a click, and the player sits in the rocket"); p.frames(60); p.shot("91b_on_the_pad_in_the_city");
+    p.check(sim.tick() == left, "the city waits meanwhile");
+    p.tap(SDL_SCANCODE_ESCAPE); p.frames(3); p.check(g.flightPaused(), "Escape stops the count"); p.shot("91c_paused"); p.click(g.buttonPoint(144)); p.frames(3); p.check(!g.flightPaused(), "and Go on goes on");
+    p.key(SDL_SCANCODE_SPACE, true); p.frames(2); p.key(SDL_SCANCODE_SPACE, false);
+    p.wait(3.2f, never); p.key(SDL_SCANCODE_D, true);
+    p.check(p.wait(40, [&] { return g.launching() && g.launching()->end == rf::Launch::End::Lost; }), "who strays too far loses the path"); p.key(SDL_SCANCODE_D, false);
+    p.wait(2.2f, never); p.shot("91d_off_the_path"); p.check(sim.shipGone(0) && g.buttonPoint(143).x > 0, "nothing is lost: it is flown again"); p.click(g.buttonPoint(143)); p.frames(3);
+    p.check(g.leaving() && g.launching() && g.launching()->part == rf::Launch::Part::Ready, "from the start");
+    g.autoFly = true;
+    const auto high = [&](float metres, const char* name) { p.wait(60, [&] { return !g.launching() || g.launching()->pos.y >= metres; }); p.shot(name); };
+    high(4, "91e_lift_off"); high(90, "91f_over_the_tower"); high(420, "91g_above_the_city"); high(1000, "91h_into_the_cloud"); high(2300, "91i_green_mars_below"); high(9000, "91j_higher"); high(32000, "91k_the_second_stage"); high(88000, "91l_the_edge_of_space");
+    p.check(p.wait(20, [&] { return g.leaving() && g.voyagePart() == 0; }), "and the closing pictures begin");
+    static const char* const pages[] = {"92a_green_mars", "92b_what_they_leave", "92c_earth_grows_green", "92d_saturn_ahead", "92e_four_go_on"};
+    for (int i = 0; i < 5; i++) { p.check(g.voyagePage() == i, "picture " + std::to_string(i + 1)); p.wait(i == 4 ? 5.f : 3.5f, never); p.shot(pages[i]); p.tap(SDL_SCANCODE_SPACE); p.frames(3); }
+    p.check(!g.leaving() && g.playing() && g.screen() == Game::Screen::None && g.chapterCard() == "On the way to Titan", "then Mars goes on"); p.frames(30); p.shot("92f_back_in_the_city"); p.check(g.panelsApart(), "the card covers nothing"); close();
+    p.wait(3, never); p.check(sim.tick() > left + 40, "and time with it");
+    g.camera().lookAt(toMetres(spot), 120, 0.55f); p.frames(12); p.click(g.screenPoint(g.sitePoint(spot) + glm::vec3(5, 1, 5))); p.frames(6); p.shot("92g_the_empty_pad");
+    p.check(g.buttonPoint(179).x < 0 && g.buttonPoint(180).x > 0, "it can be flown once more"); p.click(g.buttonPoint(180)); p.frames(4); p.check(g.leaving(), "from the card");
+    p.click(g.buttonPoint(150)); p.frames(3); p.check(g.leaving() && g.voyagePart() == 0, "the launch can be skipped"); p.click(g.buttonPoint(150)); p.frames(3); p.check(!g.leaving() && g.playing(), "and the pictures too");
     first.failures += p.failures; first.checks += p.checks;
 }
 
@@ -2061,6 +2084,16 @@ void sharedCity(Player& first, const std::string& data, u64 seed, uint32_t w, ui
         p[1].check(both(150, [&] { return a.sim().shipStage(0) == ShipReady && b.sim().shipStage(1) == ShipReady; }), "both give their share, and the ship is ready for both");
         both(1, [] { return false; }); b.render(first.r, false); p[1].check(b.chapterCard() == "The ship is ready" && a.chapterCard() == b.chapterCard() && a.sim().colony(0).sent == 2 && a.sim().colony(1).sent == 2, "two of the four are Bob's");
         p[1].shot("49c_ready_for_both"); p[1].check(same, "still equal, step by step");
+        // Bob gives the word. Both see it, each flies alone, and Mars goes on meanwhile
+        for (int i = 0; i < 6 && b.selectedBuilding() != site->id; i++) { b.camera().lookAt(toMetres(at2), 130, 0.55f); both(0.2f, [] { return false; }); if (const glm::vec2 q = b.buttonPoint(151); q.x > 0) p[1].click(q); p[1].click(b.screenPoint(b.sitePoint(at2) + glm::vec3(5, 1, 5))); b.render(first.r, false); }
+        p[1].check(b.buttonPoint(179).x > 0, "Bob may launch it"); p[1].click(b.buttonPoint(179));
+        p[1].check(both(5, [&] { return a.leaving() && b.leaving(); }) && a.sim().shipGone(0) && b.sim().shipGone(0), "and the launch begins for both");
+        const u32 then = a.sim().tick(); b.autoFly = true; a.render(first.r, false); p[0].click(a.buttonPoint(150)); a.render(first.r, false);
+        p[0].check(a.leaving() && a.voyagePart() == 0 && b.voyagePart() == 1, "Ann skips the flight, Bob flies it");
+        both(9, [] { return false; }); b.render(first.r, false); p[1].shot("49d_each_flies_alone");
+        p[0].click(a.buttonPoint(150)); p[0].check(!a.leaving() && b.leaving() && a.sim().tick() > then + 120 && b.sim().tick() > then + 120, "Mars goes on for both meanwhile");
+        both(70, [&] { return b.voyagePart() == 0; }); b.render(first.r, false); p[1].click(b.buttonPoint(150)); both(2, [] { return false; });
+        p[1].check(!b.leaving() && b.screen() == S::None && same && a.sim().colony(1).ship == ShipAway, "and both cities are together again, still equal"); b.autoFly = false;
     }
     std::printf("          compared %d times before and %d times after 100%%\n", before, after);
     g[1].reset();

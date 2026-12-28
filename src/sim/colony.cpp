@@ -257,6 +257,7 @@ void Sim::executeColony(const Command& c, const std::vector<size_t>& who) {
         if (const Building* b = findBuilding(c.object); b && b->owner == c.player && c.building < kResources) for (Airfield& f : airfields_) if (f.building == b->id) f.cargo = c.building;
         return;
     }
+    if (c.type == CommandType::Ship && c.building == 2) { launch(c.player); return; }
     if (c.type == CommandType::Ship) { colonies_[c.player].shipRest = c.building ? 1 : 0; return; }
     if (c.type == CommandType::Advance) {
         if (canAdvance(c.player) != Blocked::No) return;

@@ -133,7 +133,7 @@ static Atmosphere lightAt(float t, float storm, float zoom) {
 void Game::updateSky(float dt) {
     const SkyParams& k = sim_.data().sky;
     if (!sim_.hasColony() || (!k.dayTicks && skyTime_ < 0)) { air_ = Atmosphere{}; stormShown_ = 0; return; }
-    float t = skyTime_;
+    float t = leaving() ? 0.62f : skyTime_; // a ship leaves in the afternoon, whenever the word is given
     if (t < 0) {
         const float now = std::fmod(float(sim_.timeOfDay()) + acc_ * kTicksPerSecond, float(k.dayTicks)), sun = float(k.sunTicks);
         t = now < sun ? now / sun : 1 + (now - sun) / std::max(1.f, float(k.dayTicks) - sun);

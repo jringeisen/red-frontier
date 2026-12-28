@@ -32,7 +32,7 @@ inline const char* const kColony[4] = {"Blue colony", "Red colony", "Yellow colo
 inline glm::vec2 halfOf(const BuildingType& t, int turn) { const Vec2i c = t.cells(turn); return glm::vec2(c.x, c.y) * (float(kCellSize) / float(kMetre) / 2); }
 class Game {
 public:
-    enum Action { TakeDown = 100, IdleRovers = 101, Progress = 102, Advance = 103, Train = 104, Rivals = 110, Level = 120, Begin = 130, KeepPlaying = 131, Again = 132, Leave = 133, Volume = 134, Back = 135, MapLess = 136, MapMore = 137, MapRandom = 138, GuideOff = 139, GuideOn = 140, GoalList = 141, CardClose = 151, Tray = 154, MapSize = 155, LandingSkip = 142, LandingRetry, LandingGo, LandingPause, FromEarth, FromLanding, FromMars, VoyagePage, VoyageSkip, PlantKind0 = 160, Cargo0 = 170, Send0 = 174, ShipRest = 178, Study = 200,
+    enum Action { TakeDown = 100, IdleRovers = 101, Progress = 102, Advance = 103, Train = 104, Rivals = 110, Level = 120, Begin = 130, KeepPlaying = 131, Again = 132, Leave = 133, Volume = 134, Back = 135, MapLess = 136, MapMore = 137, MapRandom = 138, GuideOff = 139, GuideOn = 140, GoalList = 141, CardClose = 151, Tray = 154, MapSize = 155, LandingSkip = 142, LandingRetry, LandingGo, LandingPause, FromEarth, FromLanding, FromMars, VoyagePage, VoyageSkip, PlantKind0 = 160, Cargo0 = 170, Send0 = 174, ShipRest = 178, ShipLaunch = 179, ShipAgain = 180, Study = 200,
         InfoBuilding = 300, InfoTech = 340, InfoIce = 380, InfoRegolith, InfoMetals, InfoPower, InfoOxygen, InfoFood, InfoPeople, InfoSky, InfoRover, InfoSite, InfoAir, InfoMoss, InfoBushes, InfoTrees, InfoDrone, CloseInfo = 399,
         OpenMenu = 500, NewGame, Continue, SharedGame, LoadList, OpenSettings, Resume, SaveNow, QuickSave, ToMain, HostGame, JoinGame, TypeName, TypeAddress, StartShared, PageBack, PageOn, ScrollEdge, FullScreen, DeleteNo, CheckUpdates, AutoUpdates,
         SetVolume = 530, SetLarge = 535, SetLow = 537, Computers = 540, Slot = 550, SlotDelete = 560, SlotDeleteYes = 570, FoundGame = 580, KeptShared = 590, Seat0 = 592 }; // 1..n: choose that building type
@@ -151,11 +151,13 @@ public:
     // The landing before a solo match (flight.cpp)
     bool landingOn = false;                   // the way to Mars may be offered
     bool autoFly = false;                     // tests and pictures: the computer steers
+    void leaveNow(int part);                 // of a loaded game whose ship is ready. 0 the closing pictures, 1 the launch
     void flyNow(int part = 3);               // 0 story, 1 launch, 2 trip, 3 landing
     enum class VoyagePart { Story, Launch, Trip };
     bool flightPaused() const;
     int voyagePart() const { return voyage_ ? int(voyage_->part) : flight_ ? 3 : -1; }
     int voyagePage() const { return voyage_ ? voyage_->page : -1; }
+    bool leaving() const { return voyage_ && voyage_->out; }
     const rf::Launch* launching() const { return voyage_ && voyage_->part == VoyagePart::Launch ? &voyage_->launch : nullptr; }
     const Trip* crossing() const { return voyage_ && voyage_->part == VoyagePart::Trip ? &voyage_->trip : nullptr; }
     const rf::Landing* flying() const;        // null when there is none
@@ -247,7 +249,7 @@ private:
     struct ShipLine { std::string who; uint32_t color; std::string text; };
     std::vector<ShipLine> shipLines() const;  // for its card: what has been given
     std::array<int, 6> rocketModel_{};
-    int frostModel_ = -1, craneModel_ = -1, supplyModel_ = -1;
+    int frostModel_ = -1, craneModel_ = -1, supplyModel_ = -1; int jibModel_ = -1, armsModel_ = -1;
     float frostDebt_ = 0;
     std::vector<Flights> flights_;
     u64 flightsFor_ = 0;
@@ -282,8 +284,18 @@ private:
         float dropped = 99, dropAxis = 0;     // the empty stage: seconds since, and where it pointed
         float smokeDebt = 0, crossed = 0;
         bool paused = false;
+        // The ship that leaves Mars: out. low: it is still over the city, which is drawn as it is; higher up the picture is painted
+        bool out = false, low = false;
+        glm::vec3 pad{0, 3, 0};               // where the rocket stands
+        float face = 0;                       // which way the camera looks at it
+        u8 owner = 0;                         // of the site: its colour
     };
-    void startVoyage(int part);
+    void startVoyage(int part, bool out = false);
+    void endVoyage();                         // back to the city
+    float bestView(glm::vec3 pad, float turned) const;      // a side from which nothing hides the rocket
+    glm::vec3 leaning(float a) const;         // which way the rocket points in the picture
+    bool overCity() const { return voyage_ && voyage_->out && voyage_->low; }
+    bool away() const { return flight_ || (voyage_ && !overCity()); } // the match is not in the picture
     void nextPart();
     void nextPage();
     void pressVoyage(int action);
@@ -296,7 +308,7 @@ private:
     std::unique_ptr<Voyage> voyage_;
     VoyageRules voyageRules_;
     void startBeginning();                    // from where the settings say
-    bool coming() const { return flight_ || voyage_; } // nobody is on Mars yet
+    bool coming() const { return flight_ || (voyage_ && !voyage_->out); } // nobody is on Mars yet
     void startLanding();
     void finishLanding(bool clean);
     void pressLanding(int action);

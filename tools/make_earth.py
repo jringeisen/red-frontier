@@ -1,4 +1,4 @@
-# Builds assets/models/earth.glb: what is seen on Earth before the flight, and the rocket.
+# Builds assets/models/earth.glb: what is seen on Earth before the flight. The rocket is in make_rocket.py.
 # Run: Blender -b --factory-startup -P tools/make_earth.py -- <repo dir>
 import bpy, math, random, sys, os
 sys.argv = sys.argv[:sys.argv.index("--") + 2] + ["library"]
@@ -13,62 +13,6 @@ M.update(
     steel=material("steel", (0.45, 0.13, 0.06), 0.6, 0.3), flood=material("flood", (1.0, 0.95, 0.85), 0.3, 0, 7.0))
 
 def bell(z, r, h): return [cyl(r, h, (0, 0, z + h / 2), M["dark"], "Z", 24, 0, r * 0.45)]
-def stage_one():   # 36 m, stands on its engines
-    p = [cyl(4.5, 33, (0, 0, 19.2), M["white"], "Z", 48, 0.05), cyl(4.53, 2.2, (0, 0, 34.0), M["black"], "Z", 48), cyl(4.54, 1.6, (0, 0, 28.0), M["team"], "Z", 48), cyl(4.53, 3.0, (0, 0, 4.4), M["black"], "Z", 48), cyl(4.2, 0.6, (0, 0, 2.6), M["dark"], "Z", 48)]
-    for i in range(7):
-        a = i * math.pi / 3; r = 0 if i == 6 else 2.8
-        p.append(cyl(1.15, 2.4, (math.cos(a) * r, math.sin(a) * r, 1.2), M["dark"], "Z", 20, 0, 0.5))
-    for i in range(4):
-        a = math.pi / 4 + i * math.pi / 2; c, s = math.cos(a), math.sin(a)
-        def slope(v):
-            if v.z > 0 and v.x > 0: v.z -= 4.5
-        p.append(box((3.4, 0.28, 8.0), (c * 5.9, s * 5.9, 6.0), M["black"], 0.05, 1, (0, 0, a), slope))
-        p.append(rod((c * 4.6, s * 4.6, 9), (c * 4.6, s * 4.6, 33), 0.16, M["metal"], 8))
-    p += [cyl(4.4, 3.6, (0, 0, 37.4), M["black"], "Z", 48), cyl(4.5, 0.3, (0, 0, 37.2), M["metal"], "Z", 48)] # around the engine of the second stage
-    for z in (12, 20): p.append(cyl(4.53, 0.12, (0, 0, z), M["metal"], "Z", 48))
-    return p
-def stage_two():   # 24 m: the ship that crosses, with the lander inside its nose
-    p = bell(0.0, 1.9, 3.0)
-    p += [cyl(4.5, 11, (0, 0, 8.0), M["white"], "Z", 48, 0.05), cyl(4.53, 0.9, (0, 0, 3.4), M["black"], "Z", 48), cyl(4.54, 1.0, (0, 0, 12.2), M["team"], "Z", 48)]
-    z, r = 13.5, 4.5 # a pointed nose from rings
-    for k in range(8):
-        t0, t1 = k / 8, (k + 1) / 8; r1 = 4.5 * math.sqrt(max(0, 1 - t1 ** 2.1)) + 0.12 * (1 - t1) * t1
-        h = 10.2 / 8; p.append(cyl(r, h, (0, 0, z + h / 2), M["white"] if k < 6 else M["black"], "Z", 48, 0, max(r1, 0.05))); z += h; r = r1
-    for i in range(10):
-        a = i * math.pi / 5 + 0.2; c, s = math.cos(a), math.sin(a)
-        p.append(box((0.12, 0.8, 0.8), (c * 4.5, s * 4.5, 10.2), M["window"], 0.2, 3, (0, 0, a)))
-    for s in (1, -1): # folded panels along the sides
-        p += [box((0.16, 3.0, 5.2), (s * 4.62, 0, 6.6), M["solar"], 0.02), box((0.12, 3.2, 5.4), (s * 4.56, 0, 6.6), M["metal"], 0.02)]
-    return p
-def wings():       # opened in space, for the ship that crosses
-    p = []
-    for s in (1, -1):
-        p += [rod((s * 4.4, 0, 6.6), (s * 7.5, 0, 6.6), 0.16, M["metal"], 8)]
-        for k in range(3):
-            x = s * (10.2 + k * 5.6); p += [box((5.3, 0.10, 5.6), (x, 0.0, 6.6), M["metal"], 0.02), box((5.1, 0.14, 5.4), (x, 0.0, 6.6), M["solar"], 0.0)]
-            for j in range(1, 4): p.append(box((0.05, 0.18, 5.4), (x - 2.55 + j * 1.275, 0, 6.6), M["metal"], 0))
-    return p
-def tower():       # the launch pad; the rocket stands in the middle, 3 m up
-    p = [box((26, 26, 2.0), (0, 0, 0.2), M["concrete"], 0.3), box((5.5, 5.5, 1.4), (-6.8, 0, 1.6), M["concrete"], 0.1)]
-    for i in range(4):
-        a = math.pi / 4 + i * math.pi / 2; p.append(box((1.4, 1.4, 2.4), (math.cos(a) * 5.2, math.sin(a) * 5.2, 2.0), M["steel"], 0.08, 1, (0, 0, a)))
-    cx, w, H = -13.0, 2.4, 64
-    for sx in (1, -1):
-        for sy in (1, -1): p.append(rod((cx + sx * w, sy * w, 0), (cx + sx * w, sy * w, H), 0.28, M["steel"], 6))
-    for k in range(16):
-        z0, z1 = k * 4, k * 4 + 4
-        for (x0, y0), (x1, y1) in zip([(1, 1), (-1, 1), (-1, -1), (1, -1)], [(-1, 1), (-1, -1), (1, -1), (1, 1)]):
-            a0, a1 = (cx + x0 * w, y0 * w), (cx + x1 * w, y1 * w)
-            p.append(rod((*a0, z1), (*a1, z1), 0.13, M["steel"], 5)); p.append(rod((*(a0 if k % 2 else a1), z0), (*(a1 if k % 2 else a0), z1), 0.10, M["steel"], 5))
-        if k % 2: p.append(cyl(0.28, 0.35, (cx + w, w, z1 - 0.6), M["flood"], "Z", 8))
-    for z in (24, 48): p += [box((5.6, 1.8, 0.3), (-7.8, 0, z), M["metal"], 0.03), box((5.6, 0.1, 1.2), (-7.8, 0.9, z + 0.7), M["steel"], 0), box((5.6, 0.1, 1.2), (-7.8, -0.9, z + 0.7), M["steel"], 0)]
-    p += [rod((cx, 0, H), (cx, 0, H + 9), 0.14, M["metal"], 6), cyl(0.4, 0.6, (cx, 0, H + 9), M["red"], "Z", 10)]
-    for sx in (1, -1): # floodlights on masts
-        for sy in (1, -1):
-            x, y = sx * 34, sy * 30; p.append(rod((x, y, 0), (x, y, 15), 0.25, M["metal"], 6)); b = math.atan2(-y, -x)
-            p.append(box((0.4, 4.0, 1.8), (x, y, 15.6), M["flood"], 0.05, 1, (0, 0.35, b)))
-    for y in (13, 18): p += [cyl(3.2, 9, (24, y * 1.9 - 38, 4.5), M["white"], "Z", 28, 0.8), cyl(3.23, 0.4, (24, y * 1.9 - 38, 6.5), M["black"], "Z", 28)]
-    return p
 def block(w, d, h, wall, step, lit):
     p = [box((w, d, h), (0, 0, h / 2), M[wall], 0.05, 1)]
     n = int(h / step)
@@ -104,7 +48,7 @@ def dead_tree():
     return p
 
 made = []
-for f in (stage_one, stage_two, wings, tower, block_a, block_b, block_c, derrick, dead_tree):
+for f in (block_a, block_b, block_c, derrick, dead_tree):
     o = join(f(), f.__name__ + "_lod0"); made.append((f.__name__, o))
     m = o.modifiers.new("t", "TRIANGULATE"); bpy.context.view_layer.objects.active = o; bpy.ops.object.modifier_apply(modifier="t")
 sc = bpy.context.scene
@@ -112,7 +56,7 @@ bpy.ops.mesh.primitive_plane_add(size=300); plane = bpy.context.object
 sc.render.engine = "CYCLES"; sc.cycles.device = "CPU"; sc.cycles.samples = 24
 w = bpy.data.worlds.new("w"); sc.world = w; w.light_settings.distance = 4; sc.render.bake.target = "VERTEX_COLORS"
 for n, o in made:
-    for q in bpy.data.objects: q.hide_render = q != o and not (q == plane and n not in ("stage_one", "stage_two", "wings"))
+    for q in bpy.data.objects: q.hide_render = q != o and q != plane
     at = o.data.color_attributes.new("Color", "BYTE_COLOR", "CORNER"); o.data.color_attributes.active_color = at
     bpy.ops.object.select_all(action="DESELECT"); o.select_set(True); bpy.context.view_layer.objects.active = o; bpy.ops.object.bake(type="AO")
 bpy.data.objects.remove(plane)
