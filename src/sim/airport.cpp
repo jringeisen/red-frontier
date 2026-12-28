@@ -14,14 +14,14 @@ const Building* Sim::airportOf(u8 player) const {
 }
 i32 Sim::waiting(u8 player) const {
     const Colony& c = colonies_[player];
-    return std::min({c.arriving / (data_.colony.arriveTicks * 100), data_.colony.flightSeats, std::max(0, c.housing - c.people)});
+    return std::min({c.arriving / (data_.colony.arriveTicks * 100), data_.colony.flightSeats, std::max(0, std::min(c.housing, c.limit) - c.people)});
 }
 // People gather for the next plane at the pace at which they would have come one by one
 void Sim::stepAirport(Colony& c, u8 player, bool welcome) {
     const ColonyParams& p = data_.colony;
     const Building& b = *airportOf(player);
     Airfield& f = *std::find_if(airfields_.begin(), airfields_.end(), [&](const Airfield& a) { return a.building == b.id; });
-    const i32 one = p.arriveTicks * 100, room = std::min(p.flightSeats, std::max(0, c.housing - c.people));
+    const i32 one = p.arriveTicks * 100, room = std::min(p.flightSeats, std::max(0, std::min(c.housing, c.limit) - c.people));
     if (welcome) c.arriving = std::min(c.arriving + (100 + c.arrivePct) * (100 + c.perks[PArrive]) / 100, std::max(c.arriving, room * one));
     f.since++;
     const i32 left = f.left(p.flightTicks);

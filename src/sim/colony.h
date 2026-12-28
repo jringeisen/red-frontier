@@ -61,6 +61,10 @@ struct Colony {
     i32 foodCapacity = 0, foodMake = 0, foodUse = 0, buildings = 0, arrivePct = 0;
     i64 energyCapacity = 0;
     std::array<i32, kPerks> perks{}; // percent gained by research
+    i32 taught = 0, cared = 0;     // so many people have a school and a clinic
+    i32 foodOther = 0;             // a minute, from all kinds of food but the biggest
+    i32 limit = INT32_MAX;         // more people than this do not come
+    CityNeed waits = CNone;        // for want of this
     bool has(size_t t) const { return techs >> t & 1; }
     i32 techCount() const { return std::popcount(techs); }
     i32 wholeFood() const { return static_cast<i32>(food / kSupply); }

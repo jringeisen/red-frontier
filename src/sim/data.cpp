@@ -67,6 +67,7 @@ static void parseColony(GameData& d, const std::string& buildingsIni, const std:
         b.store = opt("store", 100000); b.oxygenStore = opt("oxygen_store", 100000); b.oxygenMake = opt("oxygen_make", 10000);
         b.age = opt("age", 4); b.solar = opt("solar_kw", 100000); b.heat = opt("heat_kw", 100000); b.battery = opt("battery_kw_min", 100000);
         b.foodMake = opt("food_make", 10000); b.foodStore = opt("food_store", 100000); b.arrivePct = opt("arrive_pct", 1000); b.terraform = opt("terraform", 1000);
+        b.teach = opt("teach", 100000); b.care = opt("care", 100000);
         b.sight = (s.second.count("sight_m") ? opt("sight_m", 500) : 50) * kMetre;
         b.garage = opt("garage", 1) != 0; b.drones = opt("drones", 1) != 0; b.lab = opt("lab", 1) != 0;
         b.dropOff = opt("drop_off", 1) != 0; b.onIce = opt("on_ice", 1) != 0; b.atWater = opt("at_water", 1) != 0; b.harbour = opt("harbour", 1) != 0; b.airport = opt("airport", 1) != 0;
@@ -109,6 +110,8 @@ static void parseColony(GameData& d, const std::string& buildingsIni, const std:
         } else if (s.first == "airport") { // may be left out
             c.flightTicks = get("flight_s", 60, 600) * kTicksPerSecond; c.flightSeats = get("seats", 1, 100); c.flightCargo = get("cargo", 0, 10000);
             if (c.flightTicks % 2) c.flightTicks++;
+        } else if (s.first == "city") { // may be left out
+            c.cityAge = get("from_age", 0, 255); c.schoolFrom = get("school_people", 0, 100000); c.clinicFrom = get("clinic_people", 0, 100000); c.foodFrom = get("food_people", 0, 100000); c.foodShare = get("food_share_pct", 1, 50);
         } else if (s.first == "road") { // may be left out
             for (size_t r = 0; r < kResources; r++) c.roadCost[r] = get(res[r], 0, 100000);
         } else if (s.first == "boat") { // may be left out

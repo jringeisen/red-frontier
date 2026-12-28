@@ -253,9 +253,14 @@ void Game::chapterBegins(int chapter) {
     if (!storyOn()) return;
     const ChapterText& t = chapterText(chapter);
     card_ = {"Chapter " + std::to_string(chapter + 1) + ": " + t.name, t.won, t.next};
-    goalList_ = false; goalsLeft_ = -1;
+    goalList_ = false;
 }
 void Game::milestones(bool tell) {
+    if (sim_.hasColony() && chapterOf(sim_, me_) + 1 == kChapters && !(warned_ >> 19 & 1)) if (const auto all = goals(); all.back().done()) { // the last chapter ends with a crowd
+        warned_ |= 1u << 19;
+        if (tell) hear(Sound::Win, 0.8f);
+        if (tell && storyOn()) card_ = {std::to_string(sim_.peopleOf(me_)) + " people on Mars", "They have homes, schools, doctors and more than one thing to eat. The city stands.", "It is ready to look further. Build on as you like: the way into space is still to come."};
+    }
     if (!sim_.isMatch() || sim_.contest()) return;
     const MatchParams& m = sim_.data().match;
     const i32 crowd = m.people * (sim_.team() ? i32(sim_.players()) : 1);
@@ -299,8 +304,6 @@ float Game::drawGuide(UiCanvas& ui, float y) {
     int left = 0;
     for (const Goal& g : all) left += !g.done();
     const int chapter = chapterOf(sim_, me_);
-    if (!left && goalsLeft_ > 0 && chapter + 1 == kChapters) card_ = {"The city stands", "Everything this chapter asked for is there.", "Build on as you like: Mars is yours to shape."};
-    goalsLeft_ = left;
     if (!card_.title.empty()) return drawCard(ui, y);
     const float s = uiScale(), pad = 16 * s;
     const float room = size_.x - 2 * pad - (mapWide() ? 0 : 190 * s);

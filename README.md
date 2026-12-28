@@ -86,8 +86,8 @@ for what is done; the arrow in its corner folds it down to the chapter and the y
 
 The story has a chapter for every age: Landing (2091), Outpost, Colony, Terraforming and City. A card tells when a new one
 begins. The calendar moves on a year with every day, and faster while the air thickens: about a century passes until it can be
-breathed. Goals are worked out from the state of the game, so older saved games find their place by themselves. Two more
-parts are planned: a city whose people need more, and a ship of your own to a new world.
+breathed. Goals are worked out from the state of the game, so older saved games find their place by themselves. The City
+chapter ends with 200 people. One more part is planned: a ship of your own to a new world.
 
 1. Your 4 people have oxygen for 10 minutes. Send rovers to gather: select some, right-click the
    brown regolith heap or the dark metal rocks. Two people in suits get out, dig, carry the pieces
@@ -107,7 +107,7 @@ parts are planned: a city whose people need more, and a ship of your own to a ne
 | Outpost | Refinery, habitat dome, rover garage, research lab, drone pad, water pump | Trodden yards, lamps along the pipes |
 | Colony | Landing pad (new people come twice as fast), nuclear reactor (150 kW by day, night and storm), four more things to study | Paved streets, a mast with your flag |
 | Terraforming | Atmosphere plant | The air of the planet thickens fastest now |
-| City (only once the air is at 100%) | Marina, airport; five more things to study: farms grow 50% more, trucks load 50% more, trucks and drones go 20% faster, homes hold 50% more people, new people come 50% faster | Houses, streets and trucks, as described below |
+| City (only once the air is at 100%) | School, clinic, orchard, marina, airport; five more things to study: farms grow 50% more, trucks load 50% more, trucks and drones go 20% faster, homes hold 50% more people, new people come 50% faster | Houses, streets and trucks, as described below |
 
 6. A **habitat dome** brings new people, one every 45 seconds, while there is oxygen to spare.
    A **refinery** turns regolith into metals; a **storage** is a nearer place to unload and holds more.
@@ -157,6 +157,11 @@ The meter above the build menu shows how far it has come and what the next chang
   button with the red cross takes them up again, and a building put on a road takes its place. They are for the looks: trucks do not drive faster on them.
 - **Atmosphere plants** shut down at 100%. Their crews, power and ice are free for other work, no new ones can be built, and air scrubbers
   are no longer studied. The **City age** can begin: it needs 18 buildings, 24 people, 7 studies and supplies. Computer rivals go there too.
+- **A city needs more than homes** (City age). New people wait, and the People display says for what, until there is: from 40 people on
+  a **school**, from 60 a **clinic**, from 80 a **second kind of food**. A school or clinic is enough for 100 people, so past 100 you need
+  two of each. Farms, fishing boats and **orchards** (they turn ice into fruit) are three kinds; the kinds beside the biggest must cover
+  a quarter of what people eat. Nobody dies or leaves for lack of these. Computer players build them too. By day children play in the
+  school yard. The numbers are in `data/colony.ini`, `[city]`, and `data/buildings.ini`.
 - A **marina** (City age) stands within 10 m of a lake; rivers and ponds have too few fish. It turns to the water and builds its own
   jetty. Order up to 3 boats there, as you order trucks: they sail out, fish and come home by themselves, and bring 8 food a minute each.
   A lake feeds one boat for every 1,500 m² of water, shared by all colonies: first come, first served. In dust storms and
@@ -256,7 +261,7 @@ Saves from 0.5.0 on can be loaded, older ones cannot.
 **You settle Mars as one team.** Everybody has a settlement of their own, but nobody wins against anybody:
 
 - You see everything your partners see. A click on a partner's building tells how it is doing.
-- Everybody works on the same air. People count together: 80 for each settlement is a milestone, and the city wants 120 for each.
+- Everybody works on the same air. People count together: 80 for each settlement is a milestone, and the city wants 150 for each. Every settlement needs its own schools, clinics and food.
 - Anyone can light an old relay mast. It stays lit for all.
 - The panel by the small map shows how many people each settlement has, its chapter, and what it lacks.
 - Send supplies: click a building of a partner, then Ice, Regolith or Metals. Each press sends one rover with one load
@@ -352,10 +357,10 @@ macOS may reserve Ctrl+number for switching desktops; Option+number does the sam
 ctest --test-dir build -j 4
 ```
 
-172 tests, two to five minutes on mains power (macOS can slow them several times over on battery): the launch (30 flights by the computer, 400 by imitation players) and the trip, the landing (flown by the computer on 20 maps, and by 400 clumsy imitation players), rules and repeatability, 500 rovers through a gap, 500 rovers across
+181 tests, two to five minutes on mains power (macOS can slow them several times over on battery): the launch (30 flights by the computer, 400 by imitation players) and the trip, the landing (flown by the computer on 20 maps, and by 400 clumsy imitation players), rules and repeatability, 500 rovers through a gap, 500 rovers across
 30 random maps, crews, gathering, placing, building, power, batteries, needs, weather, meteors and repairs, ages, research, drones,
 camera and selection, a graphics check, sound files and mixing, fog, key sites, every way to win and to lose, fair landings on
-16 maps, whole matches between computer colonies at each difficulty, the air, planting, plants that spread, wild grass, dust and rain, lakes and rivers on 60 maps and in whole matches (nobody may drown or be cut off), pumps, fords, marinas and boats (which may not sail over land), airports, flights and cargo (planes may not fly through the ground), playing on after a win, saving and going on
+16 maps, whole matches between computer colonies at each difficulty, the air, planting, plants that spread, wild grass, dust and rain, lakes and rivers on 60 maps and in whole matches (nobody may drown or be cut off), pumps, fords, marinas and boats (which may not sail over land), airports, flights and cargo (planes may not fly through the ground), what a city needs, playing on after a win, saving and going on
 exactly alike, damaged files, shared matches with delays, slow computers, people leaving and nonsense from strangers, a whole opening of 29 minutes on three maps played by commands
 (nobody may be lost), and a playtest that plays by itself with simulated clicks and keys (from landing
 to a small colony with research, then a night and a storm, then meteors, a repair, the reactor, the goals, the chapters and all ages, planting and the first rain, lakes, a pump and a ford, then matches with a win, a defeat and a lost colony, then every menu, saving,
@@ -534,6 +539,8 @@ models sooner. The rules of the game stay the same. The heaviest scene, 500 truc
 - Input by hand with a real mouse or trackpad; the playtest feeds in simulated input.
 
 - Whether a marina or an airport is worth its price to a person: the numbers were only tried with computer colonies.
+- How the needs of the city feel to a person. In six games the computer went from the City age to 200 people in 40 to 73 minutes;
+  in one easy game it had 196 after two hours.
 
 ## Sources and licences
 
@@ -562,6 +569,7 @@ notice stays with it. That covers everything made for this game: code, models, s
 | Drone and drone pad, first versions | Made for this game, `tools/make_drone.py` (after `make_buildings.py`) | - |
 | Water pump | Made for this game, `tools/make_pump.py` (after `make_buildings.py`) | - |
 | Town hall, farm, factory and the other city buildings, street lamps, first versions | Made for this game, `tools/make_modern.py` (after `make_city.py`) | - |
+| School, clinic and orchard | Made for this game, `tools/make_civic.py` (reuses the parts of `make_town.py`) | - |
 | Marina, jetty and fishing boat, first versions | Made for this game, `tools/make_marina.py` (after `make_modern.py`) | - |
 | Habitat dome, storage and town houses with real-looking surfaces | Made for this game, `tools/make_real.py` (takes the place of the older models with the same names) | - |
 | All other buildings of the Mars base with real-looking surfaces | Made for this game, `tools/make_base.py` (reuses the parts of `make_real.py`) | - |

@@ -22,6 +22,8 @@ constexpr int kChapters = 5;
 const ChapterText& chapterText(int chapter);
 int chapterOf(const Sim& s, u8 player);       // 0 .. kChapters - 1
 std::vector<Goal> goalsOf(const Sim& s, u8 player, Told told = {});
+std::string waitsFor(const Sim& s, u8 player); // what a city has to have before anybody else comes; empty: nothing is missing
+i32 cityCrowd(const Sim& s);                  // so many people make the last chapter complete; in a team, all of them together
 int nextGoal(const std::vector<Goal>& goals); // -1: all are reached
 int yearOf(const Sim& s);                     // years go by with the days, and faster while the air thickens
 constexpr int kFirstYear = 2091;

@@ -12,7 +12,7 @@ static const ChapterText kTexts[kChapters] = {
     {"Terraforming", "Can Mars live?",
         "A real community lives here now, but only under glass and in suits.", "Thicken the air. Plants, rain and in the end a breath without a mask will follow."},
     {"City", "Is it a good life?",
-        "Children play outside who have never worn a suit.", "Earth has no room left. Build homes, a harbour and an airport for those who come."}};
+        "Children play outside who have never worn a suit.", "Earth has no room left. A city needs more than homes: schools, doctors and something good to eat."}};
 const ChapterText& chapterText(int c) { return kTexts[std::clamp(c, 0, kChapters - 1)]; }
 
 int chapterOf(const Sim& s, u8 player) { return s.hasColony() ? std::min<int>(s.colony(player).age, kChapters - 1) : 0; }
@@ -24,13 +24,14 @@ int yearOf(const Sim& s) {
 
 static std::string num(i64 v) { return std::to_string(v); }
 
+i32 cityCrowd(const Sim& s) { return s.team() ? 150 * i32(s.players()) : 200; }
 std::vector<Goal> goalsOf(const Sim& s, u8 player, Told told) {
     std::vector<Goal> g;
     if (!s.hasColony()) return g;
     const Colony& c = s.colony(player);
     const GameData& d = s.data();
     const int chapter = chapterOf(s, player);
-    const i64 crowd = s.team() ? 120 * i64(s.players()) : 120; // in a team the city is everybody's
+    const i64 crowd = cityCrowd(s);
     i64 room = 0;
     for (size_t p = 0; p < s.players(); p++) if (s.team() || p == player) room += std::max(s.colony(u8(p)).housing, s.colony(u8(p)).people); // homes are few for a moment while taller ones go up
     const std::string all = s.team() ? ", all of you together" : "";
@@ -87,9 +88,15 @@ std::vector<Goal> goalsOf(const Sim& s, u8 player, Told told) {
     } else {
         bool tall = false; // or not in these rules
         for (size_t i = 0; i < d.techs.size(); i++) tall = tall || (d.techs[i].id == "tall" && !c.has(i));
-        reach("Make room for " + num(crowd) + " people" + all, tall ? "More homes, or study Tall houses: they hold half as many again" : "A free home and enough food, and somebody will come", room, crowd, "dome");
+        build("school", "Build a school", "Families wait until there is one. Each is enough for 100 people");
+        reach("Build homes for 80 people", "The first families are on their way", std::max(c.housing, c.people), 80, "dome");
+        build("clinic", "Build a clinic", "Past 60 people a city needs doctors. Each clinic is enough for 100");
+        if (const ColonyParams& p = d.colony; p.cityAge != 255 && p.foodUse) reach("Bring in a second kind of food", "Past 80 people farms alone will not do: plant orchards or send out fishing boats", c.foodOther, i64(p.foodFrom) * p.foodUse * p.foodShare / 100, "orchard");
         build("airport", "Build an airport", "People come by plane in groups, and cargo comes free");
         if (!s.waterPlan().lakes().empty()) build("marina", "Build a marina beside a lake", "Fishing boats bring food without using up ice");
+        build("school", "Build a second school", "For more than 100 people one is not enough", 2);
+        build("clinic", "Build a second clinic", "For more than 100 people one is not enough", 2);
+        reach("Make room for " + num(crowd) + " people" + all, tall ? "More homes, or study Tall houses: they hold half as many again" : "A free home and enough food, and somebody will come", room, crowd, "dome");
         reach("Grow to " + num(crowd) + " people" + all, "Everyone who finds a home here has left a crowded Earth behind", s.peopleOf(player), crowd, "", true);
     }
     if (next && chapter + 1 < kChapters) {
@@ -111,6 +118,16 @@ std::vector<Goal> goalsOf(const Sim& s, u8 player, Told told) {
         g.push_back(std::move(a));
     }
     return g;
+}
+std::string waitsFor(const Sim& s, u8 player) {
+    if (!s.hasColony()) return "";
+    const Colony& c = s.colony(player);
+    switch (c.waits) {
+    case CSchool: return c.taught ? "New people wait for one more school" : "New people wait for a school";
+    case CClinic: return c.cared ? "New people wait for one more clinic" : "New people wait for a clinic";
+    case CFood: return c.foodOther ? "New people wait for more of another food: orchards or fishing boats" : "New people wait for a second kind of food: an orchard or fishing boats";
+    default: return "";
+    }
 }
 int nextGoal(const std::vector<Goal>& g) {
     for (const bool wait : {false, true}) for (size_t i = 0; i < g.size(); i++) {

@@ -127,8 +127,44 @@ std::vector<glm::vec2> Game::residentsOut() const {
     for (const Resident& r : residents_) if (residentAt(r, p, f, w)) v.push_back(p);
     return v;
 }
+static const glm::vec3 wear[] = {{0.62f, 0.10f, 0.08f}, {0.75f, 0.50f, 0.08f}, {0.10f, 0.32f, 0.14f}, {0.08f, 0.16f, 0.42f}, {0.36f, 0.12f, 0.34f}, {0.60f, 0.58f, 0.52f}, {0.06f, 0.34f, 0.38f}};
+// Children in the yard of a school by day, when it does not rain. Where they are follows from the clock alone
+void Game::drawChildren(Renderer& r) {
+    children_ = 0;
+    if (!city_.open() || sim_.night() || sim_.raining() || sim_.storm() || sim_.thunder()) return;
+    const float now = float(double(sim_.tick() % (kTicksPerSecond * 86400)) / kTicksPerSecond + double(acc_));
+    for (const Building& b : shown_) {
+        if (!sim_.typeOf(b).teach || !b.done || b.running != Running::Working || !sim_.visible(me_, b.pos) || !cam_.visible(sitePoint(b.pos), 12)) continue;
+        const glm::vec2 c = toMetres(b.pos);
+        const float floor = baseHeight(b) + 0.18f;    // as in tools/make_civic.py, which has y the other way round
+        const auto put = [&](glm::vec2 at, glm::vec2 face, float up, float step, u32 who) {
+            children_++;
+            for (int i = 0; i < (b.turn & 3); i++) at = {at.y, -at.x}, face = {face.y, -face.x};
+            const float yaw = -std::atan2(face.y, face.x);
+            r.people.push_back({{c.x + at.x, floor + up, c.y + at.y}, {0, std::sin(yaw / 2), 0, std::cos(yaw / 2)}, wear[who * 3 % std::size(wear)], step, 1 + int(who % 2), 0.62f + 0.05f * float(who % 3)});
+        };
+        const auto dice = [&](u32 n, u32 k) { u32 h = (n * 73856093u) ^ (k * 19349663u) ^ (b.id * 83492791u); h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15; return float(h % 1000) / 1000.f; };
+        for (u32 k = 0; k < 6; k++) { // they run from place to place on the open middle of the yard, and stop for a breath
+            constexpr float leg = 3.2f;
+            const float t = now / leg + float(k) * 0.37f;
+            const u32 n = u32(t);
+            const auto spot = [&](u32 i) { return glm::vec2(1.9f + 3.7f * dice(i, k * 2), -1.8f + 3.3f * dice(i, k * 2 + 1)); };
+            const glm::vec2 from = spot(n), to = spot(n + 1), way = to - from;
+            const float far = glm::length(way), go = std::min(1.f, (t - float(n)) * 1.35f), at = go * far;
+            const bool runs = go < 1 && far > 0.3f;
+            const float beat = std::fmod(at * 5.2f + float(k), glm::two_pi<float>());
+            put(from + way * go, far > 0.01f ? way / far : glm::vec2(1, 0), runs ? 0.10f * std::abs(std::cos(beat)) : 0, runs ? 10 + beat : 0, k + b.id);
+        }
+        { // one hops along the chalk squares and back
+            const float t = std::fmod(now * 1.6f + float(b.id), 10.f), i = t < 5 ? t : 10 - t, h = i - std::floor(i);
+            put({-0.35f, 6.3f - i * 0.46f}, {0, t < 5 ? -1.f : 1.f}, 0.8f * h * (1 - h), 0, 7 + b.id);
+        }
+        put({5.6f, -5.35f}, {0.2f, 1}, 1.45f, 0, 8 + b.id);   // one looks down from the top of the slide
+        put({5.45f, 2.9f}, {-1, 0.1f}, 0, 0, 9 + b.id);       // and one stands at the sand
+    }
+}
 void Game::drawResidents(Renderer& r) {
-    static const glm::vec3 wear[] = {{0.62f, 0.10f, 0.08f}, {0.75f, 0.50f, 0.08f}, {0.10f, 0.32f, 0.14f}, {0.08f, 0.16f, 0.42f}, {0.36f, 0.12f, 0.34f}, {0.60f, 0.58f, 0.52f}, {0.06f, 0.34f, 0.38f}};
+    drawChildren(r);
     glm::vec2 q, face; float walked;
     for (const Resident& one : residents_) {
         if (!residentAt(one, q, face, walked) || !sim_.visible(me_, toSim(q))) continue;

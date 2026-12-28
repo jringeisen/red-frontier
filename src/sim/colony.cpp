@@ -572,6 +572,8 @@ void Sim::stepEconomy(Colony& c, u8 player) {
     // Who can run? Crews go to the oldest buildings first.
     // Buildings leave everyone two minutes of drinking water.
     const std::array<i64, kResources> spareStock{c.stock[Ice] - i64(c.people) * data_.colony.waterUse * 2 * kSupply, c.stock[Regolith], c.stock[Metals]};
+    c.taught = c.cared = 0;
+    std::array<i32, 3> kinds{}; // what farms, orchards and boats can bring a minute; also while the stores are full or a storm keeps the boats in
     for (Building& b : buildings_) {
         if (b.owner != player || !b.done) continue;
         const BuildingType& t = typeOf(b);
@@ -591,7 +593,7 @@ void Sim::stepEconomy(Colony& c, u8 player) {
         // Something that makes both air and food stops only when both are full
         const i64 full = was == Running::Full ? 95 : 100, reserve = was == Running::Saving ? 8 : 9; // percent; half minutes
         const bool airFull = c.oxygen >= c.oxygenCapacity * kSupply * full / 100, foodFull = !t.foodMake || !data_.colony.foodUse || c.food >= c.foodCapacity * kSupply * full / 100;
-        bool room = !(t.oxygenMake && airFull && foodFull) && !(port && !b.queue && c.food >= c.foodCapacity * kSupply * full / 100);
+        bool room = !(t.oxygenMake && airFull && foodFull) && !(t.orchard() && c.food >= (c.foodCapacity * kSupply - i64(c.people) * data_.colony.foodUse * 1000) * full / 100) && !(port && !b.queue && c.food >= c.foodCapacity * kSupply * full / 100);
         for (size_t r = 0; r < kResources; r++) {
             if (t.use[r] && spareStock[r] < t.use[r] * i64(1000) + more(Running::NoInput)) input = false;
             if (t.make[r] && c.stock[r] >= c.capacity * kSupply - more(Running::Full)) room = false;
@@ -599,8 +601,10 @@ void Sim::stepEconomy(Colony& c, u8 player) {
         if (!room) b.running = Running::Full;
         else if (!input) b.running = Running::NoInput;
         else if (t.use[Regolith] && c.stock[Regolith] < data_.colony.saveRegolith * kSupply + more(Running::Saving)) b.running = Running::Saving;
-        else if (t.oxygenMake && c.stock[Ice] < data_.colony.saveIce * kSupply + more(Running::Saving) && (breathable() || c.oxygen > i64(c.people) * data_.colony.oxygenUse * reserve * kSupply / 2) && c.food >= i64(c.people) * data_.colony.foodUse * reserve * kSupply / 2) b.running = Running::Saving;
+        else if ((t.oxygenMake || t.foodMake) && c.stock[Ice] < data_.colony.saveIce * kSupply + more(Running::Saving) && (breathable() || c.oxygen > i64(c.people) * data_.colony.oxygenUse * reserve * kSupply / 2) && c.food >= i64(c.people) * data_.colony.foodUse * reserve * kSupply / 2) b.running = Running::Saving;
         else { c.powerUse += t.powerUse + (dark ? t.heat : 0); c.arrivePct += t.arrivePct; }
+        if (b.running == Running::Working) { c.taught += t.teach; c.cared += t.care; }
+        if (b.running != Running::NoInput) { kinds[t.orchard()] += t.foodMake * (100 + c.perks[PFood]) / 100; kinds[2] += boats * data_.colony.boatFood; }
     }
     if (data_.colony.dronePower) for (const Unit& u : units_) if (u.owner == player && flies(u) && u.work.job != Job::None && !u.grounded) c.powerUse += data_.colony.dronePower;
     // Too little power slows everything down by the same share.
@@ -637,6 +641,15 @@ void Sim::stepEconomy(Colony& c, u8 player) {
     c.oxygenUse = breathable() ? 0 : static_cast<i32>(i64(c.people) * data_.colony.oxygenUse * (100 - std::min(90, c.perks[POxygen])) / 100);
     c.foodUse = static_cast<i32>(i64(c.people) * data_.colony.foodUse);
     c.food = std::max<i64>(0, c.food - i64(c.foodUse) * 1000);
+    // A city that lacks something still keeps everybody, but nobody new comes
+    c.foodOther = kinds[0] + kinds[1] + kinds[2] - *std::max_element(kinds.begin(), kinds.end());
+    c.limit = INT32_MAX; c.waits = CNone;
+    if (const ColonyParams& p = data_.colony; c.age >= p.cityAge) {
+        const std::array<i32, 3> most{std::max(p.schoolFrom, c.taught), std::max(p.clinicFrom, c.cared), p.foodUse ? std::max(p.foodFrom, c.foodOther * 100 / (p.foodShare * p.foodUse)) : INT32_MAX};
+        const size_t first = static_cast<size_t>(std::min_element(most.begin(), most.end()) - most.begin());
+        c.limit = most[first];
+        if (c.people >= c.limit) c.waits = static_cast<CityNeed>(CSchool + first);
+    }
     c.stock[Ice] = std::max<i64>(0, c.stock[Ice] - i64(c.people) * data_.colony.waterUse * 1000);
     c.oxygen = std::max<i64>(0, c.oxygen - i64(c.oxygenUse) * 1000);
 }
@@ -666,7 +679,7 @@ void Sim::stepColony() {
         // lost, a relief crew comes with its own supplies, so a colony can always recover.
         const bool relief = c.people == 0;
         if (relief && match_ && !team_ && c.reliefs >= data_.match.relief) continue; // stepMatch ends this colony
-        const bool welcome = relief || (c.people < c.housing && (breathable() || c.oxygen * 4 > c.oxygenCapacity * kSupply) && c.speed >= 500 && (!p.foodUse || c.food > i64(c.people) * kSupply) && met[NWater]);
+        const bool welcome = relief || (c.people < std::min(c.housing, c.limit) && (breathable() || c.oxygen * 4 > c.oxygenCapacity * kSupply) && c.speed >= 500 && (!p.foodUse || c.food > i64(c.people) * kSupply) && met[NWater]);
         if (!relief) if (const Building* a = airportOf(player)) {
             if (a->running == Running::Working || airfield(a->id)->coming) { stepAirport(c, player, welcome); stepProgress(c, player); continue; }
             for (Airfield& f : airfields_) if (f.building == a->id) f.since++;

@@ -18,7 +18,7 @@ struct ModelDraw {
     bool street = false;                 // stands in a city: its slab is concrete, not baked red soil
 };
 // One person. look: 0 in a space suit, 1 and 2 in everyday clothes. step: 10 * pose (0 stand, 1 walk, 2 dig, 3 carry) + 0..2 pi
-struct PersonDraw { glm::vec3 pos; glm::vec4 rot; glm::vec3 color; float step; int look = 0; };
+struct PersonDraw { glm::vec3 pos; glm::vec4 rot; glm::vec3 color; float step; int look = 0; float size = 1; }; // size: children are smaller
 struct Lamp { glm::vec4 a, b; };         // x,z, reach, 1 = headlight; colour, direction
 struct Atmosphere {                      // light of the moment; as it stands, a clear late afternoon
     glm::vec3 sunDir{-0.80f, 0.47f, -0.42f}, sun = glm::vec3(1.0f, 0.80f, 0.62f) * 5.2f, low{0.80f, 0.52f, 0.33f}, high{0.30f, 0.20f, 0.145f}, ambient{1};

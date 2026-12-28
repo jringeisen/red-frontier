@@ -62,6 +62,7 @@ public:
     void setSky(float time, bool storm) { skyTime_ = time; skyStorm_ = storm; } // pictures: fixes the drawn sky. 0..1 day, 1..2 night
     int peopleOut() const;
     int suitsOut() const { int n = 0; for (const View& v : views_) for (const auto& c : v.crew) n += c.what != 0 && !c.look; return n; }
+    int childrenOut() const { return children_; } // in the last picture
     std::vector<glm::vec2> residentsOut() const;  // where they are
     int boatsOut() const;                         // at sea just now
     std::vector<glm::vec2> boatsAt() const;
@@ -213,6 +214,8 @@ private:
     void tickResidents();
     bool residentAt(const Resident& r, glm::vec2& p, glm::vec2& face, float& walked) const;
     void drawResidents(Renderer& r);
+    void drawChildren(Renderer& r);
+    int children_ = 0;
     std::vector<Resident> residents_;
     Streets streets_;
     u64 streetsFor_ = 0;
@@ -380,7 +383,6 @@ private:
     float drawCard(UiCanvas& ui, float y);
     struct { std::string title, text, next; float age = 0; } card_;
     bool goalList_ = false;                   // all goals of the chapter are shown
-    int goalsLeft_ = -1;                      // when last drawn; -1: not known yet
     // garden.cpp: planting, the air meter, news of the climate
     void startPlanting(u8 kind);
     void nextPlant();
@@ -433,6 +435,9 @@ private:
     float drawSiteCard(UiCanvas& ui);         // panel for a selected building or deposit; 0 if none is selected
     void startPlacing(u8 type);
     std::vector<u8> onOffer() const;          // building types of the menu, by age
+    struct MenuKey { SDL_Scancode key; const char* label; };
+    static constexpr MenuKey kMenuKeys[] = {{SDL_SCANCODE_1, "1"}, {SDL_SCANCODE_2, "2"}, {SDL_SCANCODE_3, "3"}, {SDL_SCANCODE_4, "4"}, {SDL_SCANCODE_5, "5"}, {SDL_SCANCODE_6, "6"}, {SDL_SCANCODE_7, "7"}, {SDL_SCANCODE_8, "8"}, {SDL_SCANCODE_9, "9"}, {SDL_SCANCODE_0, "0"},
+        {SDL_SCANCODE_MINUS, "-"}, {SDL_SCANCODE_EQUALS, "="}, {SDL_SCANCODE_BACKSLASH, "\\"}, {SDL_SCANCODE_RIGHTBRACKET, "]"}, {SDL_SCANCODE_LEFTBRACKET, "["}, {SDL_SCANCODE_SEMICOLON, ";"}, {SDL_SCANCODE_APOSTROPHE, "'"}, {SDL_SCANCODE_COMMA, ","}};
     void chooseBuilding(size_t n) { const auto all = onOffer(); if (n && n <= all.size()) startPlacing(all[n - 1]); } // the n-th of the menu
     void placeHere(bool again);
     void press(int action);
@@ -476,7 +481,7 @@ private:
     struct Message { std::string text; float age; bool warn; int times = 1; float life() const { return warn ? 9.f : 7.f; } };
     std::vector<Button> buttons_;
     std::vector<Message> messages_;
-    struct Held { std::string text; uint32_t color = 0; float until = 0; } held_[2]; // oxygen and battery warnings
+    struct Held { std::string text; uint32_t color = 0; float until = 0; } held_[3]; // about oxygen, batteries and what new people wait for
     std::vector<int> buildingModel_;          // per building type
     std::vector<float> buildingTop_;
     City city_;
@@ -523,7 +528,7 @@ private:
     std::vector<Bit> bits_;                   // stones thrown up by a meteor
     std::vector<glm::vec2> scorches_;
     float smokeDebt_ = 0;
-    void clearMars() { townFor_ = 0; townAge_.clear(); bits_.clear(); scorches_.clear(); burst_.age = 99; falling_ = goalList_ = false; card_ = {}; goalsLeft_ = -1; greenShown_ = 0; plantsSeen_.clear(); grass_ = {}; turf_.clear(); grassAir_ = -1; greenFor_ = livingFor_ = 0; wetSent_ = brooksFound_ = false; brooks_.clear(); planting_ = 0; stroke_ = false; seeds_.clear(); sownOut_ = 0; cam_.shake = {}; }
+    void clearMars() { townFor_ = 0; townAge_.clear(); bits_.clear(); scorches_.clear(); burst_.age = 99; falling_ = goalList_ = false; card_ = {}; greenShown_ = 0; plantsSeen_.clear(); grass_ = {}; turf_.clear(); grassAir_ = -1; greenFor_ = livingFor_ = 0; wetSent_ = brooksFound_ = false; brooks_.clear(); planting_ = 0; stroke_ = false; seeds_.clear(); sownOut_ = 0; cam_.shake = {}; }
     bool falling_ = false;                    // its sound has begun
     u64 pipesFor_ = 0;
     u8 placing_ = 0, turn_ = 0;               // building type being placed; 0 none

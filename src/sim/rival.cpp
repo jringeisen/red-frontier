@@ -40,6 +40,7 @@ void Sim::think(Brain& b) {
     i32 use = 0, heat = 0, steady = 0, store = 0, iceUse = c.people * data_.colony.waterUse, iceMake = 0, housing = 0, crew = 0, sites = 0;
     const Building *garage = nullptr, *dronePad = nullptr, *port = nullptr;
     i32 fish = 0; // food a minute from its boats
+    i32 teach = 0, care = 0;
     std::vector<Vec2i> drops;
     const bool open = breathable();
     // The next age, once the air allows it
@@ -54,6 +55,7 @@ void Sim::think(Brain& b) {
         if (open && t.terraform && o.type) continue; // shut down for good
         use += t.powerUse; heat += t.heat; crew += t.crew;
         iceUse += t.use[Ice]; iceMake += t.make[Ice];
+        teach += t.teach; care += t.care;
         if (t.dropOff) drops.push_back(o.pos);
         if (o.done && t.garage) garage = &o;
         if (o.done && t.drones) dronePad = &o;
@@ -80,6 +82,7 @@ void Sim::think(Brain& b) {
     const auto allowed = [&](i32 t) { return t >= 0 && data_.buildings[static_cast<size_t>(t)].age <= c.age; };
     const i32 solar = kind([](const BuildingType& t) { return t.solar > 0; }), battery = kind([](const BuildingType& t) { return t.battery > 0; });
     const i32 green = kind([](const BuildingType& t) { return t.foodMake > 0; }), dome = kind([](const BuildingType& t) { return t.housing > 0; });
+    const i32 orchard = kind([](const BuildingType& t) { return t.orchard(); }), school = kind([](const BuildingType& t) { return t.teach > 0; }), clinic = kind([](const BuildingType& t) { return t.care > 0; });
     const i32 stores = kind([](const BuildingType& t) { return t.dropOff; }), digger = kind([](const BuildingType& t) { return t.onIce; });
     const i32 plant = kind([](const BuildingType& t) { return t.terraform > 0; }), pad = kind([](const BuildingType& t) { return t.arrivePct > 0 && !t.airport; }), airport = kind([](const BuildingType& t) { return t.airport; });
     const i32 roost = kind([](const BuildingType& t) { return t.drones; });
@@ -90,6 +93,14 @@ void Sim::think(Brain& b) {
     const auto at = [&](i32 t) -> const BuildingType& { return data_.buildings[static_cast<size_t>(t)]; };
     const auto amount = [&](i32 t) { return t < 0 ? 0 : have[static_cast<size_t>(t)]; };
     const i32 base = data_.buildings[0].powerMake + steady;
+    // What a city will soon need: before more homes, or they would stay empty
+    const i32 fruit = orchard < 0 ? 0 : amount(orchard) * at(orchard).foodMake, soon = c.people + 10;
+    i32 lacks = -1;
+    if (const ColonyParams& p = data_.colony; c.age >= p.cityAge && c.people >= crew) {
+        if (allowed(school) && soon > std::max(p.schoolFrom, teach)) lacks = school;
+        else if (allowed(clinic) && soon > std::max(p.clinicFrom, care)) lacks = clinic;
+        else if (allowed(orchard) && soon > p.foodFrom && (fruit * (100 + c.perks[PFood]) / 100 + fish) * 100 < soon * p.foodUse * p.foodShare) lacks = orchard;
+    }
     const bool started = b.step >= 4; // the first few buildings follow the plan strictly
     if (started) {
         // Enough sun for a whole day and night, and batteries for the night and a storm
@@ -97,7 +108,7 @@ void Sim::think(Brain& b) {
         const i64 perDay = i64(use + (heat * (day - up)) / day - base) * day / up * 5 / 4;
         const i64 night = i64(use + heat - base) * (day - up) / (60 * kTicksPerSecond);
         // Greenhouses for the oxygen people need; once they can breathe outside, for the food alone
-        if (green >= 0 && i64(c.people + 3) * (open ? data_.colony.foodUse : data_.colony.oxygenUse) > i64(amount(green)) * (open ? at(green).foodMake : at(green).oxygenMake) + (open ? fish : 0)) want = green;
+        if (green >= 0 && i64(c.people + 3) * (open ? data_.colony.foodUse : data_.colony.oxygenUse) > i64(amount(green)) * (open ? at(green).foodMake : at(green).oxygenMake) + (open ? fish + fruit : 0)) want = lacks == orchard ? orchard : green;
         else if (solar >= 0 && sky.dayTicks && perDay > i64(amount(solar)) * at(solar).solar * (100 + c.perks[PSolar]) / 100) want = solar;
         else if (battery >= 0 && sky.dayTicks && night > i64(amount(battery)) * at(battery).battery * (100 + c.perks[PBattery]) / 100) want = battery;
     }
@@ -131,6 +142,7 @@ void Sim::think(Brain& b) {
         else if (const Deposit* d = near(Ice); d && digger >= 0 && iceUse > iceMake + 20 && toDrop(d->pos) < (thin ? 330 : 130) * kMetre) want = digger;
         else if (thin) want = -1;
         else if (level.drones && garage && allowed(roost) && !amount(roost) && b.step >= data_.match.plan.size() && affords(me, at(roost).cost)) want = roost; // never saves up for it
+        else if (lacks >= 0) want = lacks;
         else if (allowed(dome) && housing < c.people + 3) want = dome;
         else if (allowed(plant) && !open && amount(plant) < level.plants && c.people >= crew && iceUse <= iceMake + 40) want = plant;
         else if (allowed(pad) && !amount(pad) && !amount(airport)) want = pad;
@@ -213,6 +225,11 @@ void Sim::think(Brain& b) {
             } else if (reach.x >= 0) spot = findSpot(me, static_cast<u8>(want), closer(reach));
             else spot = findSpot(me, static_cast<u8>(want), at(want).atWater ? shore : by);
             if (spot.x < 0 && t.airport) spot = findSpot(me, static_cast<u8>(want), by, turn = 1);
+            if (spot.x < 0 && type == want && !t.onIce && !t.atWater && !t.airport && started) { // no room in the middle: beside another of its buildings, a different one each time
+                std::vector<Vec2i> own;
+                for (const Building& o : buildings_) if (o.owner == me) own.push_back(o.pos);
+                spot = findSpot(me, static_cast<u8>(want), own[tick_ / (30 * kTicksPerSecond) % own.size()]);
+            }
             if (spot.x >= 0) {
                 order(CommandType::Place, take(spot, 2 + (c.age > 1), false), 0, spot, static_cast<u8>(type), static_cast<u8>(turn));
                 if (!urgent && type == want && b.step < data_.match.plan.size() && data_.match.plan[b.step] == want) b.step++;

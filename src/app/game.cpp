@@ -149,10 +149,7 @@ void Game::handle(const SDL_Event& e) {
             if ((k == SDL_SCANCODE_DELETE || k == SDL_SCANCODE_BACKSPACE) && building_) press(TakeDown);
             if (k == SDL_SCANCODE_I) press(IdleRovers);
             if (k == SDL_SCANCODE_T) press(Progress);
-            if (k == SDL_SCANCODE_MINUS && keys2_) { keys_.erase(k); chooseBuilding(11); }
-            if (k == SDL_SCANCODE_EQUALS && keys2_) { keys_.erase(k); chooseBuilding(12); }
-            if (k == SDL_SCANCODE_BACKSLASH && keys2_) chooseBuilding(13);
-            if (k == SDL_SCANCODE_RIGHTBRACKET && keys2_) chooseBuilding(14);
+            if (keys2_) for (size_t i = 10; i < std::size(kMenuKeys); i++) if (k == kMenuKeys[i].key) { keys_.erase(k); chooseBuilding(i + 1); }
         }
         if (k == SDL_SCANCODE_X && !sel_.ids().empty()) { Command c; c.type = CommandType::Stop; c.units = sel_.ids(); issue(c); }
         if (k == SDL_SCANCODE_F1 || k == SDL_SCANCODE_H) showHelp = !showHelp;

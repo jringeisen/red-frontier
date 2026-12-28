@@ -50,6 +50,7 @@ std::vector<std::string> Game::factsOf(const BuildingType& t) const {
     if (t.powerUse) f.push_back("uses " + num(t.powerUse) + " kW");
     if (t.housing) f.push_back("homes for " + num(sim_.beds(me_, t)));
     if (t.store) f.push_back("stores " + num(t.store));
+    if (t.teach || t.care) f.push_back("enough for " + num(t.teach + t.care) + " people");
     return f;
 }
 
@@ -67,6 +68,7 @@ std::vector<std::string> Game::flightFacts(const Building& b) const { // for the
     const Colony& own = sim_.colony(b.owner);
     const i32 n = sim_.waiting(b.owner), homes = std::max(0, own.housing - own.people);
     std::string who = n ? num(n) + (n == 1 ? " person waits for the plane" : " people wait for the plane") : homes ? "nobody waits for the plane yet" : "no free homes: nobody can come";
+    if (!n && own.waits) who = std::string("nobody comes: the city needs ") + (own.waits == CSchool ? "a school" : own.waits == CClinic ? "a clinic" : "other food");
     return {who, "uses " + num(sim_.typeOf(b).powerUse) + " kW", "cargo planes bring " + num(c.flightCargo) + " every " + num(c.flightTicks * 2 / kTicksPerSecond / 60) + " min of:"};
 }
 
@@ -130,8 +132,15 @@ Game::Card Game::cardOf(int topic) const {
         return {"Oxygen", "Colony need", "People breathe it all the time. The number with a sign shows how fast your tanks fill or empty.", IOxygen,
         {"Greenhouses make it from ice", "Domes and greenhouses add room to store it", "Without it people start to die after " + per(c.grace[NOxygen]), "Free for everybody once the air of Mars reaches 100%"}, {}};
     case InfoFood: return {"Food", "Colony need", "Grown in greenhouses. It runs down slowly, so a shortage is easy to miss until it is close.", IFood,
-        {"Greenhouses grow it and store some", "In the City age, boats of a marina bring in fish", "Without it people start to die after " + per(c.grace[NFood])}, {}};
-    case InfoPeople: return {"People", "Colony", "The first number is how many live here, the second how many homes you have. They run greenhouses, refineries and labs. New people come by themselves when there is a free home and " + std::string(sim_.breathable() ? "food" : "oxygen") + " to spare.", IPeople,
+        {"Greenhouses grow it and store some", "In the City age, orchards and fishing boats bring other kinds of food", "Without it people start to die after " + per(c.grace[NFood])}, {}};
+    case InfoPeople: if (const Colony& own = sim_.colony(me_); own.age >= c.cityAge) {
+        const auto upTo = [&](i32 from, i32 now) { return num(std::max(from, now)); };
+        const i32 fed = c.foodUse ? own.foodOther * 100 / (c.foodShare * c.foodUse) : 0;
+        return {"People", "Colony", "The first number is how many live here, the second how many homes you have. New people come by themselves when there is a free home, food to spare and all that a city of this size needs. If something is missing they wait. Nobody leaves for it.", IPeople,
+            {"Schools: enough for up to " + upTo(c.schoolFrom, own.taught) + " people", "Clinics: enough for up to " + upTo(c.clinicFrom, own.cared) + " people",
+             "Food of another kind: enough for up to " + upTo(c.foodFrom, fed) + " people", own.waits ? waitsFor(sim_, me_) : "Nothing is missing just now"}, {}};
+    }
+        return {"People", "Colony", "The first number is how many live here, the second how many homes you have. They run greenhouses, refineries and labs. New people come by themselves when there is a free home and " + std::string(sim_.breathable() ? "food" : "oxygen") + " to spare.", IPeople,
         {city_.open() ? "Houses and apartments give them homes" : "Habitat domes add homes", "A landing pad brings people faster", sim_.contest() ? "First to " + num(d.match.people) + " people wins" : "More people open the next age"}, {}};
     case InfoSky: return {"Day, night, storms, meteors", "Weather", "The sun drives your solar fields, so everything changes at sunset. Dust storms come now and then, and you are warned " + per(d.sky.warning) + " before one arrives.", ISun,
         {"Night: no solar power, and homes need heat", "Dust storm: solar power falls to " + num(d.sky.solarPct) + "% at worst, and rovers are slower", "Meteors: a ring shows the place " + per(d.sky.meteorWarning) + " ahead. Rovers repair what is hit"}, {}};

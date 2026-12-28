@@ -21,7 +21,7 @@ void Game::restart(Sim s, const Bytes* view) {
     const bool other = s.seed() != sim_.seed();
     sim_ = std::move(s);
     if (other) { ground_ = Ground{}; ground_.build(sim_.terrain(), sim_.seed()); mapBase_.clear(); }
-    views_.clear(); puffs_.clear(); markers_.clear(); newTracks_.clear(); sel_ = Selection{}; messages_.clear(); held_[0] = held_[1] = {};
+    views_.clear(); puffs_.clear(); markers_.clear(); newTracks_.clear(); sel_ = Selection{}; messages_.clear(); for (Held& h : held_) h = {};
     city_.forget(); residents_.clear(); streetsFor_ = 0; roads_.clear(); roadsFor_ = 0; fleets_.clear(); fleetsFor_ = 0; flights_.clear(); flightsFor_ = 0; shown_.clear(); depositSeen_.clear(); baseHeight_.clear(); pipes_.clear(); pipesFor_ = 0;
     building_ = deposit_ = hoverBuilding_ = hoverDeposit_ = warned_ = 0;
     placing_ = turn_ = 0; info_ = 0; keys2_ = progress_ = mapDrag_ = leftDown_ = dragging_ = false;
@@ -236,7 +236,7 @@ void Game::drawScores(UiCanvas& ui) {
     const auto part = [&](float a, float b) { return mouse_.x >= a && mouse_.x < b && mouse_.y >= y && mouse_.y < y + h; };
     if (!sim_.contest()) { // nobody to beat: one line, and in a team how the others are
         const Colony& c = sim_.colony(me_);
-        const i32 people = sim_.peopleOf(me_), crowd = std::max(1, m.people * (sim_.team() ? i32(sim_.players()) : 1));
+        const i32 people = sim_.peopleOf(me_), crowd = std::max(1, chapterOf(sim_, me_) + 1 == kChapters ? cityCrowd(sim_) : m.people * (sim_.team() ? i32(sim_.players()) : 1));
         const float share[3] = {float(people) / float(crowd), sim_.team() ? float(sim_.air()) / 1000 : air(c), float(sim_.sitesOf(me_)) / float(std::max<size_t>(1, sim_.sites().size()))};
         const std::string v[3] = {num(people) + "/" + num(crowd), num(std::min(100, int(share[1] * 100))) + "%", num(sim_.sitesOf(me_)) + "/" + goal[2]};
         const float at[4] = {x + 7 * s, x + 80 * s, x + 132 * s, x + w};

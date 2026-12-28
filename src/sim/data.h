@@ -36,6 +36,9 @@ struct BuildingType {
     i32 buildTicks = 0;        // for one rover
     i32 powerMake = 0, powerUse = 0, crew = 0, housing = 0, store = 0, oxygenStore = 0, oxygenMake = 0;
     i32 age = 0, solar = 0, heat = 0, battery = 0, foodMake = 0, foodStore = 0, arrivePct = 0, sight = 0, terraform = 0; // battery in kW minutes
+    i32 teach = 0, care = 0;   // schools and clinics: enough for so many people
+    bool orchard() const { return foodMake && !oxygenMake; }
+    bool civic() const { return teach || care || orchard(); } // came with the city
     Amounts cost{}, make{}, use{}; // make and use per minute
     bool dropOff = false, onIce = false, garage = false, lab = false, drones = false, atWater = false, harbour = false, airport = false; // harbour: a marina, orders boats. garage builds rovers, drones builds drones
 };
@@ -52,7 +55,9 @@ struct SkyParams { // dayTicks 0: always afternoon, never a storm
     i32 dayTicks = 0, sunTicks = 0, startTicks = 0, firstStorm = 0, gapMin = 0, gapMax = 0, stormMin = 0, stormMax = 0, warning = 0, solarPct = 100, speedPct = 100;
     i32 meteorFirst = 0, meteorGapMin = 0, meteorGapMax = 0, meteorWarning = 0, meteorRadius = 0, meteorDamage = 0; // gaps are per colony; meteorGapMax 0: none
 };
+enum CityNeed : u8 { CNone, CSchool, CClinic, CFood }; // what new people wait for
 struct ColonyParams {
+    i32 cityAge = 255, schoolFrom = 0, clinicFrom = 0, foodFrom = 0, foodShare = 0; // [city]; age 255: no such needs
     Amounts start{};
     i32 startOxygen = 0, startPeople = 0;
     i32 load = 0, loadTicks = 0, unloadTicks = 0, nearAmount = 0, farAmount = 0, farDeposits = 0;

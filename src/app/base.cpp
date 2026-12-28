@@ -21,6 +21,9 @@ int Game::buildingIcon(const BuildingType& t) {
     if (t.id == "pump") return 34;
     if (t.id == "marina") return 44;
     if (t.id == "airport") return 45;
+    if (t.id == "school") return 46;
+    if (t.id == "clinic") return 47;
+    if (t.id == "orchard") return 48;
     for (int i = 0; i < 5; i++) if (t.id == more[i]) return 14 + i;
     return 5;
 }
@@ -105,7 +108,7 @@ Game::Look Game::lookOf(const Building& b) const {
         if (s.dome <= 0) return m >= 0 ? Look{modernModel_[size_t(m)], modernTop_[size_t(m)], built * s.homes, true} : Look{homeModel_[k], homeTop_[k], built * s.homes, true};
         return {buildingModel_[b.type], buildingTop_[b.type], built * s.dome, false};
     }
-    return {buildingModel_[b.type], buildingTop_[b.type], built, t.harbour || t.airport};
+    return {buildingModel_[b.type], buildingTop_[b.type], built, t.harbour || t.airport || t.civic()};
 }
 float Game::baseHeight(const Building& b) { // the slab sits on the highest point; its skirt reaches down
     const auto it = baseHeight_.find(b.id);
@@ -641,7 +644,7 @@ void Game::buildBaseUi(UiCanvas& ui) {
     else items.push_back({IOxygen, num(c.wholeOxygen()) + "  " + (net >= 0 ? "+" : "-") + num(std::abs(net)) + "/min", std::string("Oxygen"), c.wholeOxygen() == 0 && c.people ? kBad : net < 0 && c.wholeOxygen() * 60 < -net * 120 ? kWarn : kText});
     const int fed = c.foodMake - c.foodUse;
     items.push_back({IFood, num(c.wholeFood()) + "  " + (fed >= 0 ? "+" : "-") + num(std::abs(fed)) + "/min", std::string("Food"), c.people && !c.wholeFood() ? kBad : fed < 0 && c.wholeFood() * 60 < -fed * 180 ? kWarn : kText});
-    items.push_back({IPeople, num(c.people) + " / " + num(c.housing), c.crew ? num(c.crew) + " working" : "People", kText});
+    items.push_back({IPeople, num(c.people) + " / " + num(c.housing), c.waits ? c.waits == CSchool ? "School?" : c.waits == CClinic ? "Clinic?" : "New food?" : c.crew ? num(c.crew) + " working" : "People", c.waits ? kWarn : kText});
     items.push_back({IRover, num(idle), "Idle", idle ? kWarn : kText});
     const SkyParams& sky = sim_.data().sky;
     if (sky.dayTicks) {
@@ -695,7 +698,7 @@ void Game::buildBaseUi(UiCanvas& ui) {
     // A greenhouse may pause for a few seconds and go on: the warning stays meanwhile
     const auto hold = [&](int i, const std::string& t, uint32_t color) {
         Held& h = held_[i];
-        if (!t.empty()) h = {t, color, time_ + (i ? 4.f : 15.f)}; // batteries that charge again are soon seen to
+        if (!t.empty()) h = {t, color, time_ + (i == 2 ? 0.8f : i ? 4.f : 15.f)}; // batteries that charge again are soon seen to
         else if (time_ > h.until) h.text.clear();
         if (!h.text.empty()) note(h.text, h.color, 1);
     };
@@ -714,6 +717,7 @@ void Game::buildBaseUi(UiCanvas& ui) {
         const int lasts = c.powerUse > c.powerMake && c.speed == 1000 ? int(c.energy / 1000 / (c.powerUse - c.powerMake) / kTicksPerSecond) : 999;
         hold(1, lasts < 60 ? "Batteries run out in " + num(lasts) + " s" : "", kWarn);
     }
+    hold(2, waitsFor(sim_, me_), kWarn);
     for (size_t p = 0; p < sim_.players(); p++) if (const i32 held = sim_.colony(u8(p)).holding; held && sim_.result().how == Win::None) {
         const std::string left = clockText(std::max(0, sim_.data().match.holdTicks - held + kTicksPerSecond - 1) / kTicksPerSecond);
         note(p == me_ ? "You hold every key site" + std::string(sim_.players() > 1 ? " and win in " : ". Hold on for ") + left : colonyName(u8(p)) + " holds every key site and wins in " + left + ". Break its hold: send more rovers than it has to one of them", p == me_ ? kAccent : kBad, 1);
@@ -726,7 +730,7 @@ void Game::buildBaseUi(UiCanvas& ui) {
     const std::vector<u8> offer = onOffer();
     const size_t n = offer.size();
     const bool open = trayOpen(), airy = gardenShown();
-    const float left = 300 * s + 2 * pad, right = mapWide() ? mapFrame().x - pad : size_.x - pad, room = right - left, fold = 20 * s, strip = airy ? 27 * s : 0;
+    const float left = 300 * s + 2 * pad, right = mapWide() ? std::min(mapFrame().x, settings.map ? size_.x : size_.x - pad - 176 * s) - pad : size_.x - pad, room = right - left, fold = 20 * s, strip = airy ? 27 * s : 0;
     const bool named = float(n) * 74 * s + fold <= std::min(room, 620 * s); // while there are few, their names fit too
     const size_t rows = (room - fold) / float(std::max<size_t>(n, 1)) < 38 * s && n > 5 ? 2 : 1, across = std::max<size_t>(1, (n + rows - 1) / rows);
     const float least = airy ? (std::min(room, 400 * s) - fold) / float(across) : 0; // as wide as the line of the air above
@@ -764,7 +768,7 @@ void Game::buildBaseUi(UiCanvas& ui) {
         ui.icon(iconOf(t), q.x + (cw - ic) / 2, q.y + 2.5f * s, ic, pay ? 1.f : 0.42f);
         if (named) { const float z = std::min(11.5f * s, 11.5f * s * (cw - 4 * s) / ui.textWidth(11.5f * s, nameOf(t))); ui.text(q.x + (cw - ui.textWidth(z, nameOf(t))) / 2, q.y + 45 * s, z, pay ? kText : kDim, nameOf(t)); }
         if (type == wanted) ui.frame(q.x + s, q.y + s, cw - 2 * s, ch - 2 * s, 2 * s, rgba(0x7dffd0, 0.55f + 0.45f * std::sin(time_ * 4)));
-        if (keys2_) { ui.rect(q.x + 2 * s, q.y + 2 * s, 14 * s, 15 * s, rgba(0x7dffd0, 0.95f)); ui.text(q.x + 5.5f * s, q.y + 3 * s, 12 * s, rgba(0x10201a), i < 10 ? num(i64(i)) : i == 10 ? "0" : i == 11 ? "-" : i == 12 ? "=" : i == 13 ? "\\" : "]"); }
+        if (keys2_) { ui.rect(q.x + 2 * s, q.y + 2 * s, 14 * s, 15 * s, rgba(0x7dffd0, 0.95f)); ui.text(q.x + 5.5f * s, q.y + 3 * s, 12 * s, rgba(0x10201a), i <= std::size(kMenuKeys) ? kMenuKeys[i - 1].label : ""); }
         buttons_.push_back({q, int(type)});
         cornerDot(ui, q, InfoBuilding + int(type), in);
     }
@@ -775,7 +779,7 @@ void Game::buildBaseUi(UiCanvas& ui) {
     else if (placing_) {
         hint = nameOf(types[placing_]) + (types[placing_].airport ? ": needs a long, fairly level place · R turns it · Esc cancels" : types[placing_].harbour ? ": click to place · it turns to the water by itself · Esc cancels" : ": click to place · R turns it · Esc cancels");
         if (ghostOn_ && check_.ok == Placing::Ok && sim_.holdsLake(placing_, check_.at, turn_)) hint = "Low ground: a lake would gather here. It stays lower for as long as you build here";
-    } else if (keys2_) hint = n > 13 ? "Press 1-9, 0, -, =, \\ or ] to choose a building" : n > 12 ? "Press 1-9, 0, -, = or \\ to choose a building" : n > 11 ? "Press 1-9, 0, - or = to choose a building" : n > 10 ? "Press 1-9, 0 or - to choose a building" : n > 9 ? "Press 1-9 or 0 to choose a building" : "Press 1-" + num(i64(n)) + " to choose a building";
+    } else if (keys2_) hint = "Press the key in the corner of a picture to choose a building";
     else if (!sel_.ids().empty() && hoverDeposit_) hint = std::string("Right-click to gather ") + kLower[sim_.findDeposit(hoverDeposit_)->kind];
     else if (!sel_.ids().empty() && mine(hoverBuilding_) && !mine(hoverBuilding_)->done) hint = dronesIn(sel_.ids()) == int(sel_.ids().size()) ? "Drones cannot build: send rovers" : mine(hoverBuilding_)->hurt ? "Right-click to repair" : "Right-click to help build";
     else if (!sel_.ids().empty() && mine(hoverBuilding_) && sim_.typeOf(*mine(hoverBuilding_)).dropOff) {

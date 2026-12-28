@@ -12,7 +12,7 @@ int makeIcons(Renderer& r, const std::string& assets, const std::string& file) {
     struct Icon { int cell; const char* model; };
     static const Icon icons[] = {{0, "lander"}, {1, "solar"}, {2, "extractor"}, {3, "greenhouse"}, {4, "refinery"}, {5, "storage"}, {6, "dome"}, {7, "dep_ice"}, {8, "dep_regolith"}, {9, "dep_metals"},
         {14, "battery"}, {15, "garage"}, {16, "lab"}, {17, "pad"}, {18, "atmosphere"}, {30, "reactor"}, {32, "dronepad"}, {33, "drone"}, {34, "pump"}, {35, "home_villas"}, {36, "city_lander"}, {37, "city_greenhouse"},
-        {38, "city_storage"}, {39, "city_battery"}, {40, "city_refinery"}, {41, "city_garage"}, {42, "city_lab"}, {44, "marina"}, {45, "airport"}};
+        {38, "city_storage"}, {39, "city_battery"}, {40, "city_refinery"}, {41, "city_garage"}, {42, "city_lab"}, {44, "marina"}, {45, "airport"}, {46, "school"}, {47, "clinic"}, {48, "orchard"}};
     int w = 0, h = 0, n = 0;
     stbi_uc* old = stbi_load((assets + "/ui/icons.png").c_str(), &w, &h, &n, 4);
     if (!old) fatal("Missing assets/ui/icons.png");

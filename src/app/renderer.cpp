@@ -407,7 +407,7 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
         const glm::vec3 c = p.pos + glm::vec3(0, 1, 0);
         const float px = cam.pixelsPerMetre(c) * 2;
         if (px < 9 || !cam.visible(c, 2)) continue;
-        const MeshInstance m{glm::vec4(p.pos, 1.12f), p.rot, glm::vec4(p.color, p.step)};
+        const MeshInstance m{glm::vec4(p.pos, 1.12f * p.size), p.rot, glm::vec4(p.color, p.step)};
         auto& a = folk[size_t(p.look)];
         a[px > 75 ? 0 : 1].push_back(m);
         if (px > 16) a[2].push_back(m);

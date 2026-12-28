@@ -253,7 +253,8 @@ int main(int argc, char** argv) {
             for (int i = 0; i < 2; i++) { on(s); on(apart); }
             CHECK(chapterOf(s, 0) == 2 && has(s, "relay masts") && !has(apart, "relay masts"));
             for (int i = 0; i < 2; i++) { on(s); on(apart); }
-            CHECK(chapterOf(s, 0) == 4 && has(s, "240 people") && has(apart, "120 people") && !has(apart, "240 people"));
+            CHECK(chapterOf(s, 0) == 4 && has(s, "300 people") && has(apart, "200 people") && !has(apart, "300 people"));
+            for (const char* t : {"a school", "a clinic", "second kind of food", "second school", "second clinic"}) CHECK(has(s, t) && has(apart, t));
             for (const Goal& g : goalsOf(s, 0)) if (g.text.find("Grow to") == 0) CHECK(g.have == s.colony(0).people + s.colony(1).people);
         }},
         {"zoom and pan stay inside limits", [] {

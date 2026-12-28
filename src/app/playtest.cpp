@@ -1044,7 +1044,7 @@ void cityAge(Player& first, const std::string& data, u64 seed, uint32_t w, uint3
     p.frames(4); p.shot("66f_chapter_city");
     p.check(g.chapterCard().find("City") != std::string::npos && g.panelsApart(), "a card opens the chapter of the city");
     p.click(g.buttonPoint(151)); p.frames(3);
-    p.check(g.chapterCard().empty() && g.goal() == 0 && g.goalText().find("120") != std::string::npos, "and in the city there is something to do: homes for 120 people");
+    p.check(g.chapterCard().empty() && g.goal() == 0 && g.goalText().find("school") != std::string::npos, "and in the city there is something to do: a school");
     p.click(g.buttonPoint(141)); p.frames(3); p.shot("66g_city_goals"); p.check(g.panelsApart(), "with all its goals in a list");
     first.failures += p.failures; first.checks += p.checks;
 }
@@ -1134,6 +1134,80 @@ void airportPart(Player& first, const std::string& data, u64 seed, uint32_t w, u
     while (sim.storm()) g.skip(1);
     p.check(until(PeopleFlight, 20) || until(CargoFlight, 20), "and afterwards they fly again");
     leave();
+}
+
+// What a city needs before more people come: a school with children in its yard, a clinic, a second kind of food; and the end of the chapter.
+void needsPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
+    std::printf("What a city needs\n");
+    const auto change = [](GameData& d) {
+        d.sky.firstStorm = 1 << 28; d.sky.meteorGapMax = 0; d.sky.dayTicks = 100000 * 20; d.sky.sunTicks = 90000 * 20; d.sky.startTicks = 30000 * 20;
+        d.climate.gapMin = d.climate.gapMax = 1 << 28; d.climate.thunderPct = 0;
+        for (auto& a : d.ages) { a.ticks = 20; a.buildings = a.people = a.techs = a.air = 0; a.cost = {}; }
+        d.colony.startPeople = 20; d.colony.waterUse = 0; d.colony.pipeRange = 400 * kMetre; d.colony.startFood = 20000; d.colony.start = {5000, 5000, 5000}; d.colony.arriveTicks = 20;
+        BuildingType& lander = d.buildings[0]; lander.housing = 170; lander.powerMake = 500; lander.store = 9000; lander.sight = 300 * kMetre; lander.terraform = d.match.terraform * 4; lander.foodStore = 30000;
+        for (BuildingType& t : d.buildings) { t.buildTicks = t.buildTicks ? 20 : 0; if (t.id == "dome") t.cost = {}; }
+    };
+    Game g(data, seed, 0, Game::Mode::Match, change, {0, 1});
+    g.resize(w, h, density); g.edgePan = false; g.showHelp = false; g.guideOn = true; g.start(first.r);
+    Player p{&g, first.r, first.dir};
+    const Sim& sim = g.sim();
+    const Colony& c = sim.colony(0);
+    const Vec2i home = sim.buildings()[0].pos;
+    const auto never = [] { return false; };
+    for (int k = 0; k < 4; k++) { Command o; o.type = CommandType::Advance; g.issue(o); g.skip(3); }
+    for (int i = 0; i < 300 && !sim.breathable(); i++) g.skip(1);
+    g.skip(80); p.frames(20);
+    const auto close = [&] { for (int i = 0; i < 8; i++) if (const glm::vec2 q = g.buttonPoint(151); q.x > 0) { p.click(q); p.frames(4); } };
+    close();
+    p.check(c.age == 4 && c.people == 40 && c.waits == CSchool, "in the city 40 people live without a school, then nobody comes");
+    g.camera().lookAt(toMetres(home), 95, 0.55f); p.frames(12); p.shot("71a_waiting_for_a_school");
+    p.check(g.panelsApart(), "the reason is on screen, beside everything else");
+    const auto put = [&](const char* id, bool shot) { // the way a player does it: a picture in the bar, then the ground
+        const u8 type = typeId(g, id);
+        Vec2i spot{-1, -1};
+        for (i32 r = 4; r < 60 && spot.x < 0; r++) for (i32 y = -r; y <= r && spot.x < 0; y++) for (i32 x = -r; x <= r; x += std::abs(y) == r ? 1 : 2 * r) {
+            const Vec2i q = sim.snap(type, {home.x + x * 4 * kMetre, home.y + y * 4 * kMetre});
+            if (q.x < 60 * kMetre || q.y < 60 * kMetre || q.x > 960 * kMetre || q.y > 960 * kMetre || sim.canPlace(0, type, q, true) != Placing::Ok || sim.canPlace(0, type, q, false) != Placing::Ok) continue;
+            spot = q; break;
+        }
+        g.camera().lookAt(toMetres(spot), 70, 0.55f); p.frames(12);
+        p.click(g.buttonPoint(type)); p.frames(3);
+        p.check(spot.x >= 0 && g.placing() == type, std::string("the bar offers ") + id);
+        const size_t had = sim.buildings().size();
+        p.move(g.screenPoint(g.sitePoint(spot))); p.frames(8); p.click(g.screenPoint(g.sitePoint(spot))); p.frames(6); p.tap(SDL_SCANCODE_ESCAPE); p.tap(SDL_SCANCODE_ESCAPE);
+        p.check(sim.buildings().size() == had + 1 && sim.buildings().back().type == type, "and it is placed");
+        for (int i = 0; i < 300 && !sim.buildings().back().done; i++) g.skip(1);
+        if (shot) { p.move({4, float(h) / 2}); p.wait(3, never); }
+        return spot;
+    };
+    std::vector<Vec2i> homes; for (int i = 0; i < 5; i++) homes.push_back(put("dome", false));
+    g.skip(80);
+    const Vec2i school = put("school", true); close(); g.camera().lookAt(toMetres(school), 40, 0.55f + glm::pi<float>()); p.wait(2, never); p.shot("71b_school");
+    p.check(g.childrenOut() >= 8, "children play in the yard"); g.camera().lookAt(toMetres(school) + glm::vec2(3.5f, 0), 15, 0.2f + glm::pi<float>()); p.wait(2, never); p.shot("71c_children");
+    p.click(g.screenPoint(g.sitePoint(school) + glm::vec3(-3, 6, 0))); p.frames(6); p.check(g.selectedBuilding() && sim.typeOf(*sim.findBuilding(g.selectedBuilding())).teach, "a click opens its card"); p.shot("71d_school_card"); p.tap(SDL_SCANCODE_ESCAPE);
+    for (int i = 0; i < 90; i++) g.skip(1); close();
+    p.check(c.people == 60 && c.waits == CClinic, "at 60 people it is a clinic they wait for");
+    const Vec2i clinic = put("clinic", true); close(); g.camera().lookAt(toMetres(clinic), 34, 0.55f + 0.7f * glm::pi<float>()); p.frames(12); p.shot("71e_clinic");
+    for (int i = 0; i < 90; i++) g.skip(1); close();
+    p.check(c.people == 80 && c.waits == CFood, "at 80 a second kind of food");
+    p.click(g.buttonPoint(386)); p.frames(8); p.shot("71f_people_card"); p.tap(SDL_SCANCODE_ESCAPE);
+    for (int i = 0; i < 5; i++) put("greenhouse", false);
+    const Vec2i orchard = put("orchard", true); close(); g.camera().lookAt(toMetres(orchard), 40, 0.55f + glm::pi<float>()); p.frames(12); p.shot("71g_orchard");
+    for (int i = 0; i < 3; i++) put("orchard", false);
+    for (int i = 0; i < 90; i++) g.skip(1); close();
+    p.check(c.people == 100 && c.waits == CSchool, "one school is enough for 100"); p.frames(6); p.shot("71h_one_more_school");
+    put("school", false); put("clinic", false); put("airport", false);
+    std::string bad; for (int t = 300; t < 395; t++) (void)g.cardFits(t, bad);
+    p.check(bad.empty(), "every card fits" + (bad.empty() ? "" : ": " + bad));
+    p.tap(SDL_SCANCODE_B); p.frames(4); p.shot("71i_all_keys"); p.tap(SDL_SCANCODE_LEFTBRACKET); p.check(g.placing() == typeId(g, "school") || g.placing() == typeId(g, "clinic") || g.placing() == typeId(g, "airport"), "the [ key chooses one of the last buildings"); p.tap(SDL_SCANCODE_ESCAPE); p.tap(SDL_SCANCODE_ESCAPE);
+    g.camera().lookAt(toMetres(school), 110, 0.55f);
+    for (int i = 0; i < 900 && c.people < 200; i++) { g.skip(1); if (i % 60 == 0) p.frames(2); }
+    p.frames(4); p.check(g.buttonPoint(151).x > 0, "and a card says that the city stands");
+    std::printf("          %d people of %d, limit %d, %zu buildings\n", c.people, c.housing, c.limit, sim.buildings().size());
+    p.check(c.people >= 200, "the city grows to 200");
+    p.shot("71j_two_hundred");
+    g.setSky(1.5f, false); g.camera().lookAt(toMetres(school), 60, 0.55f); p.wait(3, never); p.shot("71k_school_night");
+    first.failures += p.failures; first.checks += p.checks;
 }
 
 // A marina in the green city: it needs a lake, its boats sail out by themselves, and come home when it thunders.
@@ -2183,6 +2257,7 @@ int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string
     cityWeather(p, data, seed, w, h, density);
     marinaPart(p, data, seed, w, h, density);
     airportPart(p, data, seed, w, h, density);
+    needsPart(p, data, seed, w, h, density);
     livingPart(p, data, seed, w, h, density);
     waterPart(p, data, seed, w, h, density);
     matchPart(p, data, seed, w, h, density);
