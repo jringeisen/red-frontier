@@ -53,6 +53,12 @@ std::vector<std::string> Game::factsOf(const BuildingType& t) const {
 }
 
 Game::Card Game::cardFor(int topic) const {
+    Card k = cardOf(topic);
+    k.title = word(k.title); k.kind = word(k.kind); k.text = word(k.text);
+    for (std::string& f : k.facts) f = word(f);
+    return k;
+}
+Game::Card Game::cardOf(int topic) const {
     const GameData& d = sim_.data();
     const ColonyParams& c = d.colony;
     if (topic >= InfoAir && topic <= InfoTrees) return climateCard(topic);
@@ -60,7 +66,7 @@ Game::Card Game::cardFor(int topic) const {
     const auto per = [](i32 ticks) { return num(ticks / kTicksPerSecond) + " s"; };
     if (topic >= InfoBuilding && topic < InfoBuilding + int(d.buildings.size())) {
         const BuildingType& t = d.buildings[size_t(topic - InfoBuilding)];
-        k = {nameOf(t), "Building, " + d.ages[size_t(t.age)].name + " age", isHome(t) ? "Family houses, town houses and apartments: nobody needs a dome any more. People arrive by themselves while there is a free home and food to spare. It needs heat at night." : t.info.empty() ? t.about + "." : t.info, iconOf(t), {}, t.cost};
+        k = {nameOf(t), "Building, " + d.ages[size_t(t.age)].name + " age", storyOf(t), iconOf(t), {}, t.cost};
         for (std::string f : factsOf(t)) { f[0] = char(std::toupper(static_cast<unsigned char>(f[0]))); k.facts.push_back(f); }
         if (t.oxygenStore) k.facts.push_back("Stores " + num(t.oxygenStore) + " oxygen");
         if (t.foodStore) k.facts.push_back("Stores " + num(t.foodStore) + " food");
@@ -98,7 +104,7 @@ Game::Card Game::cardFor(int topic) const {
         {city_.open() ? "Houses and apartments give them homes" : "Habitat domes add homes", "A landing pad brings people faster", sim_.isMatch() ? "First to " + num(d.match.people) + " people wins" : "More people open the next age"}, {}};
     case InfoSky: return {"Day, night, storms, meteors", "Weather", "The sun drives your solar fields, so everything changes at sunset. Dust storms come now and then, and you are warned " + per(d.sky.warning) + " before one arrives.", ISun,
         {"Night: no solar power, and homes need heat", "Dust storm: solar power falls to " + num(d.sky.solarPct) + "% at worst, and rovers are slower", "Meteors: a ring shows the place " + per(d.sky.meteorWarning) + " ahead. Rovers repair what is hit"}, {}};
-    case InfoRover: return {"Rover", "Vehicle with a crew of " + num(kCrew), "Drives your crew to work. At a deposit the crew gets out, digs by hand and carries the pieces back, then drives home when the rover is full. They go on by themselves until you stop them.", IRover,
+    case InfoRover: return {"Rover", "Vehicle with a crew of " + num(kCrew), "Drives your crew to work. At a deposit the crew gets out, digs by hand and carries the pieces back, then drives home when the rover is full. They go on by themselves until you stop them.", city_.open() ? 43 : int(IRover),
         {"Right-click a deposit to gather", "Right-click a building site to help build: more rovers, faster work", "Carries " + num(c.load) + " at a time", "Build more in a rover garage, up to " + num(c.roverMost)}, {}};
     case InfoDrone: return {"Drone", "Flies by itself", "Flies straight over cliffs, craters and buildings, hovers over a deposit and winches its load up. No crew is needed. It cannot build, repair or claim key sites: that is what rovers and their people are for.", 33,
         {"Right-click a deposit to gather", "Carries " + num(c.droneLoad) + " at a time, a rover " + num(c.load), "Each one at work uses " + num(c.dronePower) + " kW. Short of power it loads more slowly", "A dust storm keeps it on the ground. It goes on by itself afterwards", "Build more on a drone pad, up to " + num(c.droneMost)}, {}};

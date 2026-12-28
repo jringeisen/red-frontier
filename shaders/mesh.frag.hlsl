@@ -18,6 +18,13 @@ float4 main(float4 sp : SV_Position, float3 wp : TEXCOORD0, float3 n : TEXCOORD1
     d *= 1.0 - saturate(mat.b * 8.0);
     d = lerp(d, saturate(0.55 - lp.y * 1.4) * 0.8, min(ex.z, 1.0)) * (1.0 - step(1.5, ex.z));
     d *= 1.0 - place.x;
+#ifndef ROVER
+    if (ex.w < -0.5) { // an old building in a city: its slab of baked red soil is concrete now, and the dust is gone
+        float slab = (1.0 - smoothstep(0.42, 0.50, lp.y)) * step(base.b * 1.35, base.r) * step(mat.g, 0.5) * (1.0 - step(0.01, mat.b)) * (1.0 - mat.a);
+        base = lerp(base, float3(0.36, 0.35, 0.33) * (0.88 + 0.24 * vnoise(wp.xz * 2.3)), slab * place.z);
+        d *= 1.0 - 0.94 * place.z;
+    }
+#endif
     base = lerp(base, float3(0.30, 0.143, 0.080), d * 0.85);
     float rough = lerp(mat.r, 0.95, d), metal = mat.g * (1.0 - d);
     float s = shadowAt(shadowMap, shadowSmp, wp, n);

@@ -55,10 +55,15 @@ public:
     size_t pipesDrawn() const { return city_.buried(double(sim_.tick())) >= 1 ? 0 : pipes_.size(); }
     const City& city() const { return city_; }
     void showCity() { city_.found(); }        // for pictures: as if the air could be breathed
-    int homesShown() const { int n = 0; for (const Building& b : shown_) if (const Look l = lookOf(b); l.home && l.up >= 1) n++; return n; }                    // crew members outside their rovers
+    int homesShown() const { int n = 0; for (const Building& b : shown_) if (const Look l = lookOf(b); isHome(sim_.typeOf(b)) && l.home && l.up >= 1) n++; return n; }
+    int modernShown() const { int n = 0; for (const Building& b : shown_) if (const Look l = lookOf(b); modernOf(sim_.typeOf(b)) >= 0 && l.home && l.up >= 1) n++; return n; }
+    int trucksShown() const;
+    float mostTipped() const { float t = 0; for (const View& v : views_) t = std::max(t, v.tip); return t; }
+                       // crew members outside their rovers
     float demoBase(int buildings);            // sandbox only: a ready-made base for pictures and speed tests. Returns the longest step in ms
     glm::vec3 sitePoint(Vec2i p) const { const glm::vec2 m = toMetres(p); return {m.x, ground_.height(m.x, m.y), m.y}; }
     int infoOpen() const { return info_; }
+    std::string cardText(int topic) const { const Card k = cardFor(topic); std::string t = k.title + "|" + k.kind + "|" + k.text; for (const std::string& f : k.facts) t += "|" + f; return t; }
     bool cardFits(int topic, std::string& bad); // tests: no text missing, nothing past the edge
     glm::vec2 buttonPoint(int action) const;  // middle of a button on screen, in window points; negative if not there
     u8 placing() const { return placing_; }
@@ -131,6 +136,7 @@ private:
         glm::vec2 trackAt{}; glm::vec3 trackL{}, trackR{}; bool trackOn = false;
         float trackV = 0;
         struct Person { float prev = 0, cur = 0, step = 0; glm::vec2 goal{}; u8 what = 0, look = 0; bool carrying = false; } crew[kCrew];
+        bool truck = false; float tip = 0;    // tip: how far its bed is raised, 0 to 1
         float side = 1;                       // which side they get out on
         bool seen = true;                     // yours, or in sight
         i32 cargo = 0;                        // a frame ago, to hear it unloaded
@@ -141,6 +147,10 @@ private:
     void tickViews();
     void updateViews(float dt);
     void updateDust(float dt);
+    bool isTruck(size_t i) const;
+    void updateTruck(size_t i, float dt);
+    glm::vec3 cargoSpot(const View& v) const;
+    bool onStreet(glm::vec2 p) const;             // paved ground in a city: no wheel tracks
     void puff(glm::vec3 pos, glm::vec3 vel, float life, float size, float alpha, float ground);
     void ring(std::vector<DecalVertex>& out, glm::vec3 c, float radius, float width, glm::vec4 color, bool flat = false) const; // flat: at the height of c, not on the ground
     void buildUi(UiCanvas& ui, const RenderStats& st);
@@ -275,7 +285,8 @@ private:
     bool quiet_ = false;                      // time is being skipped
     // info.cpp
     struct Card { std::string title, kind, text; int icon = 0; std::vector<std::string> facts; Amounts cost{}; };
-    Card cardFor(int topic) const;
+    Card cardFor(int topic) const;                // in the words of the time
+    Card cardOf(int topic) const;
     void infoDot(UiCanvas& ui, float x, float y, int topic, float z = 1);
     void disc(UiCanvas& ui, glm::vec2 c, float radius, uint32_t color) const;
     void drawInfo(UiCanvas& ui);
@@ -320,8 +331,17 @@ private:
     Look lookOf(const Building& b) const;
     float topOf(const Building& b) const { const Look l = lookOf(b); return l.full * l.up; }
     bool isHome(const BuildingType& t) const { return city_.open() && t.id == "dome"; }
-    std::string nameOf(const BuildingType& t) const { return isHome(t) ? "Homes" : t.name; }
-    int iconOf(const BuildingType& t) const { return isHome(t) ? 35 : buildingIcon(t); }
+    // modern.cpp: what the others turn into, and what they are called then
+    static constexpr size_t kModernKinds = 7;
+    static constexpr float kTipped = 0.8f;        // how far the bed of a truck tips up
+    int modernOf(const BuildingType& t) const;    // -1: it stays as it is
+    void initModern(const Renderer& r);
+    float bodyOf(const Building& b) const;
+    std::string nameOf(const BuildingType& t) const;
+    std::string aboutOf(const BuildingType& t) const;
+    std::string storyOf(const BuildingType& t) const;
+    int iconOf(const BuildingType& t) const;
+    std::string word(std::string s) const;        // "rover" is "truck" in a city, and so on
     void updateBase(float dt);
     void drawBase(Renderer& r);
     void buildBaseUi(UiCanvas& ui);
@@ -332,7 +352,7 @@ private:
     void placeHere(bool again);
     void press(int action);
     void readEvents();
-    void say(std::string text, bool warn = false) { messages_.push_back({std::move(text), 0, warn}); if (messages_.size() > 5) messages_.erase(messages_.begin()); }
+    void say(std::string text, bool warn = false) { messages_.push_back({word(std::move(text)), 0, warn}); if (messages_.size() > 5) messages_.erase(messages_.begin()); }
     float baseHeight(const Building& b);
     u32 buildingUnder(glm::vec2 px) const;
     u32 depositUnder(glm::vec2 px) const;
@@ -341,7 +361,7 @@ private:
     void strip(std::vector<DecalVertex>& out, glm::vec2 a, glm::vec2 b, float width, glm::vec4 color) const;
     void leftRelease(glm::vec2 px);
     bool mod(SDL_Keymod m) const { return (mods_ & m) != 0; }
-    void toast(std::string s) { toast_ = std::move(s); toastAge_ = 0; }
+    void toast(std::string s) { toast_ = word(std::move(s)); toastAge_ = 0; }
     float uiScale() const { const float k = std::max(density_, size_.y / 1080.f); return settings.large ? std::min(k * 1.25f, std::max(k, std::min(size_.x / 760, size_.y / 475))) : k; }
 
     Sim sim_;
@@ -380,6 +400,9 @@ private:
     City city_;
     std::array<int, City::kStyles> homeModel_{};
     std::array<float, City::kStyles> homeTop_{};
+    std::array<int, kModernKinds> modernModel_{};
+    std::array<float, kModernKinds> modernTop_{};
+    std::vector<DecalVertex> roadLines_;
     int depositModel_[kResources]{}, loadModel_[kResources]{}, pipeModel_ = -1;
     int droneModel_ = -1, rotorModel_ = -1, cableModel_ = -1, hookModel_ = -1;
     std::map<u32, float> baseHeight_;

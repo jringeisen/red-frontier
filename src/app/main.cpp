@@ -29,10 +29,10 @@ static void usage() {
               "  --playtest DIR      play automatically, save pictures in DIR\n"
               "  --bench             measure speed (add --units 500 --size 3456x2234)\n"
               "  --shot FILE.png     draw one picture and quit; with --cam X,Z,DISTANCE,TURN --run SECONDS --no-hud\n"
-              "  --base N            a ready-made base of N buildings, for --shot and --bench\n"
+              "  --base N            a ready-made base of N buildings, to look around in (also for --shot and --bench)\n"
               "  --crews             with --bench --base: everyone is out gathering\n"
               "  --time T --storm    light for --shot and --bench: 0 sunrise, 1 sunset, 2 the next sunrise\n"
-              "  --green 0..1000 --rain 0..1   with --shot or --bench: a made-up living Mars, to look at plants, water and weather; at 1000 with houses\n"
+              "  --green 0..1000 --rain 0..1   with --base, --shot or --bench: a made-up living Mars; at 1000 the base turns into a city\n"
               "  --meteor S          with --shot: S seconds after the next meteor has struck (below 0: before)\n"
               "  --story, --launch, --trip, --landing   begin there; with --seconds or --bench the computer flies\n"
               "  --mute              start with the sound off (M turns it on)\n"
@@ -48,10 +48,10 @@ static void usage() {
 // Everyone drives, so nothing is idle while we measure.
 static void crowdDrive(Game& g, glm::vec2 to) { Command c; for (const Unit& u : g.sim().units()) c.units.push_back(u.id); c.target = toSim(to); g.issue(c); }
 
-static void makeGreen(Renderer& r, Game& g, const Options& o) {
+static void makeGreen(Renderer& r, Game& g, const Options& o, bool city = true) {
     if (o.green <= 0 && o.rain <= 0) return;
     g.ownLiving = false;
-    if (o.green >= 1000) g.showCity();
+    if (o.green >= 1000 && city) g.showCity();
     std::vector<glm::vec4> built;
     const auto keep = [&](Vec2i at, float half) { const glm::vec2 c = toMetres(at); built.push_back({c.x - half, c.y - half, c.x + half, c.y + half}); };
     for (const Building& b : g.sim().buildings()) keep(b.pos, float(g.sim().typeOf(b).size) + 1.5f); // a cell is 2 m
@@ -267,7 +267,7 @@ int main(int argc, char** argv) {
             std::filesystem::create_directories(o.playtest);
             code = runPlaytest(r, o.seed, o.playtest, findDir("assets"), findDir("data"), o.w ? o.w : 1920, o.h ? o.h : 1200, o.part >= 0);
         } else if (o.bench) code = bench(r, o);
-        else if (!o.shot.empty()) {
+        else if (!o.shot.empty() && !(o.base && o.seconds > 0)) {
             Game g(findDir("data"), o.seed, o.units, o.base ? Game::Mode::Sandbox : o.rivals >= 0 ? Game::Mode::Match : Game::Mode::Colony, {}, {std::max(0, o.rivals), o.level < 0 ? 1 : o.level, false, o.grow > 0});
             if (o.time >= 0 || o.storm) g.setSky(o.time >= 0 ? o.time : 0.6f, o.storm);
             r.init(nullptr, o.debug, findDir("assets"), g.ground());
@@ -293,28 +293,31 @@ int main(int argc, char** argv) {
             SDL_Window* win = SDL_CreateWindow("Red Frontier", 1440, 900, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
             if (!win) fatal("Could not open a window");
             // The main menu comes first, unless rivals or difficulty were given
-            const bool shared = o.host || !o.join.empty(), menu = shared || (o.rivals < 0 && o.level < 0 && o.seconds <= 0);
-            Game g(findDir("data"), o.seed, o.units, Game::Mode::Match, {}, {o.rivals < 0 ? 1 : o.rivals, o.level < 0 ? 1 : o.level, false, false, menu});
+            const bool shared = o.host || !o.join.empty(), demo = !shared && o.base > 0; // a ready-made base to look around in; it is not saved
+            const bool menu = shared || (!demo && o.rivals < 0 && o.level < 0 && o.seconds <= 0);
+            const auto soon = [&](GameData& d) { if (demo && o.green >= 1000) d.match.terraform = 1, d.buildings[0].terraform = 6; }; // the air can be breathed after ten seconds: watch it change
+            Game g(findDir("data"), o.seed, o.units, demo ? Game::Mode::Sandbox : Game::Mode::Match, soon, {o.rivals < 0 ? 1 : o.rivals, o.level < 0 ? 1 : o.level, false, false, menu});
             r.init(win, o.debug, findDir("assets"), g.ground());
             r.setVsync(!o.noVsync);
             Audio audio;
             audio.load(findDir("assets") + "/sounds");
             if (!audio.open()) std::fprintf(stderr, "No sound: %s\n", SDL_GetError());
             else g.audio = &audio;
-            if (o.home.empty() && o.seconds <= 0) { // speed measurements leave no traces
+            if (o.home.empty() && o.seconds <= 0 && !demo) { // speed measurements leave no traces
                 if (char* p = SDL_GetPrefPath("Red Frontier", "Red Frontier")) { o.home = p; SDL_free(p); }
                 if (!o.home.empty() && (o.home.back() == '/' || o.home.back() == '\\')) o.home.pop_back();
             }
             if (!o.home.empty()) g.useHome(o.home); else g.setVolume(2);
             if (o.mute) g.setVolume(0);
             g.escMenu = true;
-            g.landingOn = o.seconds <= 0;
-            g.guideOn = o.seconds <= 0; g.showHelp = false; // the first steps say where the list of controls is
+            g.landingOn = o.seconds <= 0 && !demo;
+            g.guideOn = o.seconds <= 0 && !demo; g.showHelp = false; // the first steps say where the list of controls is
             if (g.settings.fullscreen) SDL_SetWindowFullscreen(win, true);
             const auto fit = [&] { int w = 0, h = 0; SDL_GetWindowSizeInPixels(win, &w, &h); g.resize(uint32_t(std::max(w, 16)), uint32_t(std::max(h, 16)), std::max(0.5f, SDL_GetWindowPixelDensity(win))); };
             fit();
             g.start(r);
             g.refreshSaves();
+            if (demo) { g.demoBase(o.base); makeGreen(r, g, o, false); }
             if (!o.load.empty() && !g.loadGame(o.load)) std::fprintf(stderr, "%s\n", g.note().c_str());
             if (o.host) g.host();
             if (!o.join.empty()) g.join(o.join);
@@ -372,6 +375,7 @@ int main(int argc, char** argv) {
                 g.render(r, true);
                 g.frameMs += (dt * 1000 - g.frameMs) * 0.05f;
             }
+            if (!o.shot.empty() && !r.screenshot(o.shot)) { std::puts("Could not save the picture"); code = 1; } // with --base and --seconds: how the window looked at the end
             if (shared && o.seconds > 0) std::printf("Shared match: step %u, %s\n", g.sim().tick(), g.net() ? "still together" : "ended early");
             g.leaveMatch();
             if (!times.empty()) {

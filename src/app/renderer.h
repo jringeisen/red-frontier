@@ -6,7 +6,7 @@
 #include <string>
 
 namespace rf {
-struct UnitDraw { glm::vec3 pos; glm::vec4 rot; glm::vec3 color; float wheel; };
+struct UnitDraw { glm::vec3 pos; glm::vec4 rot; glm::vec3 color; float wheel; bool truck = false; float tip = 0; }; // tip: how far the bed of a truck is raised, in radians
 // Anything that is not a rover: buildings, deposits, pipes.
 struct ModelDraw {
     int model; glm::vec3 pos; glm::vec4 rot; glm::vec3 color; float scale = 1;
@@ -14,6 +14,7 @@ struct ModelDraw {
     bool lit = true, clean = false;      // lamps on; no red dust on it
     bool plan = false;                   // see-through preview
     bool home = false;                   // a home of the green Mars: kept free of red dust altogether
+    bool street = false;                 // stands in a city: its slab is concrete, not baked red soil
 };
 // One person. look: 0 in a space suit, 1 and 2 in everyday clothes. step: 10 * pose (0 stand, 1 walk, 2 dig, 3 carry) + 0..2 pi
 struct PersonDraw { glm::vec3 pos; glm::vec4 rot; glm::vec3 color; float step; int look = 0; };
@@ -78,6 +79,7 @@ public:
     float renderScale = 1; // size of the 3D picture relative to the window; the interface stays full size
 
     // Per frame
+    float streets = 0;                    // 0 to 1: paved ways become streets with pavements
     std::vector<UnitDraw> units;
     std::vector<ModelDraw> models;
     std::vector<PersonDraw> people;
@@ -152,12 +154,12 @@ private:
     std::vector<SDL_GPUTexture*> bloom_;
     std::vector<glm::uvec2> bloomSize_;
     uint32_t w_ = 0, h_ = 0, rw_ = 0, rh_ = 0; // window and 3D picture size
-    Mesh terrainLod_[4], outer_, rover_[3], person_[3][2], rock_[5][3];
+    Mesh terrainLod_[4], outer_, rover_[2][3], person_[3][2], rock_[5][3];
     SDL_GPUBuffer *terrainVb_{}, *pebbleVb_{}, *boulderVb_{}, *trackVb_{}, *trackIb_{};
     struct Range { uint32_t first = 0, count = 0; };
     Range pebble_[Ground::kChunks * Ground::kChunks][5], boulder_[5];
     Dynamic dUnits_, dDecals_, dDust_, dUi_, dLamps_;
-    uint32_t unitCount_[3]{}, unitFirst_[3]{}, unitShadowCount_ = 0, unitShadowFirst_ = 0;
+    uint32_t unitCount_[2][3]{}, unitFirst_[2][3]{}, unitShadowCount_[2]{}, unitShadowFirst_[2]{}; // rovers, trucks
     std::vector<Model> models_;
     std::vector<Batch> solid_, clear_, cast_, crew_, crewCast_; // this frame's models: solid parts, see-through parts, shadows
     static constexpr uint32_t kTracks = 24000;

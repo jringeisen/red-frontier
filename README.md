@@ -27,7 +27,7 @@ and matches for 2 to 4 people over a network. There is no music. The Mac app of 
 
 ![Green spreads as the air thickens](screenshots/green.png)
 
-![Houses once the air can be breathed](screenshots/city.png)
+![A city once the air can be breathed](screenshots/city.png)
 
 ![A small colony](screenshots/colony.png)
 
@@ -141,6 +141,10 @@ The meter above the build menu shows how far it has come and what the next chang
   cost and need what a dome did. Residents walk from door to
   door, and the pipes sink into the ground; while you place a building, lines show where they run. **Oxygen is free**: nobody uses the tanks any more, and new people no longer wait for them to fill. Food,
   water and warmth are still needed.
+- The rest of the base is refitted at the same time: rovers become **dump trucks** that carry their load in a bed and tip it out, the
+  lander a town hall with the old ship on show, greenhouses farms, storages warehouses, batteries substations, refineries factories, the
+  rover garage a truck depot and the research lab a university. Streets get asphalt, pavements and lamps. Only looks and names change:
+  everything costs, makes and carries what it did before.
 - After a win, "Keep playing" goes on with the same planet. Alone, 100% is also the moment you win by air, so that is where the houses are seen.
 
 Rain gathers in the low ground. **Rivers** run after the first shower and **lakes** rise step by step; about 60 mm of rain, three or
@@ -487,6 +491,7 @@ notice stays with it. That covers everything made for this game: code, models, s
 | Earth, Mars, sky, clouds and stars | Calculated while playing, `shaders/earth.frag.hlsl` | - |
 | Drone, drone pad and their menu pictures | Made for this game, `tools/make_drone.py` (run it after `make_buildings.py`: both write `assets/ui/icons.png`) | - |
 | Water pump and its menu picture | Made for this game, `tools/make_pump.py` (after `make_buildings.py`) | - |
+| Dump truck, town hall, farm, factory and the other city buildings, street lamps, and their menu pictures | Made for this game, `tools/make_modern.py` (after `make_city.py`) | - |
 | Houses, people in everyday clothes, and the menu picture of the homes | Made for this game, `tools/make_city.py` (after `make_buildings.py`) | - |
 | Moss, bushes and trees outdoors | Made for this game, `tools/make_plants.py` | - |
 | Lander, buildings, meteor, lamps, mast, plants, deposits, carried rocks, pipes, key-site mast and menu pictures | Made for this game, `tools/make_buildings.py` | - |

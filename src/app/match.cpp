@@ -284,7 +284,7 @@ void Game::drawScreen(UiCanvas& ui) {
     const auto goals = [&](float x, float y) {
         const std::string t[3] = {num(m.people) + " people live in your colony", "You make air for Mars: like one atmosphere plant in " + num(m.terraform) + " minutes. Greenhouses and plants help", "You hold all " + num(i64(sim_.sites().size())) + " key sites for " + minutes(m.holdTicks) + " (park rovers there, from the " + sim_.data().ages[size_t(m.siteAge)].name + " age on)"};
         static const int icons[3] = {IPeople, IPlanet, IFlag};
-        for (int i = 0; i < 3; i++) { ui.icon(icons[i], x, y + float(i) * 25 * s, 20 * s); ui.text(x + 29 * s, y + float(i) * 25 * s + 1.5f * s, 14.5f * s, kText, t[i]); }
+        for (int i = 0; i < 3; i++) { ui.icon(icons[i], x, y + float(i) * 25 * s, 20 * s); ui.text(x + 29 * s, y + float(i) * 25 * s + 1.5f * s, 14.5f * s, kText, word(t[i])); }
     };
     if (screen_ == Screen::Start) {
         const float h = (494 + more) * s, x = (size_.x - w) / 2, y = (size_.y - h) / 2;
@@ -326,7 +326,7 @@ void Game::drawScreen(UiCanvas& ui) {
         case Win::Last: why = won ? "Yours is the last colony left on Mars." : who + " is the last colony left on Mars."; break;
         default: break;
     }
-    if (won && sim_.data().climate.on()) why += sim_.air() < 1000 ? " Keep playing, and Mars goes on turning green." : " Keep playing: people take off their space suits, and houses replace the domes.";
+    if (won && sim_.data().climate.on()) why += sim_.air() < 1000 ? " Keep playing, and Mars goes on turning green." : " Keep playing: people take off their space suits, and the base becomes a city.";
     ui.rect(x, y, w, h, kSolid); ui.rect(x, y, w, 3 * s, won ? kAccent : rgba(0xff6a55));
     if (won) ui.icon(ICup, x + in, y + 18 * s, 52 * s);
     const float tx = x + in + (won ? 66 * s : 0);

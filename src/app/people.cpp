@@ -164,7 +164,7 @@ void Game::drawLamps(Renderer& r) {
         if (!cam_.visible(sitePoint(b.pos), half * 3)) continue;
         const bool on = b.done && b.running != Running::Cut && (!t.powerUse || (b.running == Running::Working && col.speed > 0));
         if (!on && b.done) continue;
-        const glm::vec3 tone = t.id == "greenhouse" ? glm::vec3(2.3f, 1.1f, 2.0f) : t.id == "lab" ? glm::vec3(1.0f, 1.8f, 2.6f) : t.id == "battery" || t.id == "atmosphere" ? glm::vec3(0.7f, 2.0f, 1.1f) : warm;
+        const glm::vec3 tone = modernOf(t) >= 0 ? warm : t.id == "greenhouse" ? glm::vec3(2.3f, 1.1f, 2.0f) : t.id == "lab" ? glm::vec3(1.0f, 1.8f, 2.6f) : t.id == "battery" || t.id == "atmosphere" ? glm::vec3(0.7f, 2.0f, 1.1f) : warm;
         r.lamps.push_back({{c.x, c.y, half * 2.5f, 0}, {tone * (b.done ? 0.8f : 0.4f), 0}});
         for (int k = 0; b.done && k < 4; k++) r.lamps.push_back({{c.x + (k & 1 ? 1.f : -1.f) * half * 0.9f, c.y + (k & 2 ? 1.f : -1.f) * half * 0.9f, 6, 0}, {warm * 0.55f, 0}});
     }

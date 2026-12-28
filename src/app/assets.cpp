@@ -81,16 +81,18 @@ void Renderer::loadModels(const std::string& dir) {
         return Mesh{gpu.buffer(SDL_GPU_BUFFERUSAGE_VERTEX, m.v.data(), m.v.size() * sizeof(MeshVertex)),
                     gpu.buffer(SDL_GPU_BUFFERUSAGE_INDEX, m.i.data(), m.i.size() * 4), static_cast<uint32_t>(m.i.size())};
     };
-    cgltf_data* rover = open("rover.glb");
+    for (int k = 0; k < 2; k++) {
+    cgltf_data* rover = open(k ? "truck.glb" : "rover.glb");
     for (int l = 0; l < 3; l++) {
         MeshData m;
         for (size_t n = 0; n < rover->nodes_count; n++) {
             const auto& node = rover->nodes[n];
-            if (node.mesh && node.name && std::string(node.name).starts_with("lod" + std::to_string(l))) append(m, node, std::strstr(node.name, "wheel") ? 1.f : 0.f);
+            if (node.mesh && node.name && std::string(node.name).starts_with("lod" + std::to_string(l))) append(m, node, std::strstr(node.name, "wheel") ? 1.f : std::strstr(node.name, "bed") ? 7.f : 0.f);
         }
-        rover_[l] = upload(m);
+        rover_[k][l] = upload(m);
     }
     cgltf_free(rover);
+    }
     cgltf_data* suit = open("suit.glb");
     cgltf_data* folk = open("people.glb");
     for (int look = 0; look < 3; look++) for (int l = 0; l < 2; l++) {
@@ -120,7 +122,7 @@ void Renderer::loadModels(const std::string& dir) {
         plant_[v][l] = upload(m);
     }
     cgltf_free(plants);
-    for (const char* file : {"buildings.glb", "earth.glb", "drone.glb", "pump.glb", "city.glb"}) {
+    for (const char* file : {"buildings.glb", "earth.glb", "drone.glb", "pump.glb", "city.glb", "modern.glb"}) {
     cgltf_data* base = open(file);
     for (size_t n = 0; n < base->nodes_count; n++) {
         const std::string name = base->nodes[n].name ? base->nodes[n].name : "";

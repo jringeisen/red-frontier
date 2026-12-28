@@ -29,9 +29,10 @@ float Game::greenShare() const {
 // Colony: paved ways and a mast. Yards turn green with the air, whatever the age.
 void Game::drawTown(Renderer& r) {
     if (sim_.data().ages.empty()) return;
-    static const int lamp = r.model("lamp_post"), mast = r.model("antenna");
-    if (lamp < 0 || mast < 0) fatal("Models of the ages missing");
-    u64 now = 7;
+    static const int lamp = r.model("lamp_post"), mast = r.model("antenna"), street = r.model("street_lamp");
+    if (lamp < 0 || mast < 0 || street < 0) fatal("Models of the ages missing");
+    const bool city = city_.open();               // streets with pavements, and lamps to match
+    u64 now = city ? 8 : 7;
     const int grown = int(greenShown_ * 12);
     for (const Building& b : shown_) {
         u8& age = townAge_[b.id];
@@ -42,7 +43,7 @@ void Game::drawTown(Renderer& r) {
     for (const glm::vec2& c : scorches_) now = (now ^ (u64(c.x * 16) << 32 | u64(c.y * 16))) * 0x100000001b3ull;
     if (now != townFor_) {
         townFor_ = now;
-        posts_.clear();
+        posts_.clear(); roadLines_.clear();
         town_.assign(size_t(Renderer::kTownSide) * Renderer::kTownSide * 4, 0);
         const float rad = float(sim_.data().sky.meteorRadius) / kMetre;
         for (const glm::vec2& c : scorches_) paint(Burnt, c, c, glm::vec2(rad * 1.1f), true);
@@ -53,21 +54,23 @@ void Game::drawTown(Renderer& r) {
         };
         for (const Building& b : shown_) {
             const int age = townAge_[b.id];
-            if (!age || (!b.done && !b.hurt)) continue;
+            if ((!age && !city) || (!b.done && !b.hurt)) continue;
             const glm::vec2 c = toMetres(b.pos);
             const float h = half(sim_, b);
-            const bool paved = age >= 2;
+            const bool paved = age >= 2 || city;
             paint(paved ? Paved : Trodden, c, c, glm::vec2(h + (paved ? 2.2f : 3.2f)), false);
             if (const Building* o = shown(b.pipeTo); o) {
                 const glm::vec2 e = toMetres(o->pos), d = glm::normalize(e - c), side(-d.y, d.x);
                 const float len = glm::length(e - c);
-                paint(paved ? Paved : Trodden, c, e, {0, paved ? 2.6f : 2.2f}, false);
-                for (float at = h + 4; at < len - half(sim_, *o) - 2; at += 11) {
-                    const glm::vec2 q = c + d * at + side * 1.9f;
-                    if (!covered(q, 0.8f)) posts_.push_back({lamp, {q.x, ground_.height(q.x, q.y), q.y}, yaw(-std::atan2(d.y, d.x)), kTeam[b.owner % 4], 1, 800, true});
+                paint(paved ? Paved : Trodden, c, e, {0, city ? 4.3f : paved ? 2.6f : 2.2f}, false);
+                if (city) paint(Trodden, c, e, {0, 2.7f}, false); // the part to drive on
+                for (float at = city ? h + std::min(3.f, (len - h - half(sim_, *o)) / 2) : h + 4; at < len - half(sim_, *o) - (city ? 1 : 2); at += city ? 15.f : 11.f) {
+                    const glm::vec2 q = c + d * at + side * (city ? 3.5f : 1.9f);
+                    if (!covered(q, 0.8f)) posts_.push_back({city ? street : lamp, {q.x, ground_.height(q.x, q.y), q.y}, city ? yaw(-std::atan2(-d.y, -d.x)) : yaw(-std::atan2(d.y, d.x)), kTeam[b.owner % 4], 1, 800, true, false, false, city});
                 }
+                if (city) for (float at = h; at < len - half(sim_, *o); at += 4) if (const glm::vec2 q = c + d * at; !covered(q, 0) && !covered(q + d * 1.7f, 0)) strip(roadLines_, q, q + d * 1.7f, 0.16f, {0.75f, 0.73f, 0.66f, 0.75f});
             }
-            if (b.type == 0 && paved) { const glm::vec2 q = c + glm::vec2(h - 1.1f, -(h - 1.1f)); posts_.push_back({mast, {q.x, baseHeight(b) + 0.1f, q.y}, yaw(0.5f), kTeam[b.owner % 4], 1, 800, true}); }
+            if (b.type == 0 && paved && !city) { const glm::vec2 q = c + glm::vec2(h - 1.1f, -(h - 1.1f)); posts_.push_back({mast, {q.x, baseHeight(b) + 0.1f, q.y}, yaw(0.5f), kTeam[b.owner % 4], 1, 800, true}); }
             const BuildingType& t = sim_.typeOf(b);
             if (sim_.stage(SMoss) && (t.housing || t.foodMake || t.terraform)) {
                 const float g = 0.15f + 0.85f * float(grown) / 12, reach = h + 3 + 11 * g;
@@ -77,7 +80,8 @@ void Game::drawTown(Renderer& r) {
         r.setTown(town_);
     }
     for (const ModelDraw& m : posts_) if (cam_.visible(m.pos, 15) && (m.model == mast || cam_.pixelsPerMetre(m.pos) > 3)) r.models.push_back(m);
-    if (air_.lamps > 0) for (const ModelDraw& m : posts_) if (m.model == lamp && cam_.visible(m.pos, 10)) r.lamps.push_back({{m.pos.x, m.pos.z, 7.5f, 0}, {glm::vec3(1.9f, 1.15f, 0.55f), 0}});
+    if (cam_.dist < 260 && city_.buried(double(sim_.tick())) >= 1) r.decals.insert(r.decals.end(), roadLines_.begin(), roadLines_.end());
+    if (air_.lamps > 0) for (const ModelDraw& m : posts_) if (m.model != mast && cam_.visible(m.pos, 10)) r.lamps.push_back({{m.pos.x, m.pos.z, 7.5f, 0}, {glm::vec3(1.9f, 1.15f, 0.55f), 0}});
 }
 
 // ---- meteors --------------------------------------------------------------------------
@@ -198,7 +202,7 @@ float Game::drawGuide(UiCanvas& ui, float y) {
     const float s = uiScale(), pad = 16 * s, h = 48 * s;
     const Rect map = mapRect();
     const float room = size_.x - 2 * pad - (mapWide() || map.w <= 0 ? 0 : 230 * s);
-    std::string text = kSteps[step].text;
+    std::string text = word(kSteps[step].text);
     float z = 16 * s;
     if (const float w = ui.textWidth(z, text); w > room - 52 * s) z *= (room - 52 * s) / w;
     const float w = ui.textWidth(z, text) + 52 * s;

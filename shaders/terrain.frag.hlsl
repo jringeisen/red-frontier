@@ -74,6 +74,13 @@ float4 main(float4 sp : SV_Position, float3 wp : TEXCOORD0, float4 nao : TEXCOOR
             float joint = max(smoothstep(0.485 - w.x, 0.485, c.x), smoothstep(0.485 - w.y, 0.485, c.y)) * saturate(1.3 - max(w.x, w.y) * 6.0);
             float3 slab = float3(0.315, 0.262, 0.228) * (0.82 + 0.36 * vnoise(floor(q) * 7.3 + 0.5)) * (0.86 + 0.28 * fine);
             float dust = saturate(joint * 0.8 + smoothstep(0.55, 0.85, m3) * 0.45);
+            if (place.z > 0.0) { // a city: asphalt where people drive, pale pavement beside it with a kerb between
+                float road = smoothstep(0.44, 0.56, made.r), kerb = smoothstep(0.30, 0.44, made.r) * (1.0 - road);
+                float2 t = abs(frac(xz / 1.1) - 0.5), tw = fwidth(xz / 1.1) + 0.02;
+                float gap = max(smoothstep(0.48 - tw.x, 0.48, t.x), smoothstep(0.48 - tw.y, 0.48, t.y)) * saturate(1.2 - max(tw.x, tw.y) * 5.0);
+                float3 walk = float3(0.30, 0.285, 0.265) * (0.88 + 0.24 * fine) * (1.0 - 0.28 * gap) * (1.0 + 0.25 * kerb), tar = float3(0.058, 0.060, 0.066) * (0.80 + 0.30 * fine + 0.30 * m3);
+                slab = lerp(slab, lerp(walk, tar, road), place.z); dust *= 1.0 - 0.92 * place.z;
+            }
             g.c = lerp(g.c, lerp(slab, g.c * 0.8, dust), pave * 0.92);
             gn = normalize(lerp(gn, n, pave * 0.75));
         }

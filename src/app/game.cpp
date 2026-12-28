@@ -238,7 +238,7 @@ void Game::tickViews() {
         else if (sim_.hasColony()) tickCrew(i);
     }
     if (sim_.hasColony()) { refreshShown(); seePlants(); }
-    if (sim_.hasColony() && sim_.data().climate.on() && city_.look(sim_.air(), sim_.tick())) say("The air can be breathed! Oxygen is free, suits stay in the rovers, and houses replace the domes");
+    if (sim_.hasColony() && sim_.data().climate.on() && city_.look(sim_.air(), sim_.tick())) say("The air can be breathed! Oxygen is free, and the base becomes a city, with houses, farms, paved roads and dump trucks");
     if (sim_.hasColony()) tickResidents();
 }
 
@@ -302,6 +302,7 @@ void Game::updateViews(float dt) {
     for (size_t i = 0; i < views_.size(); i++) {
         View& v = views_[i];
         if (sim_.flies(sim_.units()[i])) { updateDrone(i, dt); continue; }
+        updateTruck(i, dt);
         const glm::vec2 p = glm::mix(v.prev, v.cur, a), old(v.pos.x, v.pos.z);
         glm::vec2 h = glm::mix(v.prevH, v.curH, a);
         h = glm::length(h) > 1e-3f ? glm::normalize(h) : v.curH;
@@ -316,9 +317,9 @@ void Game::updateViews(float dt) {
         const float y = std::max((fl.y + fr.y + bl.y + br.y) / 4, bed(p) - 0.15f);
         v.pos = {p.x, dt > 1 ? y : v.pos.y + (y - v.pos.y) * (1 - std::exp(-dt * 25)), p.y};
         const float moved = dt > 1 ? 0 : glm::dot(p - old, h);
-        v.wheel = std::fmod(v.wheel + moved / 0.62f, glm::two_pi<float>());
+        v.wheel = std::fmod(v.wheel + moved / (v.truck ? 0.55f : 0.62f), glm::two_pi<float>());
         // Wheel tracks: a strip that follows the ground
-        if (!v.seen || (drawnOn_ && drawnOn_->carved(p.x, p.y) > 0.05f)) { v.trackOn = false; continue; }
+        if (!v.seen || onStreet(p) || (drawnOn_ && drawnOn_->carved(p.x, p.y) > 0.05f)) { v.trackOn = false; continue; }
         if (!v.trackOn || glm::length(p - v.trackAt) > 1.6f) {
             const auto G = [&](float s) { const glm::vec2 c = p - h * 1.4f + r * s; return glm::vec3(c.x, ground_.height(c.x, c.y) + 0.02f, c.y); };
             const glm::vec3 L = G(-1.6f), R = G(1.6f);
@@ -423,7 +424,7 @@ void Game::start(Renderer& r) { initBase(r); fogDirty_ = mapDirty_ = fogSnap_ = 
 
 void Game::render(Renderer& r, bool present) {
     r.units.clear(); r.decals.clear(); r.dust.clear(); r.models.clear(); r.people.clear(); r.lamps.clear();
-    r.air = air_; r.back = {};
+    r.air = air_; r.back = {}; r.streets = city_.buried(double(sim_.tick()) + double(acc_ * kTicksPerSecond));
     if (r.groundMade() != ground_.made) { r.setGround(ground_); livingFor_ = 0; }
     if (r.drawnFor != this) { fogDirty_ = mapDirty_ = true; townFor_ = livingFor_ = 0; r.setTown(std::vector<uint8_t>(size_t(Renderer::kTownSide) * Renderer::kTownSide * 4, 0)); r.drawnFor = this; }
     if (clearTracks_) { r.clearTracks(); clearTracks_ = false; }
@@ -439,7 +440,7 @@ void Game::render(Renderer& r, bool present) {
     if (!coming()) for (size_t i = 0; i < views_.size(); i++) {
         const View& v = views_[i];
         if (!v.seen) continue;
-        if (!sim_.flies(sim_.units()[i])) r.units.push_back({v.pos, {v.rot.x, v.rot.y, v.rot.z, v.rot.w}, kTeam[sim_.units()[i].owner % 4], v.wheel});
+        if (!sim_.flies(sim_.units()[i])) r.units.push_back({v.pos, {v.rot.x, v.rot.y, v.rot.z, v.rot.w}, kTeam[sim_.units()[i].owner % 4], v.wheel, v.truck, v.tip * kTipped});
         if (sel_.has(sim_.units()[i].id) && cam_.visible(v.pos, 4))
             ring(r.decals, v.pos, 3.05f, std::max(0.26f, 2.6f * density_ / cam_.pixelsPerMetre(v.pos)), kPick, sim_.flies(sim_.units()[i]) && !v.landed);
     }
@@ -504,6 +505,7 @@ void Game::buildUi(UiCanvas& ui, const RenderStats& st) {
             if (const int rest = int(ids.size()) - gather - build) sub += " · " + std::to_string(rest) + " without work";
         }
     }
+    title = word(title); sub = word(sub);
     const float w = std::max(300 * s, std::max(ui.textWidth(22 * s, title), ui.textWidth(15 * s, sub)) + 2 * pad + (ids.empty() ? 0 : 30 * s)), h = 78 * s;
     if (card == 0) {
         ui.rect(pad, size_.y - pad - h, w, h, panel);
@@ -517,7 +519,7 @@ void Game::buildUi(UiCanvas& ui, const RenderStats& st) {
 
     if (showHelp && !progress_ && !info_) {
         std::vector<std::pair<const char*, const char*>> rows = {
-            {"Click / drag box", "Select rovers"}, {"Right-click", "Drive, gather or build there"}, {"B, then a number", "Choose a building"}, {"V", "Plant moss, bushes, trees"}, {"T", "Ages and research"}, {"R / Shift+click", "Turn it / place several"}, {"Delete / I", "Take down / idle rovers"}, {"W A S D, arrows, edges", "Move the camera"},
+            {"Click / drag box", city_.open() ? "Select trucks" : "Select rovers"}, {"Right-click", "Drive, gather or build there"}, {"B, then a number", "Choose a building"}, {"V", "Plant moss, bushes, trees"}, {"T", "Ages and research"}, {"R / Shift+click", "Turn it / place several"}, {"Delete / I", city_.open() ? "Take down / idle trucks" : "Take down / idle rovers"}, {"W A S D, arrows, edges", "Move the camera"},
             {"Scroll or + / -", "Zoom"}, {"Q / E", "Turn the camera"}, {"Ctrl or Option + 1-9", "Save a group"},
             {"1-9 (twice to jump)", "Pick a group"}, {"Double-click / Ctrl+A", "All on screen / all"}, {"Space / X", "Center on / stop"},
             {"F / P / H", "Full screen / speed / help"}, {"Small i, or a supply", "What it is and does"}, {"M, or the speaker", "Sound: full, low, off"}, {"F10 / F5", "Menu / save the game"}};

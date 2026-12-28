@@ -313,13 +313,14 @@ void Renderer::drawRocks(SDL_GPURenderPass* rp, const Camera& cam, const Ground&
     }
 }
 void Renderer::drawUnits(SDL_GPURenderPass* rp, bool sh) {
-    for (int l = 0; l < 3; l++) {
-        const uint32_t n = sh ? (l == 1 ? unitShadowCount_ : 0) : unitCount_[l], first = sh ? unitShadowFirst_ : unitFirst_[l];
+    for (int k = 0; k < 2; k++) for (int l = 0; l < 3; l++) {
+        const uint32_t n = sh ? (l == 1 ? unitShadowCount_[k] : 0) : unitCount_[k][l], first = sh ? unitShadowFirst_[k] : unitFirst_[k][l];
         if (!n) continue;
-        SDL_GPUBufferBinding b[2] = {{rover_[l].vb, 0}, {dUnits_.buf, 0}}, i{rover_[l].ib, 0};
+        const Mesh& mesh = rover_[k][l];
+        SDL_GPUBufferBinding b[2] = {{mesh.vb, 0}, {dUnits_.buf, 0}}, i{mesh.ib, 0};
         SDL_BindGPUVertexBuffers(rp, 0, b, 2);
         SDL_BindGPUIndexBuffer(rp, &i, SDL_GPU_INDEXELEMENTSIZE_32BIT);
-        drawIndexed(rp, rover_[l], n, first);
+        drawIndexed(rp, mesh, n, first);
     }
 }
 
@@ -354,24 +355,26 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
     f.sunDir = glm::vec4(glm::normalize(sky.sunDir), 0);
     f.sunColor = glm::vec4(sky.sun, 0);
     f.misc = {sky.haze, 1.f / float(rw_), 1.f / float(rh_), sky.exposure};
-    f.skyLow = glm::vec4(sky.low, sky.glow); f.skyHigh = glm::vec4(sky.high, sky.stars); f.ambient = glm::vec4(sky.ambient, sky.storm); f.place = {back.kind > 0 ? 1.f : 0.f, back.fire, 0, 0};
+    f.skyLow = glm::vec4(sky.low, sky.glow); f.skyHigh = glm::vec4(sky.high, sky.stars); f.ambient = glm::vec4(sky.ambient, sky.storm); f.place = {back.kind > 0 ? 1.f : 0.f, back.fire, alive ? streets : 0, 0};
     f.lightArea = {cam.focus.x, cam.focus.y, 1.f / std::clamp(cam.dist * 2.4f + 50, 80.f, 800.f), lamps.empty() ? 0.f : air.lamps};
     if (alive) { f.life = {now_.cloud, now_.rain, wet_, flash_}; f.life2 = {5.6f, 2.4f, now_.air, 0}; } // wind in m/s
     fitShadow(cam, g, f);
 
     // Sort units into detail levels by size on screen; shadows need everything near the view.
-    std::vector<MeshInstance> inst, lod[3], shadowInst;
+    std::vector<MeshInstance> inst, lod[2][3], shadowInst[2];
     for (const UnitDraw& u : units) {
-        const MeshInstance m{glm::vec4(u.pos, 1), u.rot, glm::vec4(u.color, u.wheel)};
+        const MeshInstance m{glm::vec4(u.pos, 1 + u.tip * 0.001f), u.rot, glm::vec4(u.color, u.wheel)}; // see mesh.vert: the raised bed travels in the size
         const glm::vec3 c = u.pos + glm::vec3(0, 1.4f, 0);
-        if (inLight(f.lightVP, c, 5)) shadowInst.push_back(m);
+        if (inLight(f.lightVP, c, 5)) shadowInst[u.truck].push_back(m);
         if (!cam.visible(c, 3.6f)) continue;
         const float px = cam.pixelsPerMetre(c) * 5;
-        lod[px > 170 ? 0 : px > 45 ? 1 : 2].push_back(m);
+        lod[u.truck][px > 170 ? 0 : px > 45 ? 1 : 2].push_back(m);
     }
-    for (int l = 0; l < 3; l++) { unitFirst_[l] = uint32_t(inst.size()); unitCount_[l] = uint32_t(lod[l].size()); inst.insert(inst.end(), lod[l].begin(), lod[l].end()); stats_.unitsDrawn += unitCount_[l]; }
-    unitShadowFirst_ = uint32_t(inst.size()); unitShadowCount_ = uint32_t(shadowInst.size());
-    inst.insert(inst.end(), shadowInst.begin(), shadowInst.end());
+    for (int k = 0; k < 2; k++) {
+        for (int l = 0; l < 3; l++) { const auto& v = lod[k][l]; unitFirst_[k][l] = uint32_t(inst.size()); unitCount_[k][l] = uint32_t(v.size()); inst.insert(inst.end(), v.begin(), v.end()); stats_.unitsDrawn += unitCount_[k][l]; }
+        unitShadowFirst_[k] = uint32_t(inst.size()); unitShadowCount_[k] = uint32_t(shadowInst[k].size());
+        inst.insert(inst.end(), shadowInst[k].begin(), shadowInst[k].end());
+    }
     // People: left out where they would be a speck
     crew_.clear(); crewCast_.clear();
     static thread_local std::vector<MeshInstance> folk[3][3]; // by look: near, far, shadow
@@ -399,7 +402,7 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
         const Model& m = models_[size_t(d.model)];
         const float r = m.radius * d.scale;
         const glm::vec3 c = d.pos + glm::vec3(0, r * 0.3f, 0);
-        const MeshInstance mi{glm::vec4(d.pos, d.scale), d.rot, glm::vec4(d.color, 100 + std::min(d.top, 800.f) + (d.lit ? 1000.f : 0.f) + (d.clean ? 2000.f : 0.f) + (d.plan ? 4000.f : 0.f) + (d.home ? 8000.f : 0.f))};
+        const MeshInstance mi{glm::vec4(d.pos, d.scale), d.rot, glm::vec4(d.color, 100 + std::min(d.top, 800.f) + (d.lit ? 1000.f : 0.f) + (d.clean ? 2000.f : 0.f) + (d.plan ? 4000.f : 0.f) + (d.home ? 8000.f : 0.f) + (d.street ? 16000.f : 0.f))};
         auto& a = groups[size_t(d.model)];
         if (!d.plan && inLight(f.lightVP, c, r)) a[4].push_back(mi);
         if (!cam.visible(c, r)) continue;

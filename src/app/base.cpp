@@ -72,6 +72,7 @@ void Game::initBase(const Renderer& r) {
     }
     static const char* const homes[City::kStyles] = {"home_villas", "home_row", "home_flats"};
     for (size_t i = 0; i < homeModel_.size(); i++) { if ((homeModel_[i] = r.model(homes[i])) < 0) fatal("Home model missing"); homeTop_[i] = r.modelHeight(homeModel_[i]); }
+    initModern(r);
     static const char* const dep[kResources] = {"dep_ice", "dep_regolith", "dep_metals"};
     for (size_t i = 0; i < kResources; i++) if ((depositModel_[i] = r.model(dep[i])) < 0) fatal("Deposit model missing");
     static const char* const armful[kResources] = {"load_ice", "load_regolith", "load_metals"};
@@ -84,10 +85,11 @@ void Game::initBase(const Renderer& r) {
 Game::Look Game::lookOf(const Building& b) const {
     const BuildingType& t = sim_.typeOf(b);
     const float built = b.done ? 1.f : float(b.progress) / float(std::max(1, t.buildTicks * 100));
-    if (isHome(t)) {
+    const int m = modernOf(t);
+    if (isHome(t) || m >= 0) {
         const City::Stand s = city_.stand(b.id, double(sim_.tick()) + double(acc_ * kTicksPerSecond));
         const size_t k = size_t(City::style(b.pos));
-        if (s.dome <= 0) return {homeModel_[k], homeTop_[k], built * s.homes, true};
+        if (s.dome <= 0) return m >= 0 ? Look{modernModel_[size_t(m)], modernTop_[size_t(m)], built * s.homes, true} : Look{homeModel_[k], homeTop_[k], built * s.homes, true};
         return {buildingModel_[b.type], buildingTop_[b.type], built * s.dome, false};
     }
     return {buildingModel_[b.type], buildingTop_[b.type], built, false};
@@ -109,7 +111,7 @@ u32 Game::buildingUnder(glm::vec2 px) const {
     float bestT = 1e9f;
     for (const Building& b : shown_) {
         const glm::vec3 c = sitePoint(b.pos);
-        const float h = float(sim_.typeOf(b).size) * kCellSize / kMetre / 2, top = b.done && b.type < buildingTop_.size() ? std::max(1.5f, topOf(b) * 0.85f) : 1.5f;
+        const float h = float(sim_.typeOf(b).size) * kCellSize / kMetre / 2, top = b.done && b.type < buildingTop_.size() ? std::max(1.5f, bodyOf(b)) : 1.5f;
         const glm::vec3 lo = c - glm::vec3(h, 1, h), hi = c + glm::vec3(h, top, h), a = (lo - o) / d, e = (hi - o) / d, n = glm::min(a, e), f = glm::max(a, e);
         const float t0 = std::max({n.x, n.y, n.z}), t1 = std::min({f.x, f.y, f.z});
         if (t0 <= t1 && t1 > 0 && t0 < bestT) { bestT = t0; best = b.id; }
@@ -307,7 +309,7 @@ void Game::drawBase(Renderer& r) {
         const Look l = lookOf(b);
         const float top = l.up >= 1 && b.done ? 800 : 0.32f + l.full * l.up;
         const bool lit = b.done && b.running != Running::Cut && (t.powerUse == 0 || (b.running == Running::Working && sim_.colony(b.owner).speed > 0)) && sim_.visible(me_, b.pos);
-        r.models.push_back({l.model, p, turned(b.turn), kTeam[b.owner % 4], 1, top, lit && (!l.home || air_.lamps > 0.1f), false, false, l.home}); // by day nobody needs a lamp at home
+        r.models.push_back({l.model, p, turned(b.turn), kTeam[b.owner % 4], 1, top, lit && (!l.home || air_.lamps > 0.1f), false, false, l.home, !l.home && city_.open()}); // by day nobody needs a lamp at home
         if (!b.done) outline(r.decals, c, half, wide(p, 0.2f, 2), {1.3f, 0.75f, 0.2f, 0.7f});
         if (b.id == building_ || b.id == hoverBuilding_) outline(r.decals, c, half + 0.9f, wide(p, 0.28f, 2.6f), b.id == building_ ? pick : hover);
         signature = (signature ^ (u64(b.id) << 32 | b.pipeTo)) * 0x100000001b3ull;
@@ -352,7 +354,7 @@ void Game::drawBase(Renderer& r) {
         const Work& w = sim_.units()[i].work;
         if (!w.cargo || !views_[i].seen || sim_.flies(sim_.units()[i])) continue;
         const View& v = views_[i];
-        r.models.push_back({depositModel_[w.cargoKind], v.pos + v.rot * glm::vec3(0.75f, 2.52f, 0), {v.rot.x, v.rot.y, v.rot.z, v.rot.w}, glm::vec3(1), 0.10f + 0.10f * float(w.cargo) / float(sim_.data().colony.load), 800, true, true});
+        r.models.push_back({depositModel_[w.cargoKind], cargoSpot(v), {v.rot.x, v.rot.y, v.rot.z, v.rot.w}, glm::vec3(1), (v.truck ? 1.3f : 1.f) * (0.10f + 0.10f * float(w.cargo) / float(sim_.data().colony.load)), 800, true, true});
     }
     if (ghostOn_) {
         const BuildingType& t = sim_.data().buildings[placing_];
@@ -362,7 +364,7 @@ void Game::drawBase(Renderer& r) {
         const float half = float(t.size) * kCellSize / kMetre / 2;
         glm::vec3 p = sitePoint(check_.at);
         for (float a : {-1.f, 1.f}) for (float b : {-1.f, 1.f}) p.y = std::max(p.y, ground_.height(c.x + a * half, c.y + b * half));
-        r.models.push_back({isHome(t) ? homeModel_[size_t(City::style(check_.at))] : buildingModel_[placing_], p, turned(turn_), color, 1, 800, true, false, true});
+        r.models.push_back({isHome(t) ? homeModel_[size_t(City::style(check_.at))] : modernOf(t) >= 0 ? modernModel_[size_t(modernOf(t))] : buildingModel_[placing_], p, turned(turn_), color, 1, 800, true, false, true});
         outline(r.decals, c, half, wide(p, 0.25f, 2.5f), glm::vec4(color, 0.9f));
         const Building* near = nullptr;
         for (const Building& b : sim_.buildings()) if (b.owner == me_) if (!near || dist2(b.pos, check_.at) < dist2(near->pos, check_.at)) near = &b;
@@ -438,7 +440,7 @@ float Game::drawSiteCard(UiCanvas& ui) {
         return h;
     }
     bool bad = false;
-    const std::string st = stateText(*b, sim_, bad);
+    const std::string st = word(stateText(*b, sim_, bad));
     ui.text(tx, y + 41 * s, 14.5f * s, bad ? kBad : kAccent, st);
     const std::vector<std::string> facts = factsOf(t);
     std::string line;
@@ -463,7 +465,7 @@ float Game::drawSiteCard(UiCanvas& ui) {
             return e.x + 8 * s + ui.textWidth(13 * s, text);
         };
         if ((t.garage || t.drones) && b->done) {
-            float ex = extra(t.drones ? "Build drone" : "Build rover", Train, 158 * s) + 6 * s;
+            float ex = extra(t.drones ? "Build drone" : word("Build rover"), Train, 158 * s) + 6 * s;
             const Amounts& cost = t.drones ? sim_.data().colony.droneCost : sim_.data().colony.roverCost;
             for (size_t r = 0; r < kResources; r++) if (cost[r]) { ui.icon(IIce + int(r), ex, y + h - 25 * s, 16 * s); ex += 17 * s + ui.text(ex + 17 * s, y + h - 23 * s, 12.5f * s, sim_.colony(me_).whole(Resource(r)) >= cost[r] ? kText : kBad, num(cost[r])) + 4 * s; }
         }
@@ -485,7 +487,7 @@ void Game::buildBaseUi(UiCanvas& ui) {
         const glm::vec3 at = sitePoint(b.pos) + glm::vec3(0, topOf(b) + 1.2f, 0);
         if (!cam_.visible(at, 1) || !cam_.project(at, q)) continue;
         bool bad = false;
-        const std::string st = stateText(b, sim_, bad);
+        const std::string st = word(stateText(b, sim_, bad));
         if (!b.done) {
             const float w = 74 * s, k = float(b.progress) / float(std::max(1, t.buildTicks * 100));
             ui.rect(q.x - w / 2, q.y - 8 * s, w, 8 * s, kPanel);
@@ -543,12 +545,13 @@ void Game::buildBaseUi(UiCanvas& ui) {
     const float k = std::min(1.f, (size_.x - 2 * pad - 70 * s) / (all * s));
     drawSpeaker(ui, size_.x - pad - 44 * s, bar / 2, s);
     drawMenuButton(ui, size_.x - pad - 8 * s, bar / 2, s);
+    for (Item& i : items) i.small = word(i.small);
     float small = std::min(13.f, 15 * k); // points; smaller only as far as the longest text needs
     for (const Item& i : items) small = std::min(small, 13 * (wideOf(i.icon) - 46) * k / std::max(1.f, ui.textWidth(13, i.small)));
     float x = pad;
     for (size_t i = 0; i < items.size(); i++) {
         const float w = wideOf(items[i].icon) * s * k, ic = 34 * s * k, z = s * k;
-        if (items[i].icon == IRain) plantGlyph(ui, 4, x, (bar - ic) / 2, ic, 1); else ui.icon(items[i].icon, x, (bar - ic) / 2, ic);
+        if (items[i].icon == IRain) plantGlyph(ui, 4, x, (bar - ic) / 2, ic, 1); else ui.icon(items[i].icon == IRover && city_.open() ? 43 : items[i].icon, x, (bar - ic) / 2, ic);
         ui.text(x + ic + 6 * z, 7 * s, 18 * z, items[i].color, items[i].big);
         ui.text(x + ic + 6 * z, 28 * s, small * s, kDim, items[i].small);
         if (items[i].icon == IRover) buttons_.push_back({{x, 0, w, bar}, IdleRovers});
@@ -566,7 +569,8 @@ void Game::buildBaseUi(UiCanvas& ui) {
     drawMeteorLabel(ui);
     float y = bar + 12 * s + (showStats ? 100 * s : 0);
     y += drawGuide(ui, y);
-    const auto note = [&](const std::string& t, uint32_t color, float a) {
+    const auto note = [&](const std::string& said, uint32_t color, float a) {
+        const std::string t = word(said);
         const Rect map = mapRect(); // in a narrow window the small map is on this side: step round it
         const float w = ui.textWidth(15 * s, t) + 24 * s, x0 = map.w > 0 && !mapWide() && y + 31 * s > map.y ? map.x + map.w + 10 * s : pad;
         ui.rect(x0, y, w, 27 * s, rgba(0x120d0b, 0.78f * a));
@@ -639,7 +643,7 @@ void Game::buildBaseUi(UiCanvas& ui) {
     }
     const float garden = drawGarden(ui, mx, my, cw * float(across));
     std::string hint = gardenHint();
-    if (over) hint = types[over].about + (types[over].powerUse ? ". Uses " + num(types[over].powerUse) + " kW" : "");
+    if (over) hint = aboutOf(types[over]) + (types[over].powerUse ? ". Uses " + num(types[over].powerUse) + " kW" : "");
     else if (placing_) {
         hint = nameOf(types[placing_]) + ": click to place · R turns it · Esc cancels";
         if (ghostOn_ && check_.ok == Placing::Ok && sim_.holdsLake(placing_, check_.at)) hint = "Low ground: a lake would gather here. It stays lower for as long as you build here";
@@ -650,12 +654,13 @@ void Game::buildBaseUi(UiCanvas& ui) {
         for (UnitId id : sel_.ids()) if (sim_.find(id)->work.cargo) { hint = "Right-click to unload here"; break; }
     }
     bool bad = true;
-    if (const std::string why = ghostOn_ && check_.ok != Placing::Ok ? reason(check_.ok, sim_, placing_, me_) : plantNote(bad); !why.empty()) {
+    if (const std::string why = word(ghostOn_ && check_.ok != Placing::Ok ? reason(check_.ok, sim_, placing_, me_) : plantNote(bad)); !why.empty()) {
         const float w = ui.textWidth(14.5f * s, why) + 18 * s, hx = std::min(mouse_.x + 18 * s, size_.x - w - pad), hy = std::max(bar + 4 * s, mouse_.y - 34 * s);
         ui.rect(hx, hy, w, 26 * s, bad ? rgba(0x3a120b, 0.9f) : rgba(0x120d0b, 0.9f));
         ui.text(hx + 9 * s, hy + 4.5f * s, 14.5f * s, bad ? kBad : kText, why);
     }
     if (!hint.empty()) {
+        hint = word(hint);
         const float w = ui.textWidth(14.5f * s, hint) + 24 * s, hx = std::clamp(mx + (cw * float(across) - w) / 2, pad, std::max(pad, size_.x - pad - w));
         ui.rect(hx, my - garden - 34 * s, w, 27 * s, kPanel);
         ui.text(hx + 12 * s, my - garden - 29 * s, 14.5f * s, kText, hint);
@@ -688,7 +693,7 @@ void Game::drawProgress(UiCanvas& ui) {
         if (a.techs) want(num(c.techCount()) + " / " + num(a.techs) + " studied", c.techCount() >= a.techs);
         costs(tx, y + 41 * s, a.cost, s);
         std::string opens;
-        for (const BuildingType& t : sim_.data().buildings) if (t.age == c.age + 1) opens += (opens.empty() ? "Opens: " : ", ") + t.name;
+        for (const BuildingType& t : sim_.data().buildings) if (t.age == c.age + 1) opens += (opens.empty() ? "Opens: " : ", ") + nameOf(t);
         ui.text(x + in, y + 65 * s, 13 * s, kDim, opens);
         const Sim::Blocked b = sim_.canAdvance(me_);
         const std::string label = c.advancing ? "On the way: " + num((c.advancing + kTicksPerSecond - 1) / kTicksPerSecond) + " s" : "Advance to " + a.name;
@@ -712,7 +717,7 @@ void Game::drawProgress(UiCanvas& ui) {
         if (now) ui.rect(q.x, q.y, q.w * float(c.techDone) / float(t.ticks) / 1000.f, q.h, rgba(0x2c6fa0, 0.55f));
         if (can) ui.rect(q.x, q.y, 2.5f * s, q.h, kAccent);
         ui.text(q.x + 9 * s, q.y + 5 * s, 14.5f * s, known || can || now ? kText : kDim, t.name);
-        ui.text(q.x + 9 * s, q.y + 25 * s, 12 * s, kDim, t.about);
+        ui.text(q.x + 9 * s, q.y + 25 * s, 12 * s, kDim, word(t.about));
         if (known || now) { const std::string l = known ? "Done" : num(i64(c.techDone) / (t.ticks * 10)) + "%"; ui.text(q.x + q.w - 9 * s - ui.textWidth(13 * s, l), q.y + 6 * s, 13 * s, kAccent, l); }
         else if (b == Sim::Blocked::Age || b == Sim::Blocked::After) {
             const std::string l = blockedText(b, sim_, me_, t.cost, t.age, t.after);
@@ -726,10 +731,10 @@ void Game::drawProgress(UiCanvas& ui) {
         infoDot(ui, q.x + 9 * s + ui.textWidth(14.5f * s, t.name) + 14 * s, q.y + 14 * s, InfoTech + int(i), 0.8f);
         if (over(q) && !known && !now && !can) { // say why not
             const std::string why = blockedText(b, sim_, me_, t.cost, t.age, t.after);
-            ui.text(x + in + 110 * s, y + 95 * s, 13 * s, kWarn, t.name + ": " + why);
+            ui.text(x + in + 110 * s, y + 95 * s, 13 * s, kWarn, word(t.name + ": " + why));
         }
     }
-    if (c.tech < 0) for (size_t i = 0; i < 1; i++) if (sim_.canResearch(me_, i) == Sim::Blocked::NoLab) { const std::string l = "Build a research lab first"; ui.text(x + w - in - ui.textWidth(13 * s, l), y + 95 * s, 13 * s, kWarn, l); }
+    if (c.tech < 0) for (size_t i = 0; i < 1; i++) if (sim_.canResearch(me_, i) == Sim::Blocked::NoLab) { const std::string l = word("Build a research lab first"); ui.text(x + w - in - ui.textWidth(13 * s, l), y + 95 * s, 13 * s, kWarn, l); }
 }
 
 int Game::buttonAt(glm::vec2 p) const { // the last one drawn is on top; an open card covers what lies under it

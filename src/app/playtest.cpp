@@ -765,11 +765,13 @@ void cityPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint
     p.check(g.screen() == S::End && sim.air() == 1000 && g.city().open() && g.told("can be breathed"), "the air can be breathed, and the game says so");
     p.frames(30);
     p.check(!g.homesShown(), "nothing changes behind the end screen");
+    p.check(!g.trucksShown() && !g.modernShown(), "and rovers still drive");
     const i32 tanks = sim.colony(0).wholeOxygen();
     p.click(g.buttonPoint(131)); p.frames(4);
     const int out = g.suitsOut(); int before = out; bool fewer = true;
     p.check(g.screen() == S::None, "the match goes on");
     p.check(p.wait(City::kSpread + City::kDown + City::kUp + 2, [&] { fewer = fewer && g.suitsOut() <= before; before = g.suitsOut(); return g.homesShown() == 2; }) && done() == 2, "houses replace both domes");
+    p.check(g.trucksShown() == int(all.size()) && g.modernShown() == 1, "every rover is a truck now, and a town hall stands where they landed");
     p.check(sim.colony(0).housing == housing, "and just as many people live there");
     g.camera().lookAt(toMetres(home), 75, 0.55f); p.frames(60); p.shot("63b_houses");
     p.check(!g.pipesDrawn(), "the pipes are under the ground");
@@ -793,8 +795,70 @@ void cityPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint
     const Building* b = nullptr; for (const Building& q : sim.buildings()) if (q.type == dome) b = &q;
     g.camera().lookAt(toMetres(b->pos), 45, 0.55f); p.frames(12); p.click(g.screenPoint(g.sitePoint(b->pos) + glm::vec3(0, 2, 0))); p.frames(2);
     p.check(g.selectedBuilding() == b->id, "a click chooses the houses"); p.shot("63d_homes_card");
-    p.check(g.saveGame(SaveKind::Own) && g.loadGame(listSaves(g.folder + "/saves")[0].file) && (p.frames(4), g.homesShown() == 2), "a saved game opens with its houses");
+    p.check(g.saveGame(SaveKind::Own) && g.loadGame(listSaves(g.folder + "/saves")[0].file) && (p.frames(4), g.homesShown() == 2 && g.modernShown() == 1 && g.trucksShown() == int(all.size())), "a saved game opens with its houses");
     std::filesystem::remove_all(g.folder);
+    first.failures += p.failures; first.checks += p.checks;
+}
+
+// Everything an airless base had, refitted: what stands there, what drives there, and what it is called.
+void cityWorks(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
+    std::printf("City works\n");
+    static const char* const kinds[] = {"greenhouse", "storage", "battery", "refinery", "garage", "lab", "solar", "dome", "reactor"};
+    const auto change = [](GameData& d) {
+        d.sky.firstStorm = 100000000; d.sky.meteorGapMax = 0; d.sky.dayTicks = 600 * 20; d.sky.sunTicks = 300 * 20; d.sky.startTicks = 0;
+        d.colony.startPeople = 18; d.colony.foodUse = d.colony.waterUse = 0; d.colony.start = {900, 900, 900}; d.buildings[0].housing = 18; d.buildings[0].powerMake = 400; d.buildings[0].store = 2000;
+        d.buildings[0].terraform = 2; d.match.terraform = 10; // breathable after five minutes
+        d.climate.gapMin = d.climate.gapMax = 1000000000;
+        for (BuildingType& t : d.buildings) { t.age = 0; t.buildTicks = 20; t.cost = {}; }
+    };
+    Game g(data, seed, 0, Game::Mode::Match, change, {0, 1});
+    g.resize(w, h, density); g.edgePan = false; g.showHelp = false; g.start(first.r);
+    Player p{&g, first.r, first.dir};
+    const Sim& sim = g.sim();
+    const Vec2i home = sim.buildings()[0].pos;
+    std::vector<UnitId> all; for (const Unit& u : sim.units()) all.push_back(u.id);
+    for (const char* kind : kinds) {
+        Command c; c.type = CommandType::Place; c.building = typeId(g, kind); c.units = all;
+        for (i32 r = 4; r < 24 && !c.target.x; r++) for (i32 y = -r; y <= r && !c.target.x; y++) for (i32 x = -r; x <= r; x++)
+            if (const Vec2i q = sim.snap(c.building, {home.x + x * 4 * kMetre, home.y + y * 4 * kMetre}); sim.canPlace(0, c.building, q) == Placing::Ok) { c.target = q; break; }
+        g.issue(c); p.frames(6); g.skip(20);
+    }
+    const auto stands = [&](const char* kind) { for (const Building& b : sim.buildings()) if (b.type == typeId(g, kind) && b.done) return &b; return static_cast<const Building*>(nullptr); };
+    bool every = true; for (const char* k : kinds) every = every && stands(k);
+    p.check(every && !g.city().open() && !g.modernShown() && !g.trucksShown() && g.cardText(300 + typeId(g, "garage")).find("Rover garage") == 0, "a whole base stands, with its old names");
+    for (int i = 0; i < 400 && g.screen() == Game::Screen::None; i++) g.skip(1);
+    p.frames(30); p.click(g.buttonPoint(131)); p.frames(4);
+    g.skip(int(City::kSpread + City::kDown + City::kUp) + 2); p.frames(4);
+    p.check(g.modernShown() == 7 && g.homesShown() == 1 && g.trucksShown() == int(all.size()), "town hall, farm, warehouse, substation, factory, depot and university have replaced it");
+    // No card may speak of what is gone, nor lose its text or run over the edge
+    std::string old, bad;
+    for (int t = 300; t < 395; t++) {
+        const std::string text = g.cardText(t);
+        for (const char* word : {"over", "reenhouse", "efiner", "Storage", "Lander", "garage", "esearch lab", " labs"}) if (const size_t at = text.find(word); at != std::string::npos && (std::string(word) != "over" || (at && std::tolower(text[at - 1]) == 'r'))) { old += text.substr(0, text.find('|')) + " (" + word + ") "; break; }
+        (void)g.cardFits(t, bad);
+    }
+    p.check(old.empty(), "no card speaks of rovers or greenhouses any more" + (old.empty() ? "" : ": " + old));
+    p.check(bad.empty(), "and every card fits" + (bad.empty() ? "" : ": " + bad));
+    g.camera().lookAt(toMetres(home), 95, 0.55f); p.frames(30); p.shot("64a_city_works");
+    // Trucks fetch, tip and go again
+    Command c; c.type = CommandType::Gather; c.units = all; const Deposit* near = nullptr;
+    for (const Deposit& d : sim.deposits()) if (d.amount > 0 && d.kind == Regolith && (!near || dist2(d.pos, home) < dist2(near->pos, home))) near = &d;
+    c.object = near->id; g.issue(c);
+    const auto tipping = [&] { for (const Unit& u : sim.units()) if (u.work.phase == Phase::Unload && u.work.timer > 0 && u.work.cargo) return &u; return static_cast<const Unit*>(nullptr); };
+    p.check(g.mostTipped() == 0, "a truck on the road keeps its bed down");
+    p.check(p.wait(150, [&] { return tipping() && g.mostTipped() > 0.6f; }), "trucks tip their load out");
+    if (const Unit* u = tipping()) { g.camera().lookAt(toMetres(u->pos), 26, 1.2f); p.frames(12); p.shot("64b_truck_tips"); }
+    p.check(p.wait(20, [&] { return g.mostTipped() == 0; }) || tipping(), "and lower the bed again");
+    p.drag(g.screenPoint(g.sitePoint(sim.units()[0].pos)) - glm::vec2(50, 50), g.screenPoint(g.sitePoint(sim.units()[0].pos)) + glm::vec2(50, 50)); p.frames(4);
+    g.camera().lookAt(toMetres(sim.units()[0].pos), 40, 0.55f); p.frames(10); p.shot("64c_trucks");
+    p.tap(SDL_SCANCODE_ESCAPE);
+    for (const char* kind : {"garage", "greenhouse", "refinery", "lab"}) {
+        const Building* b = stands(kind);
+        g.camera().lookAt(toMetres(b->pos), 45, 0.55f); p.frames(12); p.click(g.screenPoint(g.sitePoint(b->pos) + glm::vec3(0, 1.5f, 0))); p.frames(2);
+        p.check(g.selectedBuilding() == b->id, std::string("a click chooses what was the ") + kind); p.shot(std::string("64d_") + kind);
+    }
+    for (int i = 0; i < 1500 && !(sim.night() && sim.timeOfDay() > 420 * 20 && sim.timeOfDay() < 520 * 20); i++) g.skip(1);
+    g.camera().lookAt(toMetres(home), 80, 0.55f); p.frames(20); p.shot("64e_city_night");
     first.failures += p.failures; first.checks += p.checks;
 }
 
@@ -1640,6 +1704,7 @@ int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string
     marsPart(p, data, seed, w, h, density);
     gardenPart(p, data, seed, w, h, density);
     cityPart(p, data, seed, w, h, density);
+    cityWorks(p, data, seed, w, h, density);
     cityWeather(p, data, seed, w, h, density);
     livingPart(p, data, seed, w, h, density);
     waterPart(p, data, seed, w, h, density);
