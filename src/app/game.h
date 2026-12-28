@@ -25,6 +25,10 @@ inline const char* const kColony[4] = {"Blue colony", "Red colony", "Yellow colo
 
 class Game {
 public:
+    enum Action { TakeDown = 100, IdleRovers = 101, Progress = 102, Advance = 103, Train = 104, Rivals = 110, Level = 120, Begin = 130, KeepPlaying = 131, Again = 132, Leave = 133, Volume = 134, Back = 135, MapLess = 136, MapMore = 137, MapRandom = 138, GuideOff = 139, GuideOn = 140, Tray = 154, MapSize = 155, LandingSkip = 142, LandingRetry, LandingGo, LandingPause, FromEarth, FromLanding, FromMars, VoyagePage, VoyageSkip, PlantKind0 = 160, Study = 200,
+        InfoBuilding = 300, InfoTech = 340, InfoIce = 380, InfoRegolith, InfoMetals, InfoPower, InfoOxygen, InfoFood, InfoPeople, InfoSky, InfoRover, InfoSite, InfoAir, InfoMoss, InfoBushes, InfoTrees, InfoDrone, CloseInfo = 399,
+        OpenMenu = 500, NewGame, Continue, SharedGame, LoadList, OpenSettings, Resume, SaveNow, QuickSave, ToMain, HostGame, JoinGame, TypeName, TypeAddress, StartShared, PageBack, PageOn, ScrollEdge, FullScreen, DeleteNo, CheckUpdates, AutoUpdates,
+        SetVolume = 530, SetLarge = 535, Computers = 540, Slot = 550, SlotDelete = 560, SlotDeleteYes = 570, FoundGame = 580 }; // 1..n: choose that building type
     struct Rect { float x, y, w, h; };
     enum class Mode { Colony, DrivingOnly, Sandbox, Match };
     struct Setup { i32 rivals = 1, level = 1; bool ask = false, watch = false, menu = false; u64 seed = 1; }; // ask: choose on screen first. watch: the computer plays for you too
@@ -82,6 +86,25 @@ public:
     Screen screen() const { return screen_; }
     const Setup& setup() const { return setup_; }
     void skip(int seconds);                   // game time without drawing: speed tests and pictures
+    Rect mapFrame() const;                    // the same, or the tab that is left of it when it is folded away
+    float barHeight() const { return 42 * uiScale(); }
+    bool trayOpen() const;                    // the row of buildings
+    int timesTold(const std::string& text) const { for (const Message& m : messages_) if (m.text == text) return m.times; return 0; }
+    void say(std::string text, bool warn = false) { // the same news again only counts up
+        Message m{word(std::move(text)), 0, warn};
+        for (size_t i = 0; i < messages_.size(); i++) if (messages_[i].text == m.text) { m.times = messages_[i].times + 1; messages_.erase(messages_.begin() + std::ptrdiff_t(i)); break; }
+        messages_.push_back(std::move(m));
+        if (messages_.size() > 4) messages_.erase(messages_.begin());
+    }
+    bool panelsApart() const { // every panel inside the window, none over another
+        for (size_t i = 0; i < panels_.size(); i++) {
+            const Rect& p = panels_[i];
+            if (p.x < -1 || p.y < -1 || p.x + p.w > size_.x + 1 || p.y + p.h > size_.y + 1) return false;
+            for (size_t k = 0; k < i; k++) { const Rect& q = panels_[k]; if (p.x + p.w > q.x + 1 && q.x + q.w > p.x + 1 && p.y + p.h > q.y + 1 && q.y + q.h > p.y + 1) return false; }
+        }
+        return true;
+    }
+    bool onInterface(glm::vec2 p) const { return overPanel(p * density_); } // p in window points
     Rect mapRect() const;                     // the small map, in pixels; w = 0 without a match
     glm::vec2 mapPoint(Vec2i p) const { const Rect m = mapRect(); return (glm::vec2(m.x, m.y) + toMetres(p) / 1024.f * m.w) / density_; } // on the small map, in window points
     const std::vector<Building>& shownBuildings() const { return shown_; }
@@ -315,7 +338,11 @@ private:
     void sown(const Command& c);              // one of them has come back from the host
     void drawPlanting(Renderer& r);
     void plantGlyph(UiCanvas& ui, int kind, float x, float y, float size, float alpha) const;
-    float drawGarden(UiCanvas& ui, float x, float bottom, float w);
+    void drawGarden(UiCanvas& ui, float x, float y, float w);
+    bool gardenShown() const;
+    void cornerDot(UiCanvas& ui, const Rect& q, int topic, bool shown);
+    u8 guideBuilding() const;
+    float scoresHeight() const;
     std::string gardenHint() const;
     std::string plantNote(bool& bad) const;   // at the cursor
     std::string refusal(Placing p) const;
@@ -352,7 +379,6 @@ private:
     void placeHere(bool again);
     void press(int action);
     void readEvents();
-    void say(std::string text, bool warn = false) { messages_.push_back({word(std::move(text)), 0, warn}); if (messages_.size() > 5) messages_.erase(messages_.begin()); }
     float baseHeight(const Building& b);
     u32 buildingUnder(glm::vec2 px) const;
     u32 depositUnder(glm::vec2 px) const;
@@ -386,12 +412,10 @@ private:
     std::vector<Rect> panels_;                // interface areas that swallow clicks
     bool overPanel(glm::vec2 p) const { for (const Rect& r : panels_) if (p.x >= r.x && p.y >= r.y && p.x < r.x + r.w && p.y < r.y + r.h) return true; return false; }
     // Colony view
-    enum Action { TakeDown = 100, IdleRovers = 101, Progress = 102, Advance = 103, Train = 104, Rivals = 110, Level = 120, Begin = 130, KeepPlaying = 131, Again = 132, Leave = 133, Volume = 134, Back = 135, MapLess = 136, MapMore = 137, MapRandom = 138, GuideOff = 139, GuideOn = 140, LandingSkip = 142, LandingRetry, LandingGo, LandingPause, FromEarth, FromLanding, FromMars, VoyagePage, VoyageSkip, PlantKind0 = 160, Study = 200,
-        InfoBuilding = 300, InfoTech = 340, InfoIce = 380, InfoRegolith, InfoMetals, InfoPower, InfoOxygen, InfoFood, InfoPeople, InfoSky, InfoRover, InfoSite, InfoAir, InfoMoss, InfoBushes, InfoTrees, InfoDrone, CloseInfo = 399,
-        OpenMenu = 500, NewGame, Continue, SharedGame, LoadList, OpenSettings, Resume, SaveNow, QuickSave, ToMain, HostGame, JoinGame, TypeName, TypeAddress, StartShared, PageBack, PageOn, ScrollEdge, FullScreen, DeleteNo, CheckUpdates, AutoUpdates,
-        SetVolume = 530, SetLarge = 535, Computers = 540, Slot = 550, SlotDelete = 560, SlotDeleteYes = 570, FoundGame = 580 }; // 1..n: choose that building type
     struct Button { Rect r; int action; };
-    struct Message { std::string text; float age; bool warn; };
+    Rect progressRect_{};                     // ages and research, while open
+    float trayTop_ = 0;                       // where the row of buildings and its hints end
+    struct Message { std::string text; float age; bool warn; int times = 1; float life() const { return warn ? 9.f : 7.f; } };
     std::vector<Button> buttons_;
     std::vector<Message> messages_;
     struct Held { std::string text; uint32_t color = 0; float until = 0; } held_[2]; // oxygen and battery warnings

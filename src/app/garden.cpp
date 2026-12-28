@@ -5,7 +5,7 @@
 #include <glm/gtc/constants.hpp>
 
 namespace rf {
-static const uint32_t kPanel = rgba(0x120d0b, 0.78f), kText = rgba(0xf6ece4), kDim = rgba(0xcdb9ab), kBad = rgba(0xff8a70);
+static const uint32_t kText = rgba(0xf6ece4), kDim = rgba(0xcdb9ab);
 static const char* const kPlants[kPlantKinds] = {"", "Moss", "Bushes", "Trees"};
 static std::string num(i64 v) { return std::to_string(v); }
 static std::string percent(i32 perMille) { return num(perMille / 10) + (perMille < 1000 ? "." + num(perMille % 10) : "") + "%"; }
@@ -25,7 +25,7 @@ void Game::nextPlant() { // V: moss, bushes, trees, none
 }
 bool Game::plantTarget(Vec2i& at) const {
     glm::vec3 hit;
-    if (!planting_ || mouse_.x < 0 || overPanel(mouse_) || !cam_.pickGround(mouse_, ground_, hit)) return false;
+    if (!planting_ || mouse_.x < 0 || (!stroke_ && overPanel(mouse_)) || !cam_.pickGround(mouse_, ground_, hit)) return false;
     at = toSim(glm::clamp(glm::vec2(hit.x, hit.z), glm::vec2(1), glm::vec2(Ground::kQuads - 1)));
     return true;
 }
@@ -38,7 +38,7 @@ void Game::beginField() {
 void Game::followField() {
     if (!stroke_ || !planting_) return;
     Vec2i at = cornerTo_;
-    plantTarget(at); // over a panel or the sky it stays where it was
+    plantTarget(at); // over the sky it stays where it was; panels do not stop an area that is being drawn
     const bool same = Sim::squareOf(at) == Sim::squareOf(cornerTo_);
     cornerTo_ = at;
     if (same && fieldAt_ == sim_.tick()) return; // at most 20 times a second, and when another square is reached
@@ -111,15 +111,11 @@ void Game::plantGlyph(UiCanvas& ui, int kind, float x, float y, float size, floa
     else if (kind == Trees) { ui.rect(x + 10.5f * s, y + 13 * s, 3 * s, 10 * s, rgba(0xa9794f, alpha)); dot(12, 8, 7.5f, 0x4f9a48); dot(7, 12, 4.5f, 0x4f9a48); dot(17, 12, 4.5f, 0x4f9a48); dot(10, 6, 3, 0x8fd07a); }
     else { dot(7, 11, 5, 0xbfd4e6); dot(17, 11, 5, 0xbfd4e6); dot(12, 8, 6.5f, 0xd9e7f2); for (int i = 0; i < 3; i++) ui.line({x + (7.5f + 5 * float(i)) * s, y + 17 * s}, {x + (6 + 5 * float(i)) * s, y + 22 * s}, 1.8f * s, rgba(0x73daff, alpha)); }
 }
-// The air of the planet and what may be planted, above the build menu. Returns the height used.
-float Game::drawGarden(UiCanvas& ui, float x, float bottom, float w) {
+// The air of the planet and what may be planted: one line above the buildings, or beside the button they fold away to.
+bool Game::gardenShown() const { return sim_.data().climate.on() && (sim_.colony(me_).age || sim_.stage(SMoss)); }
+void Game::drawGarden(UiCanvas& ui, float x, float y, float w) {
     const ClimateParams& k = sim_.data().climate;
-    if (!k.on() || (!sim_.colony(me_).age && !sim_.stage(SMoss))) return 0;
-    const float s = uiScale(), gap = 6 * s, line = 28 * s, row = sim_.stage(SMoss) ? 34 * s : 0, h = line + row, y = bottom - gap - h;
-    const auto inside = [&](const Rect& q) { return mouse_.x >= q.x && mouse_.x < q.x + q.w && mouse_.y >= q.y && mouse_.y < q.y + q.h; };
-    ui.rect(x, y, w, h, kPanel);
-    ui.rect(x, y, w, 2 * s, rgba(0x73daff, 0.6f));
-    panels_.push_back({x, y, w, h});
+    const float s = uiScale(), h = 27 * s, chip = sim_.stage(SMoss) ? 38 * s : 0, end = x + w - 3 * chip;
     // How far to the next change
     static const char* const brings[kStages] = {"moss", "bushes", "trees", "clouds", "rain", "thunderstorms"};
     const i32 air = sim_.air();
@@ -129,33 +125,32 @@ float Game::drawGarden(UiCanvas& ui, float x, float bottom, float w) {
         else if (next < 0 || k.at[size_t(i)] < k.at[size_t(next)]) next = i;
     }
     const i32 goal = next < 0 ? 1000 : k.at[size_t(next)];
-    ui.icon(28, x + 8 * s, y + 6 * s, 18 * s);
-    const float tx = x + 31 * s, ex = tx + ui.text(tx, y + 7 * s, 14 * s, kText, "Air " + percent(air)) + 10 * s;
+    ui.icon(28, x + 7 * s, y + 5 * s, 17 * s);
+    const float tx = x + 28 * s, bx = tx + ui.text(tx, y + 6 * s, 13.5f * s, kText, "Air " + percent(air)) + 9 * s;
     const std::string what = next < 0 ? air < 1000 ? "Breathable at 100%" : "Breathable" : std::string(brings[next]) + " at " + percent(goal);
-    const float ww = ui.textWidth(13 * s, what), bx = std::max(ex, x + 100 * s), bw = x + w - 38 * s - ww - bx;
-    ui.rect(bx, y + 12 * s, bw, 6 * s, rgba(0xffffff, 0.13f));
-    ui.rect(bx, y + 12 * s, bw * std::clamp(float(air - before) / float(std::max(1, goal - before)), 0.f, 1.f), 6 * s, rgba(0x73daff));
-    ui.text(bx + bw + 8 * s, y + 7.5f * s, 13 * s, kDim, what);
-    infoDot(ui, x + w - 15 * s, y + 15 * s, InfoAir, 0.85f);
-    if (row <= 0) return h + gap;
-    const float cw = w / 3;
-    for (int kind = Moss; kind < kPlantKinds; kind++) {
+    const float ww = ui.textWidth(12.5f * s, what), bw = end - 34 * s - ww - bx;
+    if (bw > 16 * s) {
+        ui.rect(bx, y + 11 * s, bw, 5 * s, rgba(0xffffff, 0.13f));
+        ui.rect(bx, y + 11 * s, bw * std::clamp(float(air - before) / float(std::max(1, goal - before)), 0.f, 1.f), 5 * s, rgba(0x73daff));
+    }
+    if (bw > -4 * s) ui.text(end - 27 * s - ww, y + 6.5f * s, 12.5f * s, kDim, what); // else the card behind the i says it
+    infoDot(ui, end - 14 * s, y + 14 * s, InfoAir, 0.75f);
+    for (int kind = Moss; chip > 0 && kind < kPlantKinds; kind++) {
         const PlantType& t = k.plants[size_t(kind)];
-        const Rect q{x + float(kind - Moss) * cw, y + line, cw, row};
-        const bool can = sim_.stage(stageOf(kind));
+        const Rect q{end + float(kind - Moss) * chip, y, chip, h};
+        const bool can = sim_.stage(stageOf(kind)), in = mouse_.x >= q.x && mouse_.x < q.x + q.w && mouse_.y >= q.y && mouse_.y < q.y + q.h;
         bool pay = can;
         for (size_t r = 0; r < kResources; r++) pay = pay && sim_.colony(me_).whole(Resource(r)) >= t.cost[r];
-        if (planting_ == kind) ui.rect(q.x + 2 * s, q.y, cw - 4 * s, row - 3 * s, rgba(0x7dffd0, 0.24f));
-        else if (can) ui.rect(q.x + 2 * s, q.y, cw - 4 * s, row - 3 * s, rgba(0xffffff, inside(q) ? 0.13f : 0.06f));
-        plantGlyph(ui, kind, q.x + 6 * s, q.y + 4 * s, 22 * s, pay ? 1.f : 0.45f);
-        float cx = q.x + 32 * s;
-        cx += ui.text(cx, q.y + 7.5f * s, 13.5f * s, pay ? kText : kDim, kPlants[kind]) + 8 * s;
-        if (!can && cw > 125 * s) ui.text(cx, q.y + 8 * s, 12 * s, kDim, "at " + percent(k.at[size_t(stageOf(kind))]));
-        else if (can && cw > 150 * s) for (size_t r = 0; r < kResources; r++) if (t.cost[r]) { ui.icon(7 + int(r), cx, q.y + 7 * s, 16 * s); cx += 17 * s + ui.text(cx + 17 * s, q.y + 8.5f * s, 12.5f * s, sim_.colony(me_).whole(Resource(r)) >= t.cost[r] ? kDim : kBad, num(t.cost[r])) + 5 * s; }
+        ui.rect(q.x + s, q.y + 2.5f * s, chip - 2 * s, h - 4 * s, planting_ == kind ? rgba(0x7dffd0, 0.30f) : rgba(0xffffff, can && in ? 0.16f : can ? 0.07f : 0.03f));
+        plantGlyph(ui, kind, q.x + 6 * s, q.y + 3 * s, 21 * s, pay ? 1.f : 0.35f);
         buttons_.push_back({q, PlantKind0 + kind});
-        infoDot(ui, q.x + cw - 14 * s, q.y + 15 * s, InfoAir + kind, 0.8f);
+        cornerDot(ui, q, InfoAir + kind, in);
     }
-    return h + gap;
+}
+void Game::cornerDot(UiCanvas& ui, const Rect& q, int topic, bool shown) { // the small i of a tile, seen when the mouse is on it
+    const float s = uiScale(), reach = 11 * 0.62f * s;
+    const glm::vec2 c(q.x + q.w - 7.5f * s, q.y + 8 * s);
+    if (shown) infoDot(ui, c.x, c.y, topic, 0.62f); else buttons_.push_back({{c.x - reach, c.y - reach, 2 * reach, 2 * reach}, topic});
 }
 std::string Game::gardenHint() const {
     const auto costs = [&](int kind) { const auto& c = sim_.data().climate.plants[size_t(kind)].cost; return num(c[Ice]) + " ice and " + num(c[Regolith]) + " regolith a square"; };

@@ -154,6 +154,8 @@ void Game::press(int action) {
         if (net_) { MatchSetup m = net_->setup(); m.seed = next; net_->change(m); } else setup_.seed = next;
         return;
     }
+    if (action == Tray) { settings.tray = !trayOpen(); if (!settings.tray) placing_ = 0, keys2_ = false; keepSettings(); return; }
+    if (action == MapSize) { settings.map = (settings.map + 1) % 3; mapDrag_ = false; keepSettings(); return; }
     if (action == GuideOff || action == GuideOn) { settings.guide = action == GuideOn; keepSettings(); return; }
     if (action == Begin) { begin(); if (landingOn) startBeginning(); return; }
     if (action >= LandingSkip && action <= VoyageSkip) { if (voyage_) pressVoyage(action); else if (action == LandingPause) pauseLanding(); else pressLanding(action); return; }
@@ -248,7 +250,7 @@ void Game::updateBase(float dt) {
     if (!sim_.hasColony()) return;
     followField(); sow();
     for (Message& m : messages_) m.age += dt;
-    std::erase_if(messages_, [](const Message& m) { return m.age > 9; });
+    std::erase_if(messages_, [](const Message& m) { return m.age > m.life(); });
     if (building_ && !shown(building_)) building_ = 0;
     for (size_t i = 0; i < depositSeen_.size(); i++) if (sim_.deposits()[i].id == deposit_ && (depositSeen_[i].first <= 0 || depositSeen_[i].second)) deposit_ = 0;
     const bool free = mouse_.x >= 0 && !overPanel(mouse_) && !dragging_ && !placing_ && !planting_;
@@ -418,47 +420,47 @@ float Game::drawSiteCard(UiCanvas& ui) {
     const Building* b = shown(building_);
     const Deposit* d = sim_.findDeposit(deposit_);
     if (!sel_.ids().empty() || (!b && !d)) return 0;
-    const float w = 372 * s, h = (b ? 130 : 84) * s, x = pad, y = size_.y - pad - h, ic = 74 * s;
+    // As high as it has to be: name, state, what it does, and buttons if there are any
+    const float w = 300 * s, x = pad, ic = 46 * s, tx = x + ic + 12 * s;
+    std::vector<std::string> lines;
+    if (b && b->owner == me_) for (const std::string& f : factsOf(sim_.typeOf(*b))) {
+        const std::string next = lines.empty() ? f : lines.back() + " · " + f;
+        if (lines.empty() || ui.textWidth(12.5f * s, next) > w - ic - 22 * s) lines.push_back(f); else lines.back() = next;
+    }
+    const bool keys = b && b->owner == me_ && b->type != 0;
+    const float h = (54 + 15 * float(lines.size()) + (keys ? 26 : 0)) * s, y = size_.y - pad - h;
     ui.rect(x, y, w, h, kPanel);
     ui.rect(x, y, 3 * s, h, kAccent);
     panels_.push_back({x, y, w, h});
-    const float tx = x + ic + 18 * s;
     if (d) {
-        ui.icon(IIce + int(d->kind), x + 8 * s, y + 5 * s, ic);
-        ui.text(tx, y + 14 * s, 21 * s, kText, std::string(kNames[d->kind]) + " deposit");
-        ui.text(tx, y + 46 * s, 14.5f * s, kDim, num(depositSeen_[size_t(d - sim_.deposits().data())].first) + " of " + num(d->full) + (sim_.visible(me_, d->pos) ? " left" : " left when last seen"));
-        infoDot(ui, x + w - 17 * s, y + 18 * s, InfoIce + int(d->kind));
+        ui.icon(IIce + int(d->kind), x + 6 * s, y + 4 * s, ic);
+        ui.text(tx, y + 8 * s, 17 * s, kText, std::string(kNames[d->kind]) + " deposit");
+        ui.text(tx, y + 30 * s, 13.5f * s, kDim, num(depositSeen_[size_t(d - sim_.deposits().data())].first) + " of " + num(d->full) + (sim_.visible(me_, d->pos) ? " left" : " left when last seen"));
+        infoDot(ui, x + w - 15 * s, y + 16 * s, InfoIce + int(d->kind));
         return h;
     }
     const BuildingType& t = sim_.typeOf(*b);
-    ui.icon(iconOf(t), x + 8 * s, y + 8 * s, ic);
-    ui.text(tx, y + 11 * s, 21 * s, kText, nameOf(t));
-    infoDot(ui, x + w - 17 * s, y + 18 * s, InfoBuilding + int(b->type));
+    ui.icon(iconOf(t), x + 6 * s, y + 4 * s, ic);
+    ui.text(tx, y + 8 * s, 17 * s, kText, nameOf(t));
+    infoDot(ui, x + w - 15 * s, y + 16 * s, InfoBuilding + int(b->type));
     if (b->owner != me_) { // rivals keep the rest to themselves
-        ui.text(tx, y + 41 * s, 14.5f * s, rgba(kTeamUi[b->owner % 4]), colonyName(b->owner));
-        ui.text(tx, y + 63 * s, 13 * s, kDim, !sim_.visible(me_, b->pos) ? "As last seen" : b->done ? "In use" : "Under construction");
+        const float after = tx + ui.text(tx, y + 30 * s, 13.5f * s, rgba(kTeamUi[b->owner % 4]), colonyName(b->owner));
+        ui.text(after, y + 30 * s, 13.5f * s, kDim, !sim_.visible(me_, b->pos) ? " · as last seen" : b->done ? " · in use" : " · under construction");
         return h;
     }
     bool bad = false;
     const std::string st = word(stateText(*b, sim_, bad));
-    ui.text(tx, y + 41 * s, 14.5f * s, bad ? kBad : kAccent, st);
-    const std::vector<std::string> facts = factsOf(t);
-    std::string line;
-    float ly = y + 63 * s;
-    for (size_t i = 0; i < facts.size(); i++) {
-        const std::string next = line.empty() ? facts[i] : line + " · " + facts[i];
-        if (!line.empty() && ui.textWidth(13 * s, next) > w - ic - 30 * s) { ui.text(tx, ly, 13 * s, kDim, line); ly += 17 * s; line = facts[i]; }
-        else line = next;
-    }
-    ui.text(tx, ly, 13 * s, kDim, line);
-    if (b->type != 0) {
-        const Rect q{x + w - 104 * s, y + h - 26 * s, 96 * s, 20 * s};
+    const float fit = std::min(1.f, (w - ic - 22 * s) / std::max(1.f, ui.textWidth(13.5f * s, st)));
+    ui.text(tx, y + 30 * s, 13.5f * s * fit, bad ? kBad : kAccent, st);
+    for (size_t i = 0; i < lines.size(); i++) ui.text(tx, y + (48 + 15 * float(i)) * s, 12.5f * s, kDim, lines[i]);
+    if (keys) {
+        const Rect q{x + w - 88 * s, y + h - 26 * s, 80 * s, 20 * s};
         ui.rect(q.x, q.y, q.w, q.h, rgba(0x6b2a1c, 0.85f));
         const std::string label = b->progress ? "Take down" : "Cancel";
         ui.text(q.x + (q.w - ui.textWidth(13 * s, label)) / 2, q.y + 3 * s, 13 * s, kText, label);
         buttons_.push_back({q, TakeDown});
         const auto extra = [&](const std::string& text, int action, float width) {
-            const Rect e{x + w - 112 * s - width, y + h - 26 * s, width, 20 * s};
+            const Rect e{x + w - 94 * s - width, y + h - 26 * s, width, 20 * s};
             ui.rect(e.x, e.y, e.w, e.h, rgba(0x1f5c4c, 0.95f));
             ui.text(e.x + 8 * s, e.y + 3 * s, 13 * s, kText, text);
             buttons_.push_back({e, action});
@@ -475,7 +477,8 @@ float Game::drawSiteCard(UiCanvas& ui) {
 }
 
 void Game::buildBaseUi(UiCanvas& ui) {
-    const float s = uiScale(), pad = 16 * s, bar = 50 * s;
+    const float s = uiScale(), pad = 16 * s, bar = barHeight();
+    trayTop_ = size_.y - 70 * s;
     const Colony& c = sim_.colony(me_);
     const auto& types = sim_.data().buildings;
 
@@ -539,21 +542,21 @@ void Game::buildBaseUi(UiCanvas& ui) {
             sim_.storm() || soon ? kWarn : kText});
     }
     if (!sim_.data().ages.empty()) items.push_back({IAge, sim_.data().ages[c.age].name, c.advancing ? "Next in " + num((c.advancing + kTicksPerSecond - 1) / kTicksPerSecond) + " s" : c.tech >= 0 ? "Studying" : "Research (T)", progress_ || sim_.canAdvance(me_) == Sim::Blocked::No ? kAccent : kText});
-    const auto wideOf = [](int icon) { return icon <= 9 ? 100.f : icon == IPower ? 140.f : icon == IOxygen || icon == IFood ? 144.f : icon == IPeople ? 110.f : icon == IRover ? 80.f : icon == IAge ? 134.f : 130.f; };
+    const auto wideOf = [](int icon) { return icon <= 9 ? 88.f : icon == IPower ? 128.f : icon == IOxygen || icon == IFood ? 126.f : icon == IPeople ? 98.f : icon == IRover ? 68.f : icon == IAge ? 118.f : 116.f; };
     float all = 0;
     for (const Item& i : items) all += wideOf(i.icon);
     const float k = std::min(1.f, (size_.x - 2 * pad - 70 * s) / (all * s));
     drawSpeaker(ui, size_.x - pad - 44 * s, bar / 2, s);
     drawMenuButton(ui, size_.x - pad - 8 * s, bar / 2, s);
     for (Item& i : items) i.small = word(i.small);
-    float small = std::min(13.f, 15 * k); // points; smaller only as far as the longest text needs
-    for (const Item& i : items) small = std::min(small, 13 * (wideOf(i.icon) - 46) * k / std::max(1.f, ui.textWidth(13, i.small)));
+    float small = std::min(11.8f, 14.5f * k); // points; smaller only as far as the longest text needs
+    for (const Item& i : items) small = std::min(small, 13 * (wideOf(i.icon) - 38) * k / std::max(1.f, ui.textWidth(13, i.small)));
     float x = pad;
     for (size_t i = 0; i < items.size(); i++) {
-        const float w = wideOf(items[i].icon) * s * k, ic = 34 * s * k, z = s * k;
+        const float w = wideOf(items[i].icon) * s * k, ic = 28 * s * k, z = s * k;
         if (items[i].icon == IRain) plantGlyph(ui, 4, x, (bar - ic) / 2, ic, 1); else ui.icon(items[i].icon == IRover && city_.open() ? 43 : items[i].icon, x, (bar - ic) / 2, ic);
-        ui.text(x + ic + 6 * z, 7 * s, 18 * z, items[i].color, items[i].big);
-        ui.text(x + ic + 6 * z, 28 * s, small * s, kDim, items[i].small);
+        ui.text(x + ic + 5 * z, 4.5f * s, 16.5f * z, items[i].color, items[i].big);
+        ui.text(x + ic + 5 * z, 23.5f * s, small * s, kDim, items[i].small);
         if (items[i].icon == IRover) buttons_.push_back({{x, 0, w, bar}, IdleRovers});
         if (items[i].icon == IAge) buttons_.push_back({{x, 0, w, bar}, Progress});
         const int topic = items[i].icon <= IIce + 2 ? InfoIce + items[i].icon - IIce : items[i].icon == IPower ? InfoPower : items[i].icon == IOxygen ? InfoOxygen : items[i].icon == IFood ? InfoFood : items[i].icon == IPeople ? InfoPeople : items[i].icon == IRover || items[i].icon == IAge ? 0 : InfoSky;
@@ -571,12 +574,12 @@ void Game::buildBaseUi(UiCanvas& ui) {
     y += drawGuide(ui, y);
     const auto note = [&](const std::string& said, uint32_t color, float a) {
         const std::string t = word(said);
-        const Rect map = mapRect(); // in a narrow window the small map is on this side: step round it
-        const float w = ui.textWidth(15 * s, t) + 24 * s, x0 = map.w > 0 && !mapWide() && y + 31 * s > map.y ? map.x + map.w + 10 * s : pad;
-        ui.rect(x0, y, w, 27 * s, rgba(0x120d0b, 0.78f * a));
-        ui.rect(x0, y, 3 * s, 27 * s, color);
-        ui.text(x0 + 12 * s, y + 5 * s, 15 * s, (color == kEdge ? rgba(0xf6ece4, a) : (color & 0xffffff) | uint32_t(a * 255) << 24), t);
-        y += 31 * s;
+        const Rect map = mapFrame(); // in a narrow window the small map is on this side: step round it
+        const float w = ui.textWidth(13.5f * s, t) + 20 * s, x0 = map.w > 0 && !mapWide() && y + 26 * s > map.y ? map.x + map.w + 10 * s : pad;
+        ui.rect(x0, y, w, 23 * s, rgba(0x120d0b, 0.78f * a));
+        ui.rect(x0, y, 3 * s, 23 * s, color);
+        ui.text(x0 + 11 * s, y + 4 * s, 13.5f * s, (color == kEdge ? rgba(0xf6ece4, a) : (color & 0xffffff) | uint32_t(a * 255) << 24), t);
+        y += 26 * s;
     };
     // A greenhouse may pause for a few seconds and go on: the warning stays meanwhile
     const auto hold = [&](int i, const std::string& t, uint32_t color) {
@@ -604,46 +607,61 @@ void Game::buildBaseUi(UiCanvas& ui) {
         const std::string left = clockText(std::max(0, sim_.data().match.holdTicks - held + kTicksPerSecond - 1) / kTicksPerSecond);
         note(p == me_ ? "You hold every key site and win in " + left : colonyName(u8(p)) + " holds every key site and wins in " + left + ". Break its hold: send more rovers than it has to one of them", p == me_ ? kAccent : kBad, 1);
     }
-    for (const Message& m : messages_) note(m.text, m.warn ? kWarn : kEdge, std::min(1.f, (9 - m.age)));
+    for (const Message& m : messages_) note(m.times > 1 ? m.text + " (" + num(m.times) + ")" : m.text, m.warn ? kWarn : kEdge, std::clamp(m.life() - m.age, 0.f, 1.f));
 
     if (progress_ && !sim_.data().ages.empty()) { drawProgress(ui); return; } // takes the place of the build menu
-    // Build menu, bottom centre, kept clear of the panel on the left
+    // The buildings, bottom centre: one slim row of pictures, kept clear of the cards on both sides. What the mouse is over
+    // is explained above it. It folds away to a button; B brings it back for as long as something is being chosen.
     const std::vector<u8> offer = onOffer();
     const size_t n = offer.size();
-    const float left = 372 * s + 2 * pad, right = mapWide() ? mapRect().x - pad : size_.x - pad, room = right - left;
-    const size_t rows = room / float(std::max<size_t>(n, 1)) < 80 * s && n > 5 ? 2 : 1, across = std::max<size_t>(1, (n + rows - 1) / rows);
-    const float cw = std::min((rows > 1 ? 90 : 116) * s, room / float(across)), z = cw / 116, ch = 118 * z;
-    const float mx = std::max(left, std::min((size_.x - cw * float(across)) / 2, right - cw * float(across))), my = size_.y - pad - ch * float(rows);
-    ui.rect(mx, my, cw * float(across), ch * float(rows), kPanel);
-    ui.rect(mx, my, cw * float(across), 2 * s, kEdge);
-    panels_.push_back({mx, my, cw * float(across), ch * float(rows)});
+    const bool open = trayOpen(), airy = gardenShown();
+    const float left = 300 * s + 2 * pad, right = mapWide() ? mapFrame().x - pad : size_.x - pad, room = right - left, fold = 20 * s, strip = airy ? 27 * s : 0;
+    const bool named = float(n) * 74 * s + fold <= std::min(room, 620 * s); // while there are few, their names fit too
+    const size_t rows = (room - fold) / float(std::max<size_t>(n, 1)) < 38 * s && n > 5 ? 2 : 1, across = std::max<size_t>(1, (n + rows - 1) / rows);
+    const float least = airy ? (std::min(room, 400 * s) - fold) / float(across) : 0; // as wide as the line of the air above
+    const float cw = std::min(std::max((named ? 74 : 46) * s, least), (room - fold) / float(across)), ch = named ? 62 * s : std::min(cw, 46 * s), build = 84 * s;
+    const float w = std::min(room, open ? std::max(fold + cw * float(across), airy ? 400 * s : 0) : airy ? 400 * s + build : build), h = open ? ch * float(rows) + strip : std::max(strip, 27 * s);
+    const float mx = std::max(left, std::min((size_.x - w) / 2, right - w)), my = size_.y - pad - h;
+    ui.rect(mx, my, w, h, kPanel);
+    ui.rect(mx, my, w, 1.5f * s, kEdge);
+    panels_.push_back({mx, my, w, h});
+    const auto inside = [&](const Rect& q) { return mouse_.x >= q.x && mouse_.x < q.x + q.w && mouse_.y >= q.y && mouse_.y < q.y + q.h; };
+    const Rect flap = open ? Rect{mx, my + strip, fold, h - strip} : Rect{mx, my, build, h};
+    const uint32_t mark = inside(flap) ? kAccent : kDim;
+    if (inside(flap)) ui.rect(flap.x, flap.y, flap.w, flap.h, rgba(0xffffff, 0.10f));
+    const glm::vec2 tip(flap.x + 10 * s, flap.y + flap.h / 2);
+    for (float side : {-1.f, 1.f}) ui.line(tip + glm::vec2(4.5f * side, open ? -2.5f : 2.5f) * s, tip + glm::vec2(0, open ? 2.5f : -2.5f) * s, 2 * s, mark);
+    const u8 wanted = guideBuilding();
+    if (!open) {
+        if (wanted) ui.frame(flap.x, flap.y, flap.w, flap.h, 2 * s, rgba(0x7dffd0, 0.55f + 0.45f * std::sin(time_ * 4))); // the first steps ask for one of them
+        ui.text(flap.x + 20 * s, flap.y + 5.5f * s, 14 * s, kText, "Build");
+        ui.rect(flap.x + 61 * s, flap.y + 6 * s, 15 * s, 15 * s, rgba(0xffffff, 0.14f));
+        ui.text(flap.x + 65 * s, flap.y + 7 * s, 11.5f * s, kDim, "B");
+    }
+    buttons_.push_back({flap, Tray});
     size_t over = 0;
-    for (size_t i = 1; i <= n; i++) {
+    for (size_t i = 1; open && i <= n; i++) {
         const u8 type = offer[i - 1];
         const BuildingType& t = types[type];
-        const Rect q{mx + float((i - 1) % across) * cw, my + float((i - 1) / across) * ch, cw, ch};
-        const bool in = mouse_.x >= q.x && mouse_.x < q.x + q.w && mouse_.y >= q.y && mouse_.y < q.y + q.h;
+        const Rect q{mx + fold + float((i - 1) % across) * cw, my + strip + float((i - 1) / across) * ch, cw, ch};
+        const bool in = inside(q);
         if (in) over = type;
         bool pay = true;
         for (size_t r = 0; r < kResources; r++) pay = pay && c.whole(Resource(r)) >= t.cost[r];
-        if (placing_ == type) ui.rect(q.x + 2 * z, q.y + 2 * z, cw - 4 * z, ch - 4 * z, rgba(0x7dffd0, 0.22f));
-        else if (in) ui.rect(q.x + 2 * z, q.y + 2 * z, cw - 4 * z, ch - 4 * z, rgba(0xffffff, 0.08f));
-        ui.icon(iconOf(t), q.x + (cw - 66 * z) / 2, q.y + 5 * z, 66 * z, pay ? 1.f : 0.45f);
-        ui.text(q.x + (cw - ui.textWidth(13.5f * z, nameOf(t))) / 2, q.y + 73 * z, 13.5f * z, pay ? kText : kDim, nameOf(t));
-        float need = 0;
-        for (size_t r = 0; r < kResources; r++) if (t.cost[r]) need += 17 * z + ui.textWidth(12.5f * z, num(t.cost[r])) + 5 * z;
-        float qx = q.x + (cw - need + 5 * z) / 2;
-        for (size_t r = 0; r < kResources; r++) if (t.cost[r]) {
-            ui.icon(IIce + int(r), qx, q.y + 93 * z, 17 * z);
-            qx += 17 * z + ui.text(qx + 17 * z, q.y + 94 * z, 12.5f * z, c.whole(Resource(r)) >= t.cost[r] ? kDim : kBad, num(t.cost[r])) + 5 * z;
-        }
-        if (keys2_) { ui.rect(q.x + 6 * z, q.y + 7 * z, 19 * z, 19 * z, rgba(0x7dffd0, 0.95f)); ui.text(q.x + 11.5f * z, q.y + 8 * z, 15 * z, rgba(0x10201a), i < 10 ? num(i64(i)) : i == 10 ? "0" : i == 11 ? "-" : i == 12 ? "=" : i == 13 ? "\\" : "]"); }
+        if (placing_ == type) ui.rect(q.x + s, q.y + s, cw - 2 * s, ch - 2 * s, rgba(0x7dffd0, 0.26f));
+        else if (in) ui.rect(q.x + s, q.y + s, cw - 2 * s, ch - 2 * s, rgba(0xffffff, 0.12f));
+        const float ic = named ? 42 * s : ch - 5 * s;
+        ui.icon(iconOf(t), q.x + (cw - ic) / 2, q.y + 2.5f * s, ic, pay ? 1.f : 0.42f);
+        if (named) { const float z = std::min(11.5f * s, 11.5f * s * (cw - 4 * s) / ui.textWidth(11.5f * s, nameOf(t))); ui.text(q.x + (cw - ui.textWidth(z, nameOf(t))) / 2, q.y + 45 * s, z, pay ? kText : kDim, nameOf(t)); }
+        if (type == wanted) ui.frame(q.x + s, q.y + s, cw - 2 * s, ch - 2 * s, 2 * s, rgba(0x7dffd0, 0.55f + 0.45f * std::sin(time_ * 4)));
+        if (keys2_) { ui.rect(q.x + 2 * s, q.y + 2 * s, 14 * s, 15 * s, rgba(0x7dffd0, 0.95f)); ui.text(q.x + 5.5f * s, q.y + 3 * s, 12 * s, rgba(0x10201a), i < 10 ? num(i64(i)) : i == 10 ? "0" : i == 11 ? "-" : i == 12 ? "=" : i == 13 ? "\\" : "]"); }
         buttons_.push_back({q, int(type)});
-        infoDot(ui, q.x + cw - 15 * z, q.y + 16 * z, InfoBuilding + int(type), z / s);
+        cornerDot(ui, q, InfoBuilding + int(type), in);
     }
-    const float garden = drawGarden(ui, mx, my, cw * float(across));
+    if (airy) drawGarden(ui, open ? mx : mx + build, my, open ? w : w - build);
+    trayTop_ = my;
     std::string hint = gardenHint();
-    if (over) hint = aboutOf(types[over]) + (types[over].powerUse ? ". Uses " + num(types[over].powerUse) + " kW" : "");
+    if (over) hint.clear();
     else if (placing_) {
         hint = nameOf(types[placing_]) + ": click to place · R turns it · Esc cancels";
         if (ghostOn_ && check_.ok == Placing::Ok && sim_.holdsLake(placing_, check_.at)) hint = "Low ground: a lake would gather here. It stays lower for as long as you build here";
@@ -655,27 +673,42 @@ void Game::buildBaseUi(UiCanvas& ui) {
     }
     bool bad = true;
     if (const std::string why = word(ghostOn_ && check_.ok != Placing::Ok ? reason(check_.ok, sim_, placing_, me_) : plantNote(bad)); !why.empty()) {
-        const float w = ui.textWidth(14.5f * s, why) + 18 * s, hx = std::min(mouse_.x + 18 * s, size_.x - w - pad), hy = std::max(bar + 4 * s, mouse_.y - 34 * s);
-        ui.rect(hx, hy, w, 26 * s, bad ? rgba(0x3a120b, 0.9f) : rgba(0x120d0b, 0.9f));
+        const float wide = ui.textWidth(14.5f * s, why) + 18 * s, hx = std::min(mouse_.x + 18 * s, size_.x - wide - pad), hy = std::max(bar + 4 * s, mouse_.y - 34 * s);
+        ui.rect(hx, hy, wide, 26 * s, bad ? rgba(0x3a120b, 0.9f) : rgba(0x120d0b, 0.9f));
         ui.text(hx + 9 * s, hy + 4.5f * s, 14.5f * s, bad ? kBad : kText, why);
     }
-    if (!hint.empty()) {
+    const auto place = [&](float wide) { return std::clamp(mx + (w - wide) / 2, pad, std::max(pad, size_.x - pad - wide)); };
+    if (over) { // name, price and purpose
+        const BuildingType& t = types[over];
+        const std::string about = aboutOf(t) + (t.powerUse ? ". Uses " + num(t.powerUse) + " kW" : "");
+        float need = ui.textWidth(16 * s, nameOf(t)) + 12 * s;
+        for (size_t r = 0; r < kResources; r++) if (t.cost[r]) need += 24 * s + ui.textWidth(14 * s, num(t.cost[r]));
+        const float tw = std::max(need, ui.textWidth(13.5f * s, about)) + 24 * s, th = 48 * s, tx = place(tw), ty = my - th - 4 * s;
+        ui.rect(tx, ty, tw, th, rgba(0x120d0b, 0.92f));
+        ui.rect(tx, ty, tw, 1.5f * s, kAccent);
+        float cx = tx + 12 * s + ui.text(tx + 12 * s, ty + 6 * s, 16 * s, kText, nameOf(t)) + 12 * s;
+        for (size_t r = 0; r < kResources; r++) if (t.cost[r]) { ui.icon(IIce + int(r), cx, ty + 7 * s, 17 * s); cx += 18 * s + ui.text(cx + 18 * s, ty + 7.5f * s, 14 * s, c.whole(Resource(r)) >= t.cost[r] ? kDim : kBad, num(t.cost[r])) + 6 * s; }
+        ui.text(tx + 12 * s, ty + 27 * s, 13.5f * s, kDim, about);
+        trayTop_ = ty;
+    } else if (!hint.empty()) {
         hint = word(hint);
-        const float w = ui.textWidth(14.5f * s, hint) + 24 * s, hx = std::clamp(mx + (cw * float(across) - w) / 2, pad, std::max(pad, size_.x - pad - w));
-        ui.rect(hx, my - garden - 34 * s, w, 27 * s, kPanel);
-        ui.text(hx + 12 * s, my - garden - 29 * s, 14.5f * s, kText, hint);
+        const float tw = ui.textWidth(13.5f * s, hint) + 20 * s, tx = place(tw);
+        ui.rect(tx, my - 28 * s, tw, 24 * s, kPanel);
+        ui.text(tx + 10 * s, my - 24 * s, 13.5f * s, kText, hint);
+        trayTop_ = my - 28 * s;
     }
 }
+bool Game::trayOpen() const { return settings.tray || keys2_; }
 
 // Ages and research, one panel. Opened with T, the bar or a lab.
 void Game::drawProgress(UiCanvas& ui) {
-    const float s = uiScale(), pad = 16 * s, w = std::min(640 * s, size_.x - 2 * pad), y = 62 * s, in = 14 * s;
+    const float s = uiScale(), pad = 16 * s, w = std::min(640 * s, size_.x - 2 * pad), y = barHeight() + 10 * s, in = 14 * s;
     const Colony& c = sim_.colony(me_);
     const auto& ages = sim_.data().ages; const auto& techs = sim_.data().techs;
     const float rowH = 50 * s, h = 118 * s + float((techs.size() + 1) / 2) * rowH + 8 * s, x = std::max(pad, rightEdge(y + h) - w);
     ui.rect(x, y, w, h, rgba(0x120d0b, 0.92f));
     ui.rect(x, y, w, 2 * s, kEdge);
-    panels_.push_back({x, y, w, h});
+    panels_.push_back(progressRect_ = {x, y, w, h});
     const auto costs = [&](float cx, float cy, const Amounts& cost, float z) {
         for (size_t r = 0; r < kResources; r++) if (cost[r]) { ui.icon(IIce + int(r), cx, cy, 16 * z); cx += 17 * z + ui.text(cx + 17 * z, cy + 1.5f * z, 12.5f * z, c.whole(Resource(r)) >= cost[r] ? kDim : kBad, num(cost[r])) + 6 * z; }
         return cx;

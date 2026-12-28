@@ -267,8 +267,11 @@ Every sound is computed by `tools/make_sounds.py`, which needs only Python; noth
 | Small round **i**, or a supply in the bar | Information card: what it is, what it does, what it costs. Esc closes it |
 | M, or the speaker in the bar | Sound: full, low, off |
 | T, the star in the bar, or a research lab | Ages and research |
-| V, or the row above the build menu | Moss, bushes, trees, none: then click a square or drag over an area |
-| Build menu, or B then 1-9, 0, -, =, \, ] | Choose a building, then click to place it (Shift+click: several) |
+| V, or the plants above the buildings | Moss, bushes, trees, none: then click a square or drag over an area |
+| Row of buildings, or B then 1-9, 0, -, =, \, ] | Choose a building, then click to place it (Shift+click: several) |
+| The arrow beside the buildings, or Build | Fold the row away, or open it. B opens it for one choice |
+| Mouse on a picture / right-click on it | Name, price and purpose / its information card |
+| N, or the corner of the small map | Small map: small, large, folded away |
 | R / right-click or Esc | While placing: turn it / cancel |
 | Click or drag on the small map / right-click on it | Look there / send the selected rovers there |
 | Click a building or deposit | Show how it is doing, or how much is left |

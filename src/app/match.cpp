@@ -149,27 +149,42 @@ void Game::drawSiteLabels(UiCanvas& ui) {
 }
 
 // ---- the small map and the scores ----------------------------------------------------
-bool Game::mapWide() const { const float s = uiScale(); return sim_.isMatch() && size_.x - (372 + 218 + 4 * 16) * s >= 560 * s; }
+bool Game::mapWide() const { const float s = uiScale(); return sim_.isMatch() && size_.x - (300 + 176 + 4 * 16) * s >= 415 * s; }
 Game::Rect Game::mapRect() const {
     const float s = uiScale(), pad = 16 * s;
-    if (!sim_.isMatch()) return {0, 0, 0, 0};
-    if (mapWide()) return {size_.x - pad - 218 * s, size_.y - pad - 218 * s, 218 * s, 218 * s};
-    const float side = std::min(170 * s, size_.y - 280 * s);
-    return {pad, size_.y - pad - 140 * s - side, side, side}; // above the panel of the selection
+    if (!sim_.isMatch() || !settings.map) return {0, 0, 0, 0};
+    const float side = std::min((settings.map == 2 ? 236 : 170) * s, size_.y - (mapWide() ? 200 : 250) * s);
+    if (mapWide()) return {size_.x - pad - side, size_.y - pad - side, side, side};
+    return {pad, size_.y - pad - 118 * s - side, side, side}; // above the card of the selection
+}
+Game::Rect Game::mapFrame() const {
+    const float s = uiScale(), pad = 16 * s, w = 62 * s, h = 27 * s;
+    if (!sim_.isMatch() || settings.map) return mapRect();
+    return mapWide() ? Rect{size_.x - pad - w, size_.y - pad - h, w, h} : Rect{pad, size_.y - pad - 118 * s - h, w, h};
 }
 float Game::scoresTop() const {
-    const float s = uiScale(), h = (34 + 21 * float(sim_.players())) * s;
-    return mapWide() ? mapRect().y - 8 * s - h : 62 * s;
+    const float s = uiScale(), h = scoresHeight();
+    return mapWide() ? mapFrame().y - 8 * s - h : barHeight() + 10 * s;
 }
-float Game::rightEdge(float bottom) const { return mapWide() && bottom > scoresTop() - 6 * uiScale() ? mapRect().x - 8 * uiScale() : size_.x - 16 * uiScale(); }
+float Game::rightEdge(float bottom) const { return mapWide() && bottom > scoresTop() - 6 * uiScale() ? size_.x - 24 * uiScale() - std::max(mapFrame().w, 176 * uiScale()) : size_.x - 16 * uiScale(); }
 void Game::lookOnMap(glm::vec2 px) {
     const Rect m = mapRect();
     cam_.jumpTo(glm::clamp((px - glm::vec2(m.x, m.y)) / m.w * 1024.f, glm::vec2(0), glm::vec2(1024)));
 }
 void Game::drawMap(UiCanvas& ui) {
-    const Rect m = mapRect();
+    const Rect m = mapRect(), f = mapFrame();
     const float s = uiScale();
     drawSiteLabels(ui);
+    const Rect fold = settings.map ? Rect{m.x + m.w - 19 * s, m.y, 19 * s, 19 * s} : f; // small, large, folded away, small...
+    const bool on = mouse_.x >= fold.x && mouse_.x < fold.x + fold.w && mouse_.y >= fold.y && mouse_.y < fold.y + fold.h;
+    if (!settings.map) {
+        ui.rect(f.x, f.y, f.w, f.h, on ? rgba(0x3a2e28, 0.95f) : kPanel);
+        ui.text(f.x + 9 * s, f.y + 5.5f * s, 14 * s, kText, "Map");
+        ui.rect(f.x + 41 * s, f.y + 6 * s, 15 * s, 15 * s, rgba(0xffffff, 0.14f));
+        ui.text(f.x + 44.5f * s, f.y + 7 * s, 11.5f * s, kDim, "N");
+        panels_.push_back(f); buttons_.push_back({fold, MapSize});
+        return;
+    }
     ui.rect(m.x - 3 * s, m.y - 3 * s, m.w + 6 * s, m.h + 6 * s, rgba(0x120d0b, 0.9f));
     ui.picture(m.x, m.y, m.w, m.h);
     panels_.push_back({m.x - 3 * s, m.y - 3 * s, m.w + 6 * s, m.h + 6 * s});
@@ -199,37 +214,56 @@ void Game::drawMap(UiCanvas& ui) {
         }
         if (t0 < t1) ui.line(a + d * t0, a + d * t1, 1.6f * s, rgba(0xffffff, 0.85f));
     }
+    ui.rect(fold.x, fold.y, fold.w, fold.h, on ? rgba(0x1f7a62, 0.95f) : rgba(0x120d0b, 0.8f));
+    const glm::vec2 mid(fold.x + fold.w / 2, fold.y + fold.h / 2);
+    ui.line(mid - glm::vec2(4.5f * s, 0), mid + glm::vec2(4.5f * s, 0), 1.8f * s, kText);
+    if (settings.map == 1) ui.line(mid - glm::vec2(0, 4.5f * s), mid + glm::vec2(0, 4.5f * s), 1.8f * s, kText);
+    buttons_.push_back({fold, MapSize});
 }
+float Game::scoresHeight() const { return (sim_.players() == 1 ? 27.f : 29 + 18 * float(sim_.players())) * uiScale(); }
 void Game::drawScores(UiCanvas& ui) {
-    const float s = uiScale(), w = 218 * s, row = 21 * s, h = 34 * s + row * float(sim_.players()), y = scoresTop(), x = mapWide() ? mapRect().x : size_.x - 16 * s - w;
+    const float s = uiScale(), w = 176 * s, row = 18 * s, h = scoresHeight(), y = scoresTop(), x = size_.x - 16 * s - w;
     const MatchParams& m = sim_.data().match;
     ui.rect(x, y, w, h, kPanel);
-    ui.rect(x, y, w, 2 * s, kEdge);
+    ui.rect(x, y, w, 1.5f * s, kEdge);
     panels_.push_back({x, y, w, h});
-    const float col[3] = {x + 84 * s, x + 132 * s, x + 184 * s};
+    const float col[3] = {x + 71 * s, x + 109 * s, x + 159 * s};
     const std::string goal[3] = {num(m.people), "100%", num(i64(sim_.sites().size()))};
     static const int icons[3] = {IPeople, IPlanet, IFlag};
-    ui.text(x + 9 * s, y + 9 * s, 13 * s, kDim, "Goals");
     int over = -1;
+    const auto held = [&](size_t p) { i32 n = 0; for (const KeySite& k : sim_.sites()) n += k.owner == p; return n; };
+    const auto air = [&](const Colony& c) { return float(c.terraform / 1000) / float(std::max<i64>(1, i64(m.terraform) * kSupply / 1000)); };
+    const auto part = [&](float a, float b) { return mouse_.x >= a && mouse_.x < b && mouse_.y >= y && mouse_.y < y + h; };
+    if (sim_.players() == 1) { // nobody to compare with: one line
+        const Colony& c = sim_.colony(me_);
+        const float share[3] = {float(c.people) / float(std::max(1, m.people)), air(c), float(held(me_)) / float(std::max<size_t>(1, sim_.sites().size()))};
+        const std::string v[3] = {num(c.people) + "/" + goal[0], num(std::min(100, int(share[1] * 100))) + "%", num(held(me_)) + "/" + goal[2]};
+        const float at[4] = {x + 7 * s, x + 74 * s, x + 128 * s, x + w};
+        for (int i = 0; i < 3; i++) {
+            ui.icon(icons[i], at[i], y + 5.5f * s, 16 * s);
+            ui.text(at[i] + 18 * s, y + 6 * s, 13 * s, share[i] >= 0.8f ? kAccent : kText, v[i]);
+            if (part(i ? at[i] : x, at[i + 1])) over = i;
+        }
+    } else {
+    ui.text(x + 8 * s, y + 7 * s, 12.5f * s, kDim, "Goals");
     for (int i = 0; i < 3; i++) {
-        ui.icon(icons[i], col[i] - 19 * s, y + 7 * s, 17 * s);
-        ui.text(col[i] + 1 * s, y + 9 * s, 13 * s, kText, goal[i]);
-        if (mouse_.x >= col[i] - 20 * s && mouse_.x < col[i] + 30 * s && mouse_.y >= y && mouse_.y < y + h) over = i;
+        ui.icon(icons[i], col[i] - 17 * s, y + 6 * s, 15 * s);
+        ui.text(col[i], y + 7 * s, 12.5f * s, kText, goal[i]);
+        if (part(col[i] - 18 * s, col[i] + 24 * s)) over = i;
     }
     for (size_t p = 0; p < sim_.players(); p++) {
         const Colony& c = sim_.colony(u8(p));
-        const float ry = y + 30 * s + row * float(p);
-        ui.rect(x + 9 * s, ry + 4 * s, 9 * s, 9 * s, rgba(kTeamUi[p], c.out ? 0.35f : 1));
+        const float ry = y + 25 * s + row * float(p);
+        ui.rect(x + 8 * s, ry + 4 * s, 8 * s, 8 * s, rgba(kTeamUi[p], c.out ? 0.35f : 1));
         static const char* const names[4] = {"Blue", "Red", "Yellow", "Purple"};
         std::string who = p == me_ ? "You" : names_[p].empty() ? names[p] : names_[p];
-        while (who.size() > 3 && ui.textWidth(13.5f * s, who) > 46 * s) who.pop_back();
-        ui.text(x + 23 * s, ry + 1 * s, 13.5f * s, c.out ? kDim : p == me_ ? kText : rgba(kTeamUi[p]), who);
-        if (c.out) { ui.text(col[0] - 17 * s, ry + 1 * s, 13.5f * s, kDim, "lost"); continue; }
-        i32 held = 0;
-        for (const KeySite& k : sim_.sites()) held += k.owner == p;
-        const float share[3] = {float(c.people) / float(std::max(1, m.people)), float(c.terraform / 1000) / float(std::max<i64>(1, i64(m.terraform) * kSupply / 1000)), float(held) / float(std::max<size_t>(1, sim_.sites().size()))};
-        const std::string v[3] = {num(c.people), num(std::min(100, int(share[1] * 100))) + "%", num(held)};
-        for (int i = 0; i < 3; i++) ui.text(col[i] - 17 * s, ry + 1 * s, 13.5f * s, share[i] >= 0.8f ? (p == me_ ? kAccent : kWarn) : kText, v[i]);
+        while (who.size() > 3 && ui.textWidth(12.5f * s, who) > 36 * s) who.pop_back();
+        ui.text(x + 19 * s, ry + 1 * s, 12.5f * s, c.out ? kDim : p == me_ ? kText : rgba(kTeamUi[p]), who);
+        if (c.out) { ui.text(col[0] - 15 * s, ry + 1 * s, 12.5f * s, kDim, "lost"); continue; }
+        const float share[3] = {float(c.people) / float(std::max(1, m.people)), air(c), float(held(p)) / float(std::max<size_t>(1, sim_.sites().size()))};
+        const std::string v[3] = {num(c.people), num(std::min(100, int(share[1] * 100))) + "%", num(held(p))};
+        for (int i = 0; i < 3; i++) ui.text(col[i] - 15 * s, ry + 1 * s, 12.5f * s, share[i] >= 0.8f ? (p == me_ ? kAccent : kWarn) : kText, v[i]);
+    }
     }
     if (over >= 0) {
         const std::string t = over == 0 ? "First to " + num(m.people) + " people wins" : over == 1 ? "First to make its full share of the air wins: run atmosphere plants" : "Hold all key sites for " + minutes(m.holdTicks) + " to win";

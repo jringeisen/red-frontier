@@ -69,6 +69,11 @@ void Game::handle(const SDL_Event& e) {
         if (e.button.button == SDL_BUTTON_LEFT) {
             if (const int hit = buttonAt(mouse_)) { press(hit); break; }
         }
+        if (e.button.button == SDL_BUTTON_RIGHT && !placing_ && !planting_) { // on a picture: what it is
+            const int hit = buttonAt(mouse_);
+            if (hit > 0 && hit < int(sim_.data().buildings.size())) { press(InfoBuilding + hit); break; }
+            if (hit > PlantKind0 && hit < PlantKind0 + int(kPlantKinds)) { press(InfoAir + hit - PlantKind0); break; }
+        }
         if (const Rect m = mapRect(); m.w > 0 && !(progress_ && !mapWide()) && mouse_.x >= m.x && mouse_.y >= m.y && mouse_.x < m.x + m.w && mouse_.y < m.y + m.h) {
             if (e.button.button == SDL_BUTTON_LEFT) { mapDrag_ = true; lookOnMap(mouse_); }
             if (e.button.button == SDL_BUTTON_RIGHT && !sel_.ids().empty()) {
@@ -151,6 +156,7 @@ void Game::handle(const SDL_Event& e) {
         if (k == SDL_SCANCODE_X && !sel_.ids().empty()) { Command c; c.type = CommandType::Stop; c.units = sel_.ids(); issue(c); }
         if (k == SDL_SCANCODE_F1 || k == SDL_SCANCODE_H) showHelp = !showHelp;
         if (k == SDL_SCANCODE_M) press(Volume);
+        if (k == SDL_SCANCODE_N && sim_.isMatch()) press(MapSize);
         if (k == SDL_SCANCODE_F3 || k == SDL_SCANCODE_P) showStats = !showStats;
         if (k == SDL_SCANCODE_F11 || k == SDL_SCANCODE_F) toggleFullscreen = true;
         if (k == SDL_SCANCODE_SPACE && !sel_.ids().empty()) {
@@ -466,11 +472,11 @@ void Game::render(Renderer& r, bool present) {
 void Game::buildUi(UiCanvas& ui, const RenderStats& st) {
     const float s = uiScale(), pad = 16 * s;
     const uint32_t panel = rgba(0x120d0b, 0.78f), edge = rgba(0xe08a50, 0.55f), text = rgba(0xf6ece4), dim = rgba(0xcdb9ab), accent = rgba(0x7dffd0);
-    panels_.clear(); buttons_.clear();
+    panels_.clear(); buttons_.clear(); trayTop_ = size_.y;
     if (voyage_) { drawVoyageUi(ui); return; }
     if (flight_) { drawLanding(ui); return; }
     if (!playing_) { drawScreen(ui); return; } // nothing else yet
-    const float top = sim_.hasColony() ? 50 * s : 0; // height of the supplies bar
+    const float top = sim_.hasColony() ? barHeight() : 0; // height of the supplies bar
     if (sim_.hasColony()) buildBaseUi(ui);
     if (sim_.isMatch() && !(progress_ && !mapWide())) { drawMap(ui); if (mapWide() || (!showHelp && !info_)) drawScores(ui); }
     if (leftDown_ && dragging_) {
@@ -480,10 +486,10 @@ void Game::buildUi(UiCanvas& ui, const RenderStats& st) {
     }
     // Selected units
     // In a small window the ages panel needs this corner too
-    const bool covered = progress_ && size_.x - pad - 640 * s < pad + 372 * s && 440 * s > size_.y - pad - 130 * s;
+    const bool covered = progress_ && progressRect_.x < pad + 300 * s && progressRect_.y + progressRect_.h > size_.y - pad - 118 * s;
     const float card = covered ? 1 : sim_.hasColony() ? drawSiteCard(ui) : 0;
     const auto& ids = sel_.ids();
-    std::string title = "Nothing selected", sub = "Click a rover, or drag a box around several";
+    std::string title, sub; // nothing selected: nothing to say, and more to see
     if (!ids.empty()) {
         int moving = 0; float speed = 0;
         for (UnitId id : ids) { const Unit* u = sim_.find(id); moving += u->state == UnitState::Moving; speed += float(u->speed) * kTicksPerSecond / kMetre * 3.6f; }
@@ -506,24 +512,24 @@ void Game::buildUi(UiCanvas& ui, const RenderStats& st) {
         }
     }
     title = word(title); sub = word(sub);
-    const float w = std::max(300 * s, std::max(ui.textWidth(22 * s, title), ui.textWidth(15 * s, sub)) + 2 * pad + (ids.empty() ? 0 : 30 * s)), h = 78 * s;
-    if (card == 0) {
+    const float w = std::max(200 * s, std::max(ui.textWidth(17 * s, title), ui.textWidth(13.5f * s, sub)) + 50 * s), h = 52 * s;
+    if (card == 0 && !ids.empty()) {
         ui.rect(pad, size_.y - pad - h, w, h, panel);
         panels_.push_back({pad, size_.y - pad - h, w, h});
-        ui.rect(pad, size_.y - pad - h, 3 * s, h, ids.empty() ? edge : accent);
-        ui.text(pad * 2, size_.y - pad - h + 13 * s, 22 * s, text, title);
-        ui.text(pad * 2, size_.y - pad - h + 45 * s, 15 * s, dim, sub);
+        ui.rect(pad, size_.y - pad - h, 3 * s, h, accent);
+        ui.text(pad + 13 * s, size_.y - pad - h + 7 * s, 17 * s, text, title);
+        ui.text(pad + 13 * s, size_.y - pad - h + 29 * s, 13.5f * s, dim, sub);
     }
 
-    if (!ids.empty() && card == 0) infoDot(ui, pad + w - 17 * s, size_.y - pad - h + 18 * s, dronesIn(ids) == int(ids.size()) ? InfoDrone : InfoRover);
+    if (!ids.empty() && card == 0) infoDot(ui, pad + w - 15 * s, size_.y - pad - h + 16 * s, dronesIn(ids) == int(ids.size()) ? InfoDrone : InfoRover);
 
     if (showHelp && !progress_ && !info_) {
         std::vector<std::pair<const char*, const char*>> rows = {
             {"Click / drag box", city_.open() ? "Select trucks" : "Select rovers"}, {"Right-click", "Drive, gather or build there"}, {"B, then a number", "Choose a building"}, {"V", "Plant moss, bushes, trees"}, {"T", "Ages and research"}, {"R / Shift+click", "Turn it / place several"}, {"Delete / I", city_.open() ? "Take down / idle trucks" : "Take down / idle rovers"}, {"W A S D, arrows, edges", "Move the camera"},
             {"Scroll or + / -", "Zoom"}, {"Q / E", "Turn the camera"}, {"Ctrl or Option + 1-9", "Save a group"},
             {"1-9 (twice to jump)", "Pick a group"}, {"Double-click / Ctrl+A", "All on screen / all"}, {"Space / X", "Center on / stop"},
-            {"F / P / H", "Full screen / speed / help"}, {"Small i, or a supply", "What it is and does"}, {"M, or the speaker", "Sound: full, low, off"}, {"F10 / F5", "Menu / save the game"}};
-        if (sim_.isMatch()) rows.insert(rows.begin() + 2, {"Click the small map", "Look there. Right-click: drive there"});
+            {"F / P / H", "Full screen / speed / help"}, {"Small i, or a supply", "What it is and does"}, {"Right-click a picture", "What the building is"}, {"M, or the speaker", "Sound: full, low, off"}, {"F10 / F5", "Menu / save the game"}};
+        if (sim_.isMatch()) rows.insert(rows.begin() + 2, {"Click the small map", "Look there. Right-click: drive there"}), rows.push_back({"N, or its corner", "Small map: small, large, folded"});
         const float line = std::clamp((size_.y - pad - top - 50 * s - 160 * s) / float(rows.size()), 15 * s, 20 * s); // closer together in a low window
         const float pw = 366 * s, ph = float(rows.size()) * line + 50 * s, y = pad + top, x = rightEdge(y + ph) - pw;
         ui.rect(x, y, pw, ph, rgba(0x120d0b, 0.96f)); // it may lie over the build menu, whose buttons then rest
@@ -548,9 +554,9 @@ void Game::buildUi(UiCanvas& ui, const RenderStats& st) {
         for (int i = 0; i < 3; i++) ui.text(pad * 2, top + pad + (10 + float(i) * 22) * s, 15 * s, i ? dim : text, b[i]);
     }
     if (toastAge_ < 2) {
-        const float a = std::min(1.f, (2 - toastAge_) * 2), tw = ui.textWidth(17 * s, toast_) + 2 * pad;
-        ui.rect((size_.x - tw) / 2, size_.y - 200 * s, tw, 38 * s, rgba(0x120d0b, 0.78f * a));
-        ui.text((size_.x - tw) / 2 + pad, size_.y - 191 * s, 17 * s, rgba(0xf6ece4, a), toast_);
+        const float a = std::min(1.f, (2 - toastAge_) * 2), tw = ui.textWidth(16 * s, toast_) + 2 * pad, high = std::min(trayTop_, size_.y - 100 * s) - 46 * s;
+        ui.rect((size_.x - tw) / 2, high, tw, 32 * s, rgba(0x120d0b, 0.78f * a));
+        ui.text((size_.x - tw) / 2 + pad, high + 6.5f * s, 16 * s, rgba(0xf6ece4, a), toast_);
     }
     drawInfo(ui);
     drawWaiting(ui);

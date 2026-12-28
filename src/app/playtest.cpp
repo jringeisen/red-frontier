@@ -42,6 +42,114 @@ struct Player {
 
 u8 typeId(const Game& g, const char* id) { const auto& b = g.sim().data().buildings; for (size_t i = 0; i < b.size(); i++) if (b[i].id == id) return static_cast<u8>(i); return 0; }
 
+// How much of the picture the interface covers, whatever draws it.
+double covered(Renderer& r, uint32_t w, uint32_t h) {
+    constexpr int W = 480, H = 300;
+    std::vector<u8> hit(size_t(W) * H);
+    const auto& v = r.ui.verts;
+    for (size_t i = 0; i + 2 < v.size(); i += 3) {
+        if ((v[i].color >> 24) < 40) continue; // hardly there
+        const glm::vec2 k(float(W) / float(w), float(H) / float(h)), a = v[i].pos * k, b = v[i + 1].pos * k, c = v[i + 2].pos * k, lo = glm::min(a, glm::min(b, c)), hi = glm::max(a, glm::max(b, c));
+        const auto side = [](glm::vec2 p, glm::vec2 q, glm::vec2 x) { return (q.x - p.x) * (x.y - p.y) - (q.y - p.y) * (x.x - p.x); };
+        for (int y = std::max(0, int(lo.y)); y <= std::min(H - 1, int(hi.y)); y++) for (int x = std::max(0, int(lo.x)); x <= std::min(W - 1, int(hi.x)); x++) {
+            const glm::vec2 q(float(x) + .5f, float(y) + .5f);
+            const float d = side(a, b, q), e = side(b, c, q), f = side(c, a, q);
+            if ((d >= 0 && e >= 0 && f >= 0) || (d <= 0 && e <= 0 && f <= 0)) hit[size_t(y) * W + size_t(x)] = 1;
+        }
+    }
+    size_t n = 0; for (u8 c : hit) n += c;
+    return double(n) * 100 / double(hit.size());
+}
+struct ScreenSize { uint32_t w, h; };
+constexpr double kMost[2][3][3] = {{{9, 11, 10}, {15, 19, 17}, {19, 25, 22}}, {{16, 18, 17}, {29, 33, 31}, {41, 47, 44}}}; // percent; once it was 13 to 55
+constexpr ScreenSize kScreens[] = {{2880, 1800}, {1920, 1200}, {1500, 940}};
+
+// The share of the screen left for the scene: a new colony and a late match, at three window sizes.
+void spacePart(Player& first, const std::string& data, u64 seed) {
+    std::printf("Space for the scene (share of the screen covered)\n");
+    for (int late = 0; late < 2; late++) {
+        Game g(data, seed, 0, late ? Game::Mode::Match : Game::Mode::Colony, [&](GameData& d) {
+            d.sky = {}; d.climate.gapMin = d.climate.gapMax = 1000000000;
+            if (late) { d.colony.start = {900, 900, 900}; for (BuildingType& t : d.buildings) t.age = 0; d.buildings[0].terraform = 40; }
+        }, {late ? 3 : 0, 0});
+        g.edgePan = false; g.showHelp = false;
+        g.resize(kScreens[0].w, kScreens[0].h, 2); g.start(first.r);
+        Player p{&g, first.r, first.dir};
+        if (late) for (int i = 0; i < 900 && !g.sim().stage(STrees); i++) g.skip(1);
+        const Vec2i home = g.sim().buildings()[0].pos;
+        for (const ScreenSize& z : kScreens) {
+            g.resize(z.w, z.h, 2);
+            const std::string size = std::to_string(z.w);
+            g.camera().lookAt(toMetres(home), 90, 0.55f);
+            p.move({float(z.w) / 4, float(z.h) / 2 * 0.3f}); p.tap(SDL_SCANCODE_ESCAPE); p.wait(10, [] { return false; });
+            const auto look = [&](const char* what) {
+                p.move({float(z.w) / 4, float(z.h) / 2 * 0.3f}); p.frames(6);
+                g.render(first.r, false);
+                const double share = covered(first.r, z.w, z.h);
+                std::printf("          %-6s %s %-9s %.1f%%\n", size.c_str(), late ? "match " : "colony", what, share);
+                const size_t at = size_t(&z - kScreens), kind = what[0] == 'n' ? 0 : what[0] == 'b' ? 1 : 2;
+                p.check(share < kMost[late][at][kind], "most of the screen shows the scene: " + size + (late ? ", match, " : ", colony, ") + what);
+                p.check(g.panelsApart(), "and its panels do not touch each other");
+                p.shot("90_" + size + (late ? "_match_" : "_colony_") + what);
+            };
+            look("nothing");
+            p.click(g.screenPoint(g.sitePoint(home) + glm::vec3(0, 2, 0))); look("building");
+            p.check(g.selectedBuilding() == g.sim().buildings()[0].id, "a click on the lander reaches it at " + size);
+            p.tap(SDL_SCANCODE_ESCAPE);
+            p.tap(SDL_SCANCODE_A, SDL_KMOD_LCTRL); look("rovers"); p.tap(SDL_SCANCODE_ESCAPE);
+        }
+        // Smaller windows, and larger letters
+        for (const ScreenSize& z : {ScreenSize{2560, 1600}, ScreenSize{1920, 1080}, ScreenSize{1280, 800}}) for (int large = 0; large < 2; large++) {
+            g.resize(z.w, z.h, 2); g.settings.large = large; p.move({float(z.w) / 4, 90}); p.frames(2);
+            p.tap(SDL_SCANCODE_A, SDL_KMOD_LCTRL); p.frames(2);
+            bool fits = g.panelsApart();
+            for (int k = 1; k < int(g.sim().data().buildings.size()); k++) if (g.sim().data().buildings[size_t(k)].age == 0) { const glm::vec2 b = g.buttonPoint(k); fits = fits && b.x > 0 && b.y > 0 && b.x < float(z.w) / 2 && b.y < float(z.h) / 2; }
+            p.check(fits, "everything fits at " + std::to_string(z.w) + "x" + std::to_string(z.h) + (large ? ", large" : ""));
+            p.shot("91_" + std::to_string(z.w) + (large ? "_large" : "") + (late ? "_match" : "_colony"));
+            p.tap(SDL_SCANCODE_ESCAPE);
+        }
+        g.settings.large = false; g.resize(1920, 1200, 2); p.move({480, 200}); p.frames(3);
+        // The row of buildings: explained, folded away, called back
+        const int solar = typeId(g, "solar");
+        const glm::vec2 picture = g.buttonPoint(solar);
+        p.move(picture); p.frames(3); p.shot(late ? "92_hover_match" : "92_hover");
+        p.button(picture, SDL_BUTTON_RIGHT, true); p.button(picture, SDL_BUTTON_RIGHT, false); p.frames(2);
+        p.check(g.infoOpen() == 300 + solar && !g.placing(), "a right-click on a picture tells about the building"); p.tap(SDL_SCANCODE_ESCAPE); p.frames(2);
+        p.click(g.buttonPoint(Game::Tray)); p.move({480, 200}); p.frames(3); p.shot(late ? "93_folded_match" : "93_folded");
+        p.check(!g.trayOpen() && g.buttonPoint(solar).x < 0 && g.buttonPoint(Game::Tray).x > 0, "a click folds the buildings away and leaves a button");
+        const glm::vec2 freed(picture.x, late ? picture.y - 60 : picture.y);
+        g.camera().lookAt(toMetres(home), 90, 0.55f); p.frames(2);
+        // The lander where the pictures were
+        for (int i = 0; i < 40; i++) { const glm::vec2 d = freed - g.screenPoint(g.sitePoint(home) + glm::vec3(0, 2, 0)); if (glm::length(d) < 3) break; glm::vec3 a, b; if (!g.camera().pickGround(freed * 2.f, g.ground(), a) || !g.camera().pickGround((freed - d) * 2.f, g.ground(), b)) break; const glm::vec3 n = g.camera().target - (a - b); g.camera().lookAt({n.x, n.z}, 90, 0.55f); p.frames(1); }
+        p.click(freed); p.frames(2);
+        p.check(!g.onInterface(freed) && g.selectedBuilding() == g.sim().buildings()[0].id, "a click where it was reaches the scene");
+        p.tap(SDL_SCANCODE_ESCAPE);
+        p.tap(SDL_SCANCODE_B); p.frames(2);
+        p.check(g.trayOpen() && g.buttonPoint(solar).x > 0, "B brings the buildings back");
+        p.tap(SDL_SCANCODE_1); p.frames(2);
+        const bool chosen = g.placing() == solar && g.trayOpen();
+        p.tap(SDL_SCANCODE_ESCAPE); p.frames(2);
+        p.check(chosen && !g.placing() && !g.trayOpen(), "until the choice is over");
+        p.click(g.buttonPoint(Game::Tray)); p.frames(2);
+        p.check(g.trayOpen() && g.settings.tray, "a click opens them for good");
+        if (late) {
+            const float small = g.mapPoint({1024 * kMetre, 0}).x - g.mapPoint({0, 0}).x;
+            p.tap(SDL_SCANCODE_N); p.frames(2); p.shot("94_large_map");
+            p.check(g.mapPoint({1024 * kMetre, 0}).x - g.mapPoint({0, 0}).x > small * 1.2f && g.panelsApart(), "N makes the small map larger");
+            const glm::vec2 above(900, 380);
+            const bool under = g.onInterface(above);
+            p.click(g.buttonPoint(Game::MapSize)); p.frames(2); p.shot("95_no_map");
+            p.check(under && g.settings.map == 0 && g.panelsApart() && !g.onInterface(above), "a click on its corner folds it away");
+            p.click(g.buttonPoint(Game::MapSize)); p.frames(2);
+            p.check(g.settings.map == 1, "and its tab brings it back");
+        }
+        for (int i = 0; i < 3; i++) g.say("New people have arrived");
+        p.frames(2); p.shot(late ? "96_news_match" : "96_news");
+        p.check(g.timesTold("New people have arrived") == 3, "the same news three times is one line");
+        first.checks += p.checks; first.failures += p.failures;
+    }
+}
+
 // Plays a colony from the landing on, using only clicks and keys.
 void colonyPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
     std::printf("Colony\n");
@@ -1602,6 +1710,13 @@ int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string
         r.shutdown();
         return p.failures ? 1 : 0;
     }
+    if (seed == 777) { // --seed 777: only the interface
+        Player::ears().load(assets + "/sounds");
+        spacePart(p, data, 1);
+        std::printf("Interface: %d checks, %d failed\n", p.checks, p.failures);
+        r.shutdown();
+        return p.failures ? 1 : 0;
+    }
     const glm::vec2 view(float(w) / density, float(h) / density), mid = view * 0.5f;
     std::printf("Playtest, map %llu, %zu rovers\n", static_cast<unsigned long long>(seed), g.sim().units().size());
     p.frames(30);
@@ -1713,6 +1828,7 @@ int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string
     voyagePart(p, data, seed, w, h, density);
     landingPart(p, data, seed, w, h, density);
     sharedPart(p, data, seed, w, h, density);
+    spacePart(p, data, seed);
     sharedGarden(p, data, seed, w, h, density);
     sharedCity(p, data, seed, w, h, density);
     { const Mixer& m = Player::ears().mixer(); std::printf("Heard:"); for (size_t i = 0; i < size_t(Sound::Engine); i++) std::printf(" %s %zu", Mixer::name(Sound(i)), m.played[i]); std::printf("; loudest sample %.2f\n", double(Player::ears().peak)); }

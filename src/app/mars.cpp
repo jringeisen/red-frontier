@@ -195,13 +195,17 @@ int Game::guideStep() const {
     }
     return -1;
 }
+u8 Game::guideBuilding() const { // the building the first steps ask for; 0: none
+    const int step = guideStep();
+    if (step >= 0 && *kSteps[step].done) for (size_t i = 1; i < sim_.data().buildings.size(); i++) if (sim_.data().buildings[i].id == kSteps[step].done) return u8(i);
+    return 0;
+}
 float Game::drawGuide(UiCanvas& ui, float y) {
     if (progress_) seenAges_ = true;
     const int step = guideStep();
     if (step < 0) return 0;
     const float s = uiScale(), pad = 16 * s, h = 48 * s;
-    const Rect map = mapRect();
-    const float room = size_.x - 2 * pad - (mapWide() || map.w <= 0 ? 0 : 230 * s);
+    const float room = size_.x - 2 * pad - (mapWide() || !sim_.isMatch() ? 0 : 190 * s);
     std::string text = word(kSteps[step].text);
     float z = 16 * s;
     if (const float w = ui.textWidth(z, text); w > room - 52 * s) z *= (room - 52 * s) / w;

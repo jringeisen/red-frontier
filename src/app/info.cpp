@@ -134,7 +134,7 @@ void Game::drawInfo(UiCanvas& ui) {
     if (!info_) return;
     const Card k = cardFor(info_);
     if (k.title.empty()) { info_ = 0; return; }
-    const float s = std::min(uiScale(), size_.y / 560), pad = 16 * s, in = 16 * s, w = std::min(392 * s, size_.x - 2 * pad), top = (sim_.hasColony() ? 62 : 16) * uiScale();
+    const float s = std::min(uiScale(), size_.y / 560), pad = 16 * s, in = 16 * s, w = std::min(392 * s, size_.x - 2 * pad), top = sim_.hasColony() ? barHeight() + 10 * uiScale() : 16 * uiScale();
     const auto wrap = [&](const std::string& t, float size, float width) {
         std::vector<std::string> out;
         std::string line;
