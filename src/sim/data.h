@@ -40,7 +40,7 @@ struct BuildingType {
     bool orchard() const { return foodMake && !oxygenMake; }
     bool civic() const { return teach || care || orchard(); } // came with the city
     Amounts cost{}, make{}, use{}; // make and use per minute
-    bool dropOff = false, onIce = false, garage = false, lab = false, drones = false, atWater = false, harbour = false, airport = false; // harbour: a marina, orders boats. garage builds rovers, drones builds drones
+    bool dropOff = false, onIce = false, garage = false, lab = false, drones = false, atWater = false, harbour = false, airport = false, launch = false; // launch: the site of the ship. harbour: a marina, orders boats. garage builds rovers, drones builds drones
 };
 enum Perk : u8 { PSolar, PBattery, PLoad, PSpeed, PFood, PBuild, POxygen, PMining, PStorm, PSeals, PHousing, PArrive, kPerks }; // new ones at the end: they are part of a saved game
 struct TechType {
@@ -49,14 +49,20 @@ struct TechType {
     Perk effect = PSolar;
     Amounts cost{};
 };
-struct AgeType { std::string id, name; Amounts cost{}; i32 ticks = 0, buildings = 0, people = 0, techs = 0, air = 0; }; // air: per mille of breathable
+struct AgeType { std::string id, name; Amounts cost{}; i32 ticks = 0, buildings = 0, people = 0, techs = 0, air = 0, team = 0; }; // team: people for each settlement, all counted together. // air: per mille of breathable
 enum Need : u8 { NOxygen, NWater, NFood, NWarmth, kNeeds };
 struct SkyParams { // dayTicks 0: always afternoon, never a storm
     i32 dayTicks = 0, sunTicks = 0, startTicks = 0, firstStorm = 0, gapMin = 0, gapMax = 0, stormMin = 0, stormMax = 0, warning = 0, solarPct = 100, speedPct = 100;
     i32 meteorFirst = 0, meteorGapMin = 0, meteorGapMax = 0, meteorWarning = 0, meteorRadius = 0, meteorDamage = 0; // gaps are per colony; meteorGapMax 0: none
 };
 enum CityNeed : u8 { CNone, CSchool, CClinic, CFood }; // what new people wait for
+// What the ship to a new world takes from each settlement, and how much a minute flows to it. crew 0: there is no such ship
+enum ShipPart : u8 { ShipMetals, ShipRegolith, ShipIce, ShipFood, kShipParts };
+enum ShipStage : u8 { ShipHull, ShipFuel, ShipProvisions, ShipCrew, ShipReady };
+enum ShipFlow : u8 { ShipNoSite, ShipFlows, ShipShort, ShipPaused, ShipIdle, ShipTooEarly, ShipWaits, ShipDone }; // Short: the stores have nothing to spare. Idle: the site does not work. Waits: for the partners
+struct ShipParams { std::array<i32, kShipParts> need{}, rate{}; i32 crew = 0, boardTicks = 1, keep = 0; }; // keep: what stays in the stores
 struct ColonyParams {
+    ShipParams ship;
     i32 cityAge = 255, schoolFrom = 0, clinicFrom = 0, foodFrom = 0, foodShare = 0; // [city]; age 255: no such needs
     Amounts start{};
     i32 startOxygen = 0, startPeople = 0;

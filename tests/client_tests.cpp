@@ -235,7 +235,7 @@ int main(int argc, char** argv) {
                 CHECK(chapterOf(s, 0) >= chapter && yearOf(s) >= year); chapter = chapterOf(s, 0); year = yearOf(s);
                 seen.insert(chapter);
                 const int n = nextGoal(g);
-                CHECK(n >= 0 || chapter == 4);
+                CHECK(n >= 0);
                 for (const Goal& x : g) { CHECK(!x.text.empty() && !x.why.empty()); CHECK(x.have >= 0 && x.have <= x.want && x.want > 0); }
                 if (n >= 0) { CHECK(!g[size_t(n)].done() && g[size_t(n)].open); }
                 if (n >= 0 && !g[size_t(n)].building.empty()) CHECK(std::any_of(d.buildings.begin(), d.buildings.end(), [&](const BuildingType& t) { return t.id == g[size_t(n)].building && t.age <= chapter; }));
@@ -245,7 +245,7 @@ int main(int argc, char** argv) {
         }},
         {"the story in a team: masts and the city are goals for all together", [] {
             GameData d = GameData::load(RF_SOURCE_DIR "/data");
-            for (auto& a : d.ages) { a.ticks = 5; a.buildings = a.people = a.techs = a.air = 0; a.cost = {}; }
+            for (size_t i = 0; i < 5; i++) { AgeType& a = d.ages[i]; a.ticks = 5; a.buildings = a.people = a.techs = a.air = 0; a.cost = {}; }
             SimConfig c; c.seed = 3; c.colony = c.match = true; c.rivals = 1; c.humans = 2; c.team = true;
             Sim s(d, c); c.team = false; Sim apart(d, c);
             const auto has = [](const Sim& x, const char* t) { for (const Goal& g : goalsOf(x, 0)) if (g.text.find(t) != std::string::npos) return true; return false; };

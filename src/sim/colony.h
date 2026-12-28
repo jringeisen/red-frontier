@@ -50,6 +50,10 @@ struct Colony {
     i32 advancing = 0;             // steps left until the next age; 0 when not on the way
     u32 techs = 0;                 // one bit each
     i32 tech = -1, techDone = 0;   // being studied, thousandths of steps done
+    // The ship to a new world: what this settlement has given, and people who have gone on board
+    std::array<i64, kShipParts> given{};
+    i32 sent = 0, boarding = 0;
+    bool shipRest = false;         // the player keeps the supplies for now
     // Matches only
     bool out = false;              // everyone lost and no more relief: this colony is over
     i32 reliefs = 0;               // relief crews that have come
@@ -65,6 +69,7 @@ struct Colony {
     i32 foodOther = 0;             // a minute, from all kinds of food but the biggest
     i32 limit = INT32_MAX;         // more people than this do not come
     CityNeed waits = CNone;        // for want of this
+    ShipFlow ship = ShipNoSite;    // how it goes with the supplies
     bool has(size_t t) const { return techs >> t & 1; }
     i32 techCount() const { return std::popcount(techs); }
     i32 wholeFood() const { return static_cast<i32>(food / kSupply); }
@@ -78,13 +83,16 @@ enum class Placing : u8 { Ok, Outside, Occupied, Uneven, OnDeposit, NeedsIce, To
     AirDone,     // atmosphere plants, once the air can be breathed
     NeedsLake,   // marinas
     HasRoad, NoRoad, LakeBed, // for roads
-    OneAirport, PadOver };
+    OneAirport, PadOver,
+    OneSite };   // for the ship
 enum class EventType : u8 { Refused, Finished, DepositEmpty, Arrived, Lost, Lacking, AgeReached, TechDone, RoverBuilt, StormSoon, StormBegan, StormOver, Nightfall,
     MeteorSoon, MeteorFell, Damaged, // sky news has player kNobody: it is for everyone. Damaged: object is the building, player its owner
     SiteTaken, SiteLost, HoldsAll, ColonyOut, GameOver,
     StageReached, RainSoon, RainBegan, RainOver, WaterCame,
     BoatBuilt,
-    PlaneCame, Supplied }; // for everyone too. WaterCame: object 0 the first lake, 1 the first river. object: which stage; PlaneCame: object: the airport, detail: how many people. 1 for the first rain ever. detail: thunder. SiteTaken, SiteLost: object: site. GameOver: player is the winner, detail how
+    PlaneCame, Supplied,
+    ShipGrew };  // object: the launch site; detail: the stage that begins
+    // for everyone too. WaterCame: object 0 the first lake, 1 the first river. object: which stage; PlaneCame: object: the airport, detail: how many people. 1 for the first rain ever. detail: thunder. SiteTaken, SiteLost: object: site. GameOver: player is the winner, detail how
 // Supplied: a partner's rover has unloaded. player: who got it; object: how much; detail: which supply + 4 * the sender
 constexpr u8 kNobody = 255;
 constexpr bool forEveryone(EventType t) { return (t >= EventType::StormSoon && t <= EventType::MeteorFell) || (t >= EventType::StageReached && t <= EventType::WaterCame); }

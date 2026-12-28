@@ -18,12 +18,13 @@ struct Goal {
 struct Told { bool chosen = true, digging = true; }; // what the player has done that the rules do not know: rovers chosen, or sent to work
 struct ChapterText { const char *name, *question, *won, *next; }; // won, next: for the card when it begins
 
-constexpr int kChapters = 5;
+constexpr int kChapters = 6;
 const ChapterText& chapterText(int chapter);
 int chapterOf(const Sim& s, u8 player);       // 0 .. kChapters - 1
 std::vector<Goal> goalsOf(const Sim& s, u8 player, Told told = {});
 std::string waitsFor(const Sim& s, u8 player); // what a city has to have before anybody else comes; empty: nothing is missing
-i32 cityCrowd(const Sim& s);                  // so many people make the last chapter complete; in a team, all of them together
+i32 cityCrowd(const Sim& s);                  // so many people the space age needs; in a team, all of them together
+std::string shipSays(const Sim& s, u8 player); // how it goes with the supplies for the ship; empty before there is a launch site
 int nextGoal(const std::vector<Goal>& goals); // -1: all are reached
 int yearOf(const Sim& s);                     // years go by with the days, and faster while the air thickens
 constexpr int kFirstYear = 2091;

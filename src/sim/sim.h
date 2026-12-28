@@ -13,7 +13,7 @@ using UnitId = u32;
 
 enum class CommandType : u8 { Move = 1, Stop = 2, Gather = 3, Build = 4, Place = 5, Demolish = 6,
     Advance = 7, Research = 8, Train = 9, Handover = 10,
-    Plant = 11, Road = 12, Cargo = 13, Send = 14 }; // Send, in a team: units fetch a load of supply building and bring it to the partner's stores object. target: where, building: which PlantKind. Road: building 1 lays a square of road, 0 takes it up. Cargo: object: which airport, building: which supply its planes bring. Handover: the computer runs this colony from now on, building: how well; object 1: a person runs it again.
+    Plant = 11, Road = 12, Cargo = 13, Send = 14, Ship = 15 }; // Ship: building 1 keeps the supplies for the ship back, 0 lets them flow. // Send, in a team: units fetch a load of supply building and bring it to the partner's stores object. target: where, building: which PlantKind. Road: building 1 lays a square of road, 0 takes it up. Cargo: object: which airport, building: which supply its planes bring. Handover: the computer runs this colony from now on, building: how well; object 1: a person runs it again.
     // next age; object: which research; object: which garage
 struct Command {
     u32 tick = 0;              // executes at the start of this tick (or as soon as possible)
@@ -28,7 +28,7 @@ struct Command {
 template <class A> void archive(A& a, Command& c); // for Writer and Reader
 template <class A> void archive(A& a, Building& b);
 bool savedByTeam(const std::vector<u8>& save); // a look at the first bytes only
-constexpr u32 kSaveVersion = 9; // from 4, of version 0.5.0, on they can be read
+constexpr u32 kSaveVersion = 10; // from 4, of version 0.5.0, on they can be read
 
 enum class UnitState : u8 { Idle, Moving };
 struct Unit {
@@ -151,6 +151,16 @@ public:
     const Building* airportOf(u8 player) const;         // built and joined up; from then on landing pads rest
     bool grounded() const { return storm() || thunder(); } // no plane sets out
     i32 waiting(u8 player) const;                       // people who will be on the next plane
+    // ship.cpp: the ship to a new world
+    const Building* launchSite(u8 player) const;        // also one that is being built; in a team, whoever built it
+    ShipStage shipStage(u8 player) const;               // of the whole ship
+    ShipStage ownStage(const Colony& c) const;          // what this settlement gives now
+    i32 shipShare(u8 player, size_t part) const;        // per mille of what all have to give
+    i32 crewShare(u8 player) const;
+    bool hullWaits(u8 player) const;                    // for regolith: refineries leave it some
+    i32 shipCrew(u8 player) const;                      // on board
+    i32 crowdFor(const AgeType& a) const { return team_ && a.team ? a.team * static_cast<i32>(colonies_.size()) : a.people; } // people an age needs
+    i32 crowdOf(u8 player, const AgeType& a) const { return a.team ? peopleOf(player) : colonies_[player].people; }           // and how many count
     // Matches
     bool isMatch() const { return match_; }
     bool team() const { return team_; }
@@ -257,6 +267,8 @@ private:
     void hashRoads(Hasher& h) const;
     void stepAirport(Colony& c, u8 player, bool welcome);
     void hashAirports(Hasher& h) const;
+    void stepShip();
+    void hashShip(Hasher& h) const;
     void tendGarden(const Brain& b, const Amounts& goal);
     bool climateSound() const;
     void hashClimate(Hasher& h) const;

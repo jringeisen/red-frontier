@@ -64,7 +64,7 @@ int main(int argc, char** argv) {
             CHECK(message(b, with(c, "flight_s = 60", "flight_s = 6")).find("flight_s must be") != std::string::npos);
             const BuildingType& t = full().buildings[type("airport")];
             CHECK(t.age == 4 && t.size == 12 && t.length == 40 && t.flat == 4 * kMetre && t.cost[Regolith] == 600 && t.cost[Metals] == 500 && t.powerUse == 30 && t.crew == 4);
-            for (const BuildingType& o : full().buildings) CHECK(o.airport || (o.length == o.size && !o.flat));
+            for (const BuildingType& o : full().buildings) CHECK(o.airport || o.launch || (o.length == o.size && !o.flat));
             CHECK(100 + t.arrivePct == 2 * (100 + full().buildings[type("pad")].arrivePct)); // twice as fast as a pad
             CHECK(full().colony.flightTicks / 2 >= kApproach);
             GameData o = full(); o.colony.flightCargo++; CHECK(o.digest(true) != full().digest(true) && o.digest(false) == full().digest(false));
@@ -192,7 +192,7 @@ int main(int argc, char** argv) {
             CHECK(bad > 0);
         }},
         {"a game saved before airports opens under today's rules", [] {
-            GameData old = full(); old.buildings.resize(16);   // the list of the marina's days
+            GameData old = full(); old.ages.resize(5); old.buildings.resize(16);   // the list of the marina's days
             CHECK(full().opens(old.digest(false)) && full().opens(full().digest(false)));
             GameData released = old; released.buildings.pop_back(); released.ages.pop_back();
             for (size_t i = released.techs.size(); i-- > 0;) if (released.techs[i].age >= int(released.ages.size())) released.techs.erase(released.techs.begin() + i64(i));

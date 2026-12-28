@@ -312,7 +312,7 @@ int main(int argc, char** argv) {
                 d.colony.pipeRange = 400 * kMetre; d.colony.start = {3000, 3000, 3000}; d.colony.startFood = 500; d.colony.startPeople = 24;
                 BuildingType& lander = d.buildings[0]; lander.sight = 300 * kMetre; lander.store = 5000; lander.foodStore = 1000; lander.housing = 24; lander.powerMake = 400;
                 d.sky.firstStorm = 1 << 28; d.sky.meteorGapMax = 0; d.sky.dayTicks = 3600 * kTicksPerSecond; d.sky.sunTicks = 3000 * kTicksPerSecond; d.sky.startTicks = 0;
-                for (BuildingType& t : d.buildings) if (t.harbour || t.airport || t.civic()) t.age = 0;
+                for (BuildingType& t : d.buildings) if (t.harbour || t.airport || t.launch || t.civic()) t.age = 0;
             };
             Game g(findDir("data"), o.seed, o.units, demo ? Game::Mode::Sandbox : Game::Mode::Match, soon, {o.rivals < 0 ? 1 : o.rivals, o.level < 0 ? 1 : o.level, false, false, menu});
             r.init(win, o.debug, findDir("assets"), g.ground());

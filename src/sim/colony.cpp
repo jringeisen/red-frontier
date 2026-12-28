@@ -124,6 +124,7 @@ Placing Sim::canPlace(u8 player, u8 type, Vec2i want, bool quick, i32 turn) cons
     if (t.age > colonies_[player].age) return Placing::Locked;
     if (t.terraform && breathable()) return Placing::AirDone;
     if (t.airport) for (const Building& o : buildings_) if (o.owner == player && typeOf(o).airport) return Placing::OneAirport;
+    if (t.launch && launchSite(player)) return Placing::OneSite;
     if (t.arrivePct && !t.airport && airportOf(player)) return Placing::PadOver;
     const Vec2i p = snap(type, want);
     const Block b = footprint(type, p, turn);
@@ -256,6 +257,7 @@ void Sim::executeColony(const Command& c, const std::vector<size_t>& who) {
         if (const Building* b = findBuilding(c.object); b && b->owner == c.player && c.building < kResources) for (Airfield& f : airfields_) if (f.building == b->id) f.cargo = c.building;
         return;
     }
+    if (c.type == CommandType::Ship) { colonies_[c.player].shipRest = c.building ? 1 : 0; return; }
     if (c.type == CommandType::Advance) {
         if (canAdvance(c.player) != Blocked::No) return;
         Colony& col = colonies_[c.player];
@@ -573,6 +575,7 @@ void Sim::stepEconomy(Colony& c, u8 player) {
     // Buildings leave everyone two minutes of drinking water.
     const std::array<i64, kResources> spareStock{c.stock[Ice] - i64(c.people) * data_.colony.waterUse * 2 * kSupply, c.stock[Regolith], c.stock[Metals]};
     c.taught = c.cared = 0;
+    const i32 saveSoil = hullWaits(player) ? std::max(data_.colony.saveRegolith, data_.colony.ship.keep + 100) : data_.colony.saveRegolith;
     std::array<i32, 3> kinds{}; // what farms, orchards and boats can bring a minute; also while the stores are full or a storm keeps the boats in
     for (Building& b : buildings_) {
         if (b.owner != player || !b.done) continue;
@@ -600,7 +603,7 @@ void Sim::stepEconomy(Colony& c, u8 player) {
         }
         if (!room) b.running = Running::Full;
         else if (!input) b.running = Running::NoInput;
-        else if (t.use[Regolith] && c.stock[Regolith] < data_.colony.saveRegolith * kSupply + more(Running::Saving)) b.running = Running::Saving;
+        else if (t.use[Regolith] && c.stock[Regolith] < saveSoil * kSupply + more(Running::Saving)) b.running = Running::Saving;
         else if ((t.oxygenMake || t.foodMake) && c.stock[Ice] < data_.colony.saveIce * kSupply + more(Running::Saving) && (breathable() || c.oxygen > i64(c.people) * data_.colony.oxygenUse * reserve * kSupply / 2) && c.food >= i64(c.people) * data_.colony.foodUse * reserve * kSupply / 2) b.running = Running::Saving;
         else { c.powerUse += t.powerUse + (dark ? t.heat : 0); c.arrivePct += t.arrivePct; }
         if (b.running == Running::Working) { c.taught += t.teach; c.cared += t.care; }
@@ -698,6 +701,7 @@ void Sim::stepColony() {
         }
         stepProgress(c, player);
     }
+    stepShip();
 }
 
 // ---- sky ------------------------------------------------------------------------------
@@ -807,7 +811,7 @@ Sim::Blocked Sim::canAdvance(u8 player) const {
     const AgeType& a = data_.ages[c.age + 1u];
     if (air() < a.air) return Blocked::Air;
     if (c.buildings < a.buildings) return Blocked::Buildings;
-    if (c.people < a.people) return Blocked::People;
+    if (crowdOf(player, a) < crowdFor(a)) return Blocked::People;
     if (c.techCount() < a.techs) return Blocked::Techs;
     return affords(player, a.cost) ? Blocked::No : Blocked::Supplies;
 }
@@ -901,6 +905,7 @@ void Sim::hashColony(Hasher& h) const {
     if (meteors()) { h.add(u64(meteor_.at)); h.add(meteor_.where.x); h.add(meteor_.where.y); h.add(meteor_.rng); }
     hashRoads(h);
     hashAirports(h);
+    hashShip(h);
     h.add(nextBuilding_ | u64(sandbox_) << 32);
     for (const Building& b : buildings_) {
         h.add(u64(b.id) | u64(b.owner) << 32 | u64(b.type) << 40 | u64(b.turn) << 48 | u64(b.done) << 56 | u64(b.linked) << 57 | u64(b.hurt) << 58);

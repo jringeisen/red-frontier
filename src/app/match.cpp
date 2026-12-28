@@ -151,17 +151,22 @@ void Game::drawSiteLabels(UiCanvas& ui) {
 
 // ---- the small map and the scores ----------------------------------------------------
 bool Game::mapWide() const { const float s = uiScale(); return sim_.isMatch() && size_.x - (300 + 176 + 4 * 16) * s >= 415 * s; }
+float Game::cardRoom() const { // for the card of the selection below the map; that of a launch site says more than any other
+    const Building* b = sel_.ids().empty() ? shown(building_) : nullptr;
+    const bool ship = b && b->done && sim_.typeOf(*b).launch && (b->owner == me_ || sim_.team());
+    return std::max(118.f, ship ? 86 + 15 * float(shipLines().size()) : 0.f) * uiScale();
+}
 Game::Rect Game::mapRect() const {
     const float s = uiScale(), pad = 16 * s;
     if (!sim_.isMatch() || !settings.map) return {0, 0, 0, 0};
     const float side = std::min((settings.map == 2 ? 236 : 170) * s, size_.y - (mapWide() ? 200 : 250) * s);
     if (mapWide()) return {size_.x - pad - side, size_.y - pad - side, side, side};
-    return {pad, size_.y - pad - 118 * s - side, side, side}; // above the card of the selection
+    return {pad, size_.y - pad - cardRoom() - side, side, side};
 }
 Game::Rect Game::mapFrame() const {
     const float s = uiScale(), pad = 16 * s, w = 62 * s, h = 27 * s;
     if (!sim_.isMatch() || settings.map) return mapRect();
-    return mapWide() ? Rect{size_.x - pad - w, size_.y - pad - h, w, h} : Rect{pad, size_.y - pad - 118 * s - h, w, h};
+    return mapWide() ? Rect{size_.x - pad - w, size_.y - pad - h, w, h} : Rect{pad, size_.y - pad - cardRoom() - h, w, h};
 }
 float Game::scoresTop() const {
     const float s = uiScale(), h = scoresHeight();
@@ -236,7 +241,7 @@ void Game::drawScores(UiCanvas& ui) {
     const auto part = [&](float a, float b) { return mouse_.x >= a && mouse_.x < b && mouse_.y >= y && mouse_.y < y + h; };
     if (!sim_.contest()) { // nobody to beat: one line, and in a team how the others are
         const Colony& c = sim_.colony(me_);
-        const i32 people = sim_.peopleOf(me_), crowd = std::max(1, chapterOf(sim_, me_) + 1 == kChapters ? cityCrowd(sim_) : m.people * (sim_.team() ? i32(sim_.players()) : 1));
+        const i32 people = sim_.peopleOf(me_), crowd = std::max(1, chapterOf(sim_, me_) + 2 >= kChapters ? cityCrowd(sim_) : m.people * (sim_.team() ? i32(sim_.players()) : 1));
         const float share[3] = {float(people) / float(crowd), sim_.team() ? float(sim_.air()) / 1000 : air(c), float(sim_.sitesOf(me_)) / float(std::max<size_t>(1, sim_.sites().size()))};
         const std::string v[3] = {num(people) + "/" + num(crowd), num(std::min(100, int(share[1] * 100))) + "%", num(sim_.sitesOf(me_)) + "/" + goal[2]};
         const float at[4] = {x + 7 * s, x + 80 * s, x + 132 * s, x + w};

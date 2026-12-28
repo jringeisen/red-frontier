@@ -1142,7 +1142,7 @@ void needsPart(Player& first, const std::string& data, u64 seed, uint32_t w, uin
     const auto change = [](GameData& d) {
         d.sky.firstStorm = 1 << 28; d.sky.meteorGapMax = 0; d.sky.dayTicks = 100000 * 20; d.sky.sunTicks = 90000 * 20; d.sky.startTicks = 30000 * 20;
         d.climate.gapMin = d.climate.gapMax = 1 << 28; d.climate.thunderPct = 0;
-        for (auto& a : d.ages) { a.ticks = 20; a.buildings = a.people = a.techs = a.air = 0; a.cost = {}; }
+        for (size_t i = 0; i < 5; i++) { AgeType& a = d.ages[i]; a.ticks = 20; a.buildings = a.people = a.techs = a.air = 0; a.cost = {}; }
         d.colony.startPeople = 20; d.colony.waterUse = 0; d.colony.pipeRange = 400 * kMetre; d.colony.startFood = 20000; d.colony.start = {5000, 5000, 5000}; d.colony.arriveTicks = 20;
         BuildingType& lander = d.buildings[0]; lander.housing = 170; lander.powerMake = 500; lander.store = 9000; lander.sight = 300 * kMetre; lander.terraform = d.match.terraform * 4; lander.foodStore = 30000;
         for (BuildingType& t : d.buildings) { t.buildTicks = t.buildTicks ? 20 : 0; if (t.id == "dome") t.cost = {}; }
@@ -1207,6 +1207,76 @@ void needsPart(Player& first, const std::string& data, u64 seed, uint32_t w, uin
     p.check(c.people >= 200, "the city grows to 200");
     p.shot("71j_two_hundred");
     g.setSky(1.5f, false); g.camera().lookAt(toMetres(school), 60, 0.55f); p.wait(3, never); p.shot("71k_school_night");
+    first.failures += p.failures; first.checks += p.checks;
+}
+
+// The space age: a launch site, and a ship that grows on it with what the stores give, until four people are on board.
+void launchPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
+    std::printf("Space age\n");
+    const auto change = [](GameData& d) {
+        d.sky.firstStorm = 1 << 28; d.sky.meteorGapMax = 0; d.sky.dayTicks = 100000 * 20; d.sky.sunTicks = 90000 * 20; d.sky.startTicks = 30000 * 20;
+        d.climate.gapMin = d.climate.gapMax = 1 << 28; d.climate.thunderPct = 0;
+        for (auto& a : d.ages) { a.ticks = 20; a.buildings = a.people = a.techs = a.air = 0; a.cost = {}; }
+        d.ages[5].people = 40; d.ages[5].cost = {1000, 1000, 1000}; d.ages[5].buildings = 1;
+        d.colony.startPeople = 40; d.colony.waterUse = d.colony.foodUse = 0; d.colony.pipeRange = 400 * kMetre; d.colony.startFood = 20000; d.colony.start = {9000, 9000, 9000}; d.colony.arriveTicks = 1 << 28;
+        for (auto& f : d.colony.ship.rate) f *= 5;
+        BuildingType& lander = d.buildings[0]; lander.housing = 170; lander.powerMake = 500; lander.store = 9000; lander.sight = 300 * kMetre; lander.terraform = d.match.terraform * 4; lander.foodStore = 30000;
+        for (BuildingType& t : d.buildings) t.buildTicks = t.launch ? 1200 : t.buildTicks ? 20 : 0;
+    };
+    Game g(data, seed, 0, Game::Mode::Match, change, {0, 1});
+    g.resize(w, h, density); g.edgePan = false; g.showHelp = false; g.guideOn = true; g.start(first.r);
+    Player p{&g, first.r, first.dir};
+    const Sim& sim = g.sim();
+    const Colony& c = sim.colony(0);
+    const Vec2i home = sim.buildings()[0].pos;
+    const auto never = [] { return false; };
+    const auto close = [&] { for (int i = 0; i < 8; i++) if (const glm::vec2 q = g.buttonPoint(151); q.x > 0) { p.click(q); p.frames(4); } };
+    const u8 type = typeId(g, "launchsite");
+    for (int k = 0; k < 4; k++) { Command o; o.type = CommandType::Advance; g.issue(o); g.skip(3); }
+    for (int i = 0; i < 300 && !sim.breathable(); i++) g.skip(1);
+    g.skip(80); p.frames(20);
+    close();
+    const auto nearest = [&](const char* id) {
+        const u8 k = typeId(g, id);
+        for (i32 r = 4; r < 90; r++) for (i32 y = -r; y <= r; y++) for (i32 x = -r; x <= r; x += std::abs(y) == r ? 1 : 2 * r) {
+            const Vec2i q = sim.snap(k, {home.x + x * 4 * kMetre, home.y + y * 4 * kMetre});
+            if (q.x < 60 * kMetre || q.y < 60 * kMetre || q.x > 960 * kMetre || q.y > 960 * kMetre) continue;
+            if (sim.canPlace(0, k, q, true) == Placing::Ok && sim.canPlace(0, k, q, false) == Placing::Ok) return q;
+        }
+        return Vec2i{-1, -1};
+    };
+    { Command o; o.type = CommandType::Place; o.building = typeId(g, "solar"); o.target = nearest("solar"); for (const Unit& u : sim.units()) o.units.push_back(u.id); g.issue(o); for (int i = 0; i < 90 && c.buildings < 1; i++) g.skip(1); }
+    p.check(g.buttonPoint(type).x < 0, "no launch site is on offer yet");
+    p.tap(SDL_SCANCODE_T); p.frames(8); p.shot("90b_what_the_space_age_needs"); p.click(g.buttonPoint(103)); p.tap(SDL_SCANCODE_ESCAPE); g.skip(3); p.frames(8);
+    p.check(c.age == 5 && g.chapterCard().find("Space age") != std::string::npos, "the sixth chapter begins"); p.shot("90c_space_age"); p.check(g.panelsApart(), "its card covers nothing"); close();
+    const Vec2i spot = nearest("launchsite");
+    p.check(spot.x >= 0 && g.goalText().find("launch site") != std::string::npos, "the next goal is a launch site");
+    g.camera().lookAt(toMetres(spot), 120, 0.55f); p.frames(12); p.click(g.buttonPoint(type)); p.frames(3); p.check(g.placing() == type, "the bar offers it");
+    p.move(g.screenPoint(g.sitePoint(spot))); p.frames(16); p.shot("90d_where_it_stands"); p.click(g.screenPoint(g.sitePoint(spot))); p.frames(6); p.tap(SDL_SCANCODE_ESCAPE);
+    p.check(sim.launchSite(0) != nullptr, "and it is placed"); if (!sim.launchSite(0)) { first.failures += p.failures; first.checks += p.checks; return; }
+    const u32 id = sim.launchSite(0)->id;
+    for (int i = 0; i < 300 && sim.findBuilding(id)->progress < sim.typeOf(*sim.findBuilding(id)).buildTicks * 45; i++) g.skip(1);
+    p.frames(12); p.check(!sim.findBuilding(id)->done && g.goalText().find("Finish") == 0, "it takes a while to build"); p.shot("90e_being_built");
+    for (int i = 0; i < 300 && !sim.findBuilding(id)->done; i++) g.skip(1);
+    p.check(sim.canPlace(0, type, spot, true) == Placing::OneSite, "one is enough");
+    const auto stage = [&](ShipStage s, int part, i64 least) { for (int i = 0; i < 600 && (sim.shipStage(0) < s || (sim.shipStage(0) == s && c.given[part] < least * kSupply)); i++) g.skip(1); return sim.shipStage(0) == s; };
+    p.check(stage(ShipHull, ShipMetals, 1900), "metals flow to the hull by themselves"); g.camera().lookAt(toMetres(spot), 150, 0.55f); p.frames(12); p.shot("90f_the_hull_grows");
+    p.click(g.screenPoint(g.sitePoint(spot) + glm::vec3(5, 1, 5))); p.frames(6); p.check(g.selectedBuilding() == id && g.buttonPoint(178).x > 0, "a click opens its card"); p.shot("90g_card"); p.check(g.panelsApart(), "beside everything else");
+    p.click(g.buttonPoint(178)); p.wait(0.5f, never); const i64 held = c.given[ShipMetals]; p.wait(5, never);
+    p.check(c.shipRest && c.given[ShipMetals] == held, "Pause keeps the supplies at home"); p.shot("90h_paused");
+    p.click(g.buttonPoint(178)); p.wait(3, never); p.check(!c.shipRest && c.given[ShipMetals] > held, "and another click lets them flow again"); p.tap(SDL_SCANCODE_ESCAPE);
+    p.check(stage(ShipFuel, ShipIce, 3500), "ice fills the tanks"); g.camera().lookAt(toMetres(spot), 90, 0.3f); p.wait(5, never); p.shot("90i_fuel");
+    p.check(stage(ShipProvisions, ShipFood, 60), "food follows");
+    g.camera().lookAt(toMetres(spot) + glm::vec2(6, 4), 60, -0.5f); int trucks = 0; for (int i = 0; i < 60 && sim.shipStage(0) == ShipProvisions; i++) { p.wait(0.5f, never); if (++trucks == 14) p.shot("90j_food_by_truck"); }
+    p.check(stage(ShipCrew, ShipFood, 1000), "then the crew"); const i32 people = c.people;
+    p.wait(11, never); g.camera().lookAt(toMetres(spot) + glm::vec2(-3, 3), 46, 0.3f); p.frames(12); p.shot("90k_the_crew_walks");
+    for (int i = 0; i < 200 && sim.shipStage(0) != ShipReady; i++) g.skip(1);
+    p.frames(8); p.check(sim.shipStage(0) == ShipReady && c.people >= people - 4 && c.people < people && sim.shipCrew(0) == 4, "four people are on board");
+    p.check(g.chapterCard() == "The ship is ready", "and a card says so"); g.camera().lookAt(toMetres(spot), 150, 0.55f); p.frames(12); p.shot("90l_ready"); close();
+    std::string bad; for (int t = 300; t < 396; t++) (void)g.cardFits(t, bad);
+    p.check(bad.empty(), "every card fits" + (bad.empty() ? "" : ": " + bad));
+    p.click(g.screenPoint(g.sitePoint(spot) + glm::vec3(5, 1, 5))); p.frames(6); p.check(g.selectedBuilding() == id && g.buttonPoint(178).x < 0, "nothing is left to pause"); p.tap(SDL_SCANCODE_ESCAPE);
+    g.setSky(1.5f, false); p.wait(3, never); p.shot("90m_ready_at_night");
     first.failures += p.failures; first.checks += p.checks;
 }
 
@@ -1922,7 +1992,8 @@ void sharedCity(Player& first, const std::string& data, u64 seed, uint32_t w, ui
     using S = Game::Screen;
     const auto change = [](GameData& d) { // breathable after a minute
         d.sky = {}; d.colony.start = {900, 900, 900}; d.buildings[0].store = 2000; d.buildings[0].terraform = d.match.terraform; d.climate.gapMin = d.climate.gapMax = 1000000;
-        for (BuildingType& t : d.buildings) if (t.id == "dome") { t.age = 0; t.buildTicks = 100; }
+        for (BuildingType& t : d.buildings) if (t.id == "dome") { t.age = 0; t.buildTicks = 100; } else if (t.launch) { t.age = 0; t.buildTicks = 100; t.cost = {}; t.powerUse = 10; t.crew = 1; }
+        d.colony.ship.need = {200, 100, 100, 20}; for (auto& f : d.colony.ship.rate) f *= 2; d.colony.ship.keep = 20; d.colony.ship.boardTicks = 60; d.colony.pipeRange = 400 * kMetre;
     };
     std::unique_ptr<Game> g[2]; std::vector<Player> p;
     for (int i = 0; i < 2; i++) {
@@ -1972,6 +2043,25 @@ void sharedCity(Player& first, const std::string& data, u64 seed, uint32_t w, ui
     b.camera().lookAt(toMetres(home[1]), 75, 0.55f); for (int i = 0; i < 12; i++) both(0.1f, [] { return false; });
     b.render(first.r, false); p[1].shot("49_shared_city");
     p[1].check(a.net() && b.net() && same && before > 100 && after > 300 && a.sim().colony(1).oxygenUse == 0 && b.sim().colony(0).oxygenUse == 0, "and both games are still equal, step by step");
+    // One ship for both: Ann builds the site, Bob holds his share back for a while
+    { const Sim& s = a.sim(); Command c; c.type = CommandType::Place; c.building = typeId(a, "launchsite"); c.target = {-1, -1};
+      for (const Unit& u : s.units()) if (u.owner == 0) c.units.push_back(u.id);
+      for (i32 r = 6; r < 60 && c.target.x < 0; r++) for (i32 y = -r; y <= r && c.target.x < 0; y++) for (i32 x = -r; x <= r; x += std::abs(y) == r ? 1 : 2 * r)
+          if (const Vec2i q = s.snap(c.building, {home[0].x + x * 4 * kMetre, home[0].y + y * 4 * kMetre}); q.x > 0 && q.y > 0 && s.canPlace(0, c.building, q) == Placing::Ok) { c.target = q; break; }
+      a.issue(c); }
+    p[0].check(both(120, [&] { return b.sim().launchSite(1) && b.sim().launchSite(1)->done; }), "a launch site for both is built");
+    if (const Building* site = b.sim().launchSite(1)) {
+        const Vec2i at2 = site->pos; b.camera().lookAt(toMetres(at2), 130, 0.55f); for (int i = 0; i < 6; i++) both(0.1f, [] { return false; });
+        p[1].click(b.screenPoint(b.sitePoint(at2) + glm::vec3(5, 1, 5))); b.render(first.r, false);
+        p[1].check(b.selectedBuilding() == site->id && b.buttonPoint(178).x > 0, "Bob opens the card of Ann's launch site");
+        p[1].click(b.buttonPoint(178)); both(2, [] { return false; }); const i64 held = b.sim().colony(1).given[ShipMetals]; both(6, [] { return false; });
+        p[1].check(a.sim().colony(1).shipRest && !a.sim().colony(0).shipRest && b.sim().colony(1).given[ShipMetals] == held && a.sim().colony(0).given[ShipMetals] > 0, "and holds back his own supplies, not hers");
+        b.render(first.r, false); p[1].shot("49b_one_ship_for_both"); p[1].check(b.panelsApart(), "the card covers nothing");
+        p[1].click(b.buttonPoint(178));
+        p[1].check(both(150, [&] { return a.sim().shipStage(0) == ShipReady && b.sim().shipStage(1) == ShipReady; }), "both give their share, and the ship is ready for both");
+        both(1, [] { return false; }); b.render(first.r, false); p[1].check(b.chapterCard() == "The ship is ready" && a.chapterCard() == b.chapterCard() && a.sim().colony(0).sent == 2 && a.sim().colony(1).sent == 2, "two of the four are Bob's");
+        p[1].shot("49c_ready_for_both"); p[1].check(same, "still equal, step by step");
+    }
     std::printf("          compared %d times before and %d times after 100%%\n", before, after);
     g[1].reset();
     bool over = false;
@@ -2143,6 +2233,13 @@ int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string
         r.shutdown();
         return p.failures ? 1 : 0;
     }
+    if (seed == 778) { // --seed 778: only the space age
+        Player::ears().load(assets + "/sounds");
+        launchPart(p, data, 1, w, h, density); sharedCity(p, data, 1, w, h, density);
+        std::printf("Space age: %d checks, %d failed\n", p.checks, p.failures);
+        r.shutdown();
+        return p.failures ? 1 : 0;
+    }
     if (seed == 777) { // --seed 777: only the interface
         Player::ears().load(assets + "/sounds");
         spacePart(p, data, 1);
@@ -2255,6 +2352,7 @@ int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string
     cityWorks(p, data, seed, w, h, density);
     cityAge(p, data, seed, w, h, density);
     cityWeather(p, data, seed, w, h, density);
+    launchPart(p, data, seed, w, h, density);
     marinaPart(p, data, seed, w, h, density);
     airportPart(p, data, seed, w, h, density);
     needsPart(p, data, seed, w, h, density);

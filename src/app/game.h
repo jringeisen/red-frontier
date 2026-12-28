@@ -32,7 +32,7 @@ inline const char* const kColony[4] = {"Blue colony", "Red colony", "Yellow colo
 inline glm::vec2 halfOf(const BuildingType& t, int turn) { const Vec2i c = t.cells(turn); return glm::vec2(c.x, c.y) * (float(kCellSize) / float(kMetre) / 2); }
 class Game {
 public:
-    enum Action { TakeDown = 100, IdleRovers = 101, Progress = 102, Advance = 103, Train = 104, Rivals = 110, Level = 120, Begin = 130, KeepPlaying = 131, Again = 132, Leave = 133, Volume = 134, Back = 135, MapLess = 136, MapMore = 137, MapRandom = 138, GuideOff = 139, GuideOn = 140, GoalList = 141, CardClose = 151, Tray = 154, MapSize = 155, LandingSkip = 142, LandingRetry, LandingGo, LandingPause, FromEarth, FromLanding, FromMars, VoyagePage, VoyageSkip, PlantKind0 = 160, Cargo0 = 170, Send0 = 174, Study = 200,
+    enum Action { TakeDown = 100, IdleRovers = 101, Progress = 102, Advance = 103, Train = 104, Rivals = 110, Level = 120, Begin = 130, KeepPlaying = 131, Again = 132, Leave = 133, Volume = 134, Back = 135, MapLess = 136, MapMore = 137, MapRandom = 138, GuideOff = 139, GuideOn = 140, GoalList = 141, CardClose = 151, Tray = 154, MapSize = 155, LandingSkip = 142, LandingRetry, LandingGo, LandingPause, FromEarth, FromLanding, FromMars, VoyagePage, VoyageSkip, PlantKind0 = 160, Cargo0 = 170, Send0 = 174, ShipRest = 178, Study = 200,
         InfoBuilding = 300, InfoTech = 340, InfoIce = 380, InfoRegolith, InfoMetals, InfoPower, InfoOxygen, InfoFood, InfoPeople, InfoSky, InfoRover, InfoSite, InfoAir, InfoMoss, InfoBushes, InfoTrees, InfoDrone, CloseInfo = 399,
         OpenMenu = 500, NewGame, Continue, SharedGame, LoadList, OpenSettings, Resume, SaveNow, QuickSave, ToMain, HostGame, JoinGame, TypeName, TypeAddress, StartShared, PageBack, PageOn, ScrollEdge, FullScreen, DeleteNo, CheckUpdates, AutoUpdates,
         SetVolume = 530, SetLarge = 535, SetLow = 537, Computers = 540, Slot = 550, SlotDelete = 560, SlotDeleteYes = 570, FoundGame = 580, KeptShared = 590, Seat0 = 592 }; // 1..n: choose that building type
@@ -121,6 +121,7 @@ public:
         return true;
     }
     bool onInterface(glm::vec2 p) const { return overPanel(p * density_); } // p in window points
+    float cardRoom() const;
     Rect mapRect() const;                     // the small map, in pixels; w = 0 without a match
     glm::vec2 mapPoint(Vec2i p) const { const Rect m = mapRect(); return (glm::vec2(m.x, m.y) + toMetres(p) / 1024.f * m.w) / density_; } // on the small map, in window points
     const std::vector<Stream>& streams() const { return streams_; } // rivers and brooks as drawn
@@ -184,6 +185,7 @@ private:
         i32 cargo = 0;                        // a frame ago, to hear it unloaded
         float height = 0, rotor = 0, winch = 0; glm::vec2 tilt{}; bool landed = false, holds = false; // drones; rotor and winch 0 to 1
     };
+    static constexpr float kVapour = 2;       // added to the seed of a puff: white, not dust
     struct Puff { glm::vec3 pos, vel; float age, life, size, rot, spin, ground, seed, alpha; };
     struct Marker { glm::vec3 pos; float age; };
     void tickViews();
@@ -239,6 +241,14 @@ private:
     void tickPlanes();
     float flightTime(const Airfield& f, bool coming) const; // seconds since its plane was unloaded, or below 0 until the next one is
     void drawPlanes(Renderer& r);
+    void initLaunch(const Renderer& r);
+    void tickLaunch(float dt);                // frost smokes from the tanks
+    void drawLaunch(Renderer& r);
+    struct ShipLine { std::string who; uint32_t color; std::string text; };
+    std::vector<ShipLine> shipLines() const;  // for its card: what has been given
+    std::array<int, 6> rocketModel_{};
+    int frostModel_ = -1, craneModel_ = -1, supplyModel_ = -1;
+    float frostDebt_ = 0;
     std::vector<Flights> flights_;
     u64 flightsFor_ = 0;
     int planeModel_ = -1, cargoModel_ = -1, propModel_ = -1;
@@ -415,7 +425,7 @@ private:
     void initBase(const Renderer& r);
     struct Look { int model; float full, up; bool home; }; // what a building looks like now; up: 0..1, how much of it stands
     Look lookOf(const Building& b) const;
-    float topOf(const Building& b) const { const Look l = lookOf(b); return l.full * l.up; }
+    float topOf(const Building& b) const { const Look l = lookOf(b); return sim_.typeOf(b).launch ? 12.f : l.full * l.up; } // of a launch site: its roofs, not the tower
     bool isHome(const BuildingType& t) const { return city_.open() && t.id == "dome"; }
     // modern.cpp: what the others turn into, and what they are called then
     static constexpr size_t kModernKinds = 7;

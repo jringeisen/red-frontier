@@ -12,7 +12,9 @@ static const ChapterText kTexts[kChapters] = {
     {"Terraforming", "Can Mars live?",
         "A real community lives here now, but only under glass and in suits.", "Thicken the air. Plants, rain and in the end a breath without a mask will follow."},
     {"City", "Is it a good life?",
-        "Children play outside who have never worn a suit.", "Earth has no room left. A city needs more than homes: schools, doctors and something good to eat."}};
+        "Children play outside who have never worn a suit.", "Earth has no room left. A city needs more than homes: schools, doctors and something good to eat."},
+    {"Space age", "What do we give back?",
+        "The city stands. From here the stars look close again.", "Four people came from Earth. Build a ship, and four of yours go on to Titan."}};
 const ChapterText& chapterText(int c) { return kTexts[std::clamp(c, 0, kChapters - 1)]; }
 
 int chapterOf(const Sim& s, u8 player) { return s.hasColony() ? std::min<int>(s.colony(player).age, kChapters - 1) : 0; }
@@ -24,7 +26,7 @@ int yearOf(const Sim& s) {
 
 static std::string num(i64 v) { return std::to_string(v); }
 
-i32 cityCrowd(const Sim& s) { return s.team() ? 150 * i32(s.players()) : 200; }
+i32 cityCrowd(const Sim& s) { return s.data().ages.size() > 5 ? s.crowdFor(s.data().ages[5]) : 200; }
 std::vector<Goal> goalsOf(const Sim& s, u8 player, Told told) {
     std::vector<Goal> g;
     if (!s.hasColony()) return g;
@@ -85,7 +87,7 @@ std::vector<Goal> goalsOf(const Sim& s, u8 player, Told told) {
             g.push_back({"Plant trees: press V and choose the tree", "They give more air than anything else that grows", std::min<i64>(squares(Trees), 10), 10, "", false, s.stage(STrees)});
             g.push_back({"Make the air breathable", s.team() ? "Everything you and your partners build and plant works on it" : "Atmosphere plants and everything green work on it", std::min(s.air() / 10, 100), 100, "", true, true, true});
         }
-    } else {
+    } else if (chapter == 4) {
         bool tall = false; // or not in these rules
         for (size_t i = 0; i < d.techs.size(); i++) tall = tall || (d.techs[i].id == "tall" && !c.has(i));
         build("school", "Build a school", "Families wait until there is one. Each is enough for 100 people");
@@ -98,6 +100,24 @@ std::vector<Goal> goalsOf(const Sim& s, u8 player, Told told) {
         build("clinic", "Build a second clinic", "For more than 100 people one is not enough", 2);
         reach("Make room for " + num(crowd) + " people" + all, tall ? "More homes, or study Tall houses: they hold half as many again" : "A free home and enough food, and somebody will come", room, crowd, "dome");
         reach("Grow to " + num(crowd) + " people" + all, "Everyone who finds a home here has left a crowded Earth behind", s.peopleOf(player), crowd, "", true);
+        if (next) {
+            reach("Study " + num(next->techs) + " improvements: press T", "A ship needs more knowledge than a town", c.techCount(), next->techs, "", c.tech >= 0);
+            reach("Grow the city to " + num(next->buildings) + " buildings", "Only a real city can spare the hands for a ship", c.buildings, next->buildings);
+        }
+    } else {
+        const ShipParams& p = d.colony.ship;
+        const std::string ours = s.team() ? "Your share. Every settlement gives as much" : "It flows there from your stores by itself";
+        const Building* site = s.launchSite(player);
+        std::string kind = "launchsite";
+        g.push_back({"Build a launch site on level ground", s.team() ? "One is enough for all of you: the ship is built there" : "The ship to a new world is built there", site != nullptr, 1, kind});
+        if (site && !site->done) g.push_back({"Finish the launch site", "More trucks build it faster", 0, 1, ""});
+        const auto given = [&](size_t part) { return c.given[part] / kSupply; };
+        const auto part = [&](std::string text, std::string why, i64 have, i64 want) { g.push_back({std::move(text), std::move(why), have, want, "", false, site && site->done}); };
+        part("Give metals and regolith for the hull", ours, given(ShipMetals) + given(ShipRegolith), p.need[ShipMetals] + p.need[ShipRegolith]);
+        part("Give ice for fuel", "Water split into hydrogen and oxygen: what rockets have always burned", given(ShipIce), p.need[ShipIce]);
+        part("Give food for the journey", "Titan is years away. Farms, orchards and boats must bring more than people eat", given(ShipFood), p.need[ShipFood]);
+        if (s.team()) g.push_back({"Wait until every partner has given their share", "Click the launch site to see who is how far", s.shipStage(player) >= ShipCrew, 1, "", true});
+        g.push_back({"Four people go on board", "They have volunteered. Four came, four go on", s.shipCrew(player), p.crew, "", true});
     }
     if (next && chapter + 1 < kChapters) {
         Goal a{"", chapterText(chapter + 1).question, 0, 1, ""};
@@ -126,6 +146,24 @@ std::string waitsFor(const Sim& s, u8 player) {
     case CSchool: return c.taught ? "New people wait for one more school" : "New people wait for a school";
     case CClinic: return c.cared ? "New people wait for one more clinic" : "New people wait for a clinic";
     case CFood: return c.foodOther ? "New people wait for more of another food: orchards or fishing boats" : "New people wait for a second kind of food: an orchard or fishing boats";
+    default: return "";
+    }
+}
+std::string shipSays(const Sim& s, u8 player) {
+    static const char* const now[] = {"The hull is being built", "The tanks are being filled", "Food is being loaded", "The crew goes on board", "The ship is ready"};
+    static const char* const lack[] = {"The stores have no metals or regolith to spare", "The stores have no ice to spare", "There is no food to spare"};
+    const Building* site = s.launchSite(player);
+    if (!site || !site->done) return "";
+    const Colony& c = s.colony(player);
+    const ShipStage own = s.ownStage(c);
+    switch (c.ship) {
+    case ShipFlows: return now[own];
+    case ShipShort: return lack[std::min<int>(own, 2)];
+    case ShipPaused: return "You keep your supplies for now";
+    case ShipIdle: return "The launch site stands still: it needs power and crew";
+    case ShipTooEarly: return "You can help from the Space age on";
+    case ShipWaits: return "Your share is done. The others are still at it";
+    case ShipDone: return now[ShipReady];
     default: return "";
     }
 }

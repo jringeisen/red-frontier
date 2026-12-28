@@ -51,7 +51,7 @@ int main(int argc, char** argv) {
         {"data: the needs of a city can be left out, and mistakes are named", [] {
             const std::string b = text("buildings.ini"), c = text("colony.ini");
             CHECK(parse(b, c).colony.cityAge == 4 && parse(b, c).colony.schoolFrom == 40);
-            const GameData none = parse(b, without(c, "[city]", "[road]"));
+            const GameData none = parse(b, without(c, "[city]", "[ship]"));
             CHECK(none.colony.cityAge == 255);
             const auto fails = [&](std::string t, const char* a, const char* n) { const size_t at = t.find(a); CHECK(at != std::string::npos); t.replace(at, std::string(a).size(), n); try { (void)parse(b, t); return false; } catch (const std::runtime_error& e) { return std::string(e.what()).find("colony.ini") != std::string::npos; } };
             CHECK(fails(c, "food_share_pct = 25", "food_share_pct = 0")); CHECK(fails(c, "clinic_people = 60", "clinic_people = many"));
@@ -104,7 +104,7 @@ int main(int argc, char** argv) {
             for (int i = 0; i < 4000; i++) { s.step(); t.step(); } CHECK(t.hash() == s.hash() && t.colony(0).waits == CClinic);
         }},
         {"a game saved before schools opens under these rules", [] {
-            GameData old = full(); old.buildings.resize(17); CHECK(old.buildings.back().id == "airport" && full().opens(old.digest(false)));
+            GameData old = full(); old.ages.resize(5); old.buildings.resize(17); CHECK(old.buildings.back().id == "airport" && full().opens(old.digest(false)));
             old.buildings.resize(18); CHECK(!full().opens(old.digest(false)));
         }},
         {"a computer builds what its city needs", [] {

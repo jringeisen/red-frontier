@@ -447,7 +447,7 @@ void Game::render(Renderer& r, bool present) {
     drawLiving(r);
     if (voyage_) { drawMeteors(r); drawVoyage(r); }
     else if (flight_) { drawBase(r); drawFlight(r); drawMeteors(r); }
-    else if (sim_.hasColony()) { drawTown(r); drawBase(r); drawPlanting(r); drawCrews(r); drawResidents(r); drawBoats(r); drawPlanes(r); drawDrones(r); drawSites(r); drawMeteors(r); }
+    else if (sim_.hasColony()) { drawTown(r); drawBase(r); drawPlanting(r); drawCrews(r); drawResidents(r); drawBoats(r); drawPlanes(r); drawLaunch(r); drawDrones(r); drawSites(r); drawMeteors(r); }
     if (air_.lamps > 0 && !coming()) drawLamps(r);
     if (!coming()) for (size_t i = 0; i < views_.size(); i++) {
         const View& v = views_[i];

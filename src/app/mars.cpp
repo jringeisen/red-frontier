@@ -193,6 +193,7 @@ void Game::updateMeteors(float dt) {
         if (b.pos.y < g) { b.pos.y = g; b.vel = b.vel.y < -3 ? glm::vec3(b.vel.x * 0.4f, -b.vel.y * 0.25f, b.vel.z * 0.4f) : glm::vec3(0); }
     }
     std::erase_if(bits_, [](const Bit& b) { return b.age > 14; });
+    tickLaunch(dt);
     // Smoke over what is broken
     smokeDebt_ += dt * 5;
     for (; smokeDebt_ > 1; smokeDebt_ -= 1) for (const Building& b : shown_) if (b.hurt && !b.done && sim_.visible(me_, b.pos)) {
@@ -256,11 +257,11 @@ void Game::chapterBegins(int chapter) {
     goalList_ = false;
 }
 void Game::milestones(bool tell) {
-    if (sim_.hasColony() && chapterOf(sim_, me_) + 1 == kChapters && !(warned_ >> 19 & 1)) if (const auto all = goals(); all.back().done()) { // the last chapter ends with a crowd
-        warned_ |= 1u << 19;
-        if (tell) hear(Sound::Win, 0.8f);
-        if (tell && storyOn()) card_ = {std::to_string(sim_.peopleOf(me_)) + " people on Mars", "They have homes, schools, doctors and more than one thing to eat. The city stands.", "It is ready to look further. Build on as you like: the way into space is still to come."};
-    }
+    const auto once = [&](u32 bit, bool now) { if (!now || (warned_ >> bit & 1)) return false; warned_ |= 1u << bit; if (tell) hear(Sound::Win, 0.8f); return tell && storyOn(); };
+    if (sim_.hasColony() && chapterOf(sim_, me_) == 4 && once(19, sim_.peopleOf(me_) >= cityCrowd(sim_))) // the city is what it was meant to be
+        card_ = {std::to_string(sim_.peopleOf(me_)) + " people on Mars", "They have homes, schools, doctors and more than one thing to eat. The city stands.", "It is ready to look further. Open the Space age: press T.", 0};
+    if (const Building* site = sim_.hasColony() ? sim_.launchSite(me_) : nullptr; site && once(20, site->done && sim_.shipStage(me_) == ShipReady))
+        card_ = {"The ship is ready", sim_.team() ? "Built by all of you, with four of your people on board." : "Fuel, food and four of your people are on board.", "Next stop: Titan. The launch comes with the next part of the game; build on as you like.", 0};
     if (!sim_.isMatch() || sim_.contest()) return;
     const MatchParams& m = sim_.data().match;
     const i32 crowd = m.people * (sim_.team() ? i32(sim_.players()) : 1);
@@ -329,7 +330,8 @@ float Game::drawGuide(UiCanvas& ui, float y) {
     const std::string top = head + "  ·  " + year + "  ·  " + std::to_string(int(all.size()) - left) + " of " + std::to_string(all.size()) + " done";
     float w = std::max({ui.textWidth(16 * s, text), ui.textWidth(13 * s, why), ui.textWidth(12.5f * s, top) + 26 * s});
     if (goalList_) for (const Goal& g : all) w = std::max(w, ui.textWidth(13.5f * s, word(g.text)) + 22 * s);
-    const float h = (64 + (goalList_ ? 6 + 20 * float(all.size()) : 0)) * s;
+    const float row = std::clamp((size_.y / s - y / s - 202) / float(std::max<size_t>(1, all.size())), 15.f, 20.f); // a small window: closer together
+    const float h = (64 + (goalList_ ? 6 + row * float(all.size()) : 0)) * s;
     const Rect map = mapFrame(); // in a narrow window it is on this side: step round it
     const float x = map.w > 0 && !mapWide() && y + h > map.y ? map.x + map.w + 10 * s : pad;
     w = std::min(w + 26 * s, room + pad - x);
@@ -341,7 +343,7 @@ float Game::drawGuide(UiCanvas& ui, float y) {
     line(x + 13 * s, y + 21 * s, 16 * s, kText, text);
     line(x + 13 * s, y + 42 * s, 13 * s, kDim, why);
     if (goalList_) for (size_t i = 0; i < all.size(); i++) { // a tick for what is done
-        const float gy = y + (67 + 20 * float(i)) * s;
+        const float gy = y + (67 + row * float(i)) * s;
         const glm::vec2 c(x + 19 * s, gy + 9 * s);
         if (all[i].done()) { ui.line(c + glm::vec2(-4, 0) * s, c + glm::vec2(-1, 3.5f) * s, 2 * s, kAccent); ui.line(c + glm::vec2(-1, 3.5f) * s, c + glm::vec2(5, -4) * s, 2 * s, kAccent); }
         else ui.box(c.x - 2.5f * s, c.y - 2.5f * s, 5 * s, 5 * s, 2.5f * s, int(i) == at ? kAccent : kDim, int(i) == at ? kAccent : kDim);

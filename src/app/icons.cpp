@@ -1,6 +1,7 @@
 // The pictures of buildings, piles and the drone in the menus, taken of the game's own models: --icons FILE.png. The flat symbols stay as they are
 // Each model is drawn on black and on white; the difference tells how much of the background shows through.
 #include "app/game.h"
+#include "client/launchsite.h"
 #include "stb_image.h"
 #include <algorithm>
 #include <cmath>
@@ -12,7 +13,7 @@ int makeIcons(Renderer& r, const std::string& assets, const std::string& file) {
     struct Icon { int cell; const char* model; };
     static const Icon icons[] = {{0, "lander"}, {1, "solar"}, {2, "extractor"}, {3, "greenhouse"}, {4, "refinery"}, {5, "storage"}, {6, "dome"}, {7, "dep_ice"}, {8, "dep_regolith"}, {9, "dep_metals"},
         {14, "battery"}, {15, "garage"}, {16, "lab"}, {17, "pad"}, {18, "atmosphere"}, {30, "reactor"}, {32, "dronepad"}, {33, "drone"}, {34, "pump"}, {35, "home_villas"}, {36, "city_lander"}, {37, "city_greenhouse"},
-        {38, "city_storage"}, {39, "city_battery"}, {40, "city_refinery"}, {41, "city_garage"}, {42, "city_lab"}, {44, "marina"}, {45, "airport"}, {46, "school"}, {47, "clinic"}, {48, "orchard"}};
+        {38, "city_storage"}, {39, "city_battery"}, {40, "city_refinery"}, {41, "city_garage"}, {42, "city_lab"}, {44, "marina"}, {45, "airport"}, {46, "school"}, {47, "clinic"}, {48, "orchard"}, {49, "launchsite"}};
     int w = 0, h = 0, n = 0;
     stbi_uc* old = stbi_load((assets + "/ui/icons.png").c_str(), &w, &h, &n, 4);
     if (!old) fatal("Missing assets/ui/icons.png");
@@ -44,6 +45,7 @@ int makeIcons(Renderer& r, const std::string& assets, const std::string& file) {
             r.models.push_back({r.model("plane"), p, {0, 0, 0, 1}, team, 1, 800, false, true});
             for (float side : {-1.f, 1.f}) r.models.push_back({r.model("propeller"), p + glm::vec3(2.35f, 2.28f, side * 2.1f), {0.2f, 0, 0, 0.98f}, team, 1, 800, false, true});
         }
+        if (icon.cell == 49) for (int k = 0; k < kRocketParts; k++) r.models.push_back({r.model("rocket" + std::to_string(k)), at + glm::vec3(kRocketX, kRocketDeck, 0), {0, 0, 0, 1}, team, 1, 800, true, true});
         if (drone || icon.cell == 32) { // rotors; on the pad stands one drone
             const float size = drone ? 1.f : kDroneSize;
             const glm::vec3 foot = drone ? at : at + glm::vec3(2.75f, 0.53f, 2.75f);

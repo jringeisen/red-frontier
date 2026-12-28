@@ -65,12 +65,12 @@ static void parseColony(GameData& d, const std::string& buildingsIni, const std:
         b.powerMake = opt("power_make_kw", 100000); b.powerUse = opt("power_use_kw", 100000);
         b.crew = opt("crew", 100); b.housing = opt("housing", 1000);
         b.store = opt("store", 100000); b.oxygenStore = opt("oxygen_store", 100000); b.oxygenMake = opt("oxygen_make", 10000);
-        b.age = opt("age", 4); b.solar = opt("solar_kw", 100000); b.heat = opt("heat_kw", 100000); b.battery = opt("battery_kw_min", 100000);
+        b.age = opt("age", 5); b.solar = opt("solar_kw", 100000); b.heat = opt("heat_kw", 100000); b.battery = opt("battery_kw_min", 100000);
         b.foodMake = opt("food_make", 10000); b.foodStore = opt("food_store", 100000); b.arrivePct = opt("arrive_pct", 1000); b.terraform = opt("terraform", 1000);
         b.teach = opt("teach", 100000); b.care = opt("care", 100000);
         b.sight = (s.second.count("sight_m") ? opt("sight_m", 500) : 50) * kMetre;
         b.garage = opt("garage", 1) != 0; b.drones = opt("drones", 1) != 0; b.lab = opt("lab", 1) != 0;
-        b.dropOff = opt("drop_off", 1) != 0; b.onIce = opt("on_ice", 1) != 0; b.atWater = opt("at_water", 1) != 0; b.harbour = opt("harbour", 1) != 0; b.airport = opt("airport", 1) != 0;
+        b.dropOff = opt("drop_off", 1) != 0; b.onIce = opt("on_ice", 1) != 0; b.atWater = opt("at_water", 1) != 0; b.harbour = opt("harbour", 1) != 0; b.airport = opt("airport", 1) != 0; b.launch = opt("launch", 1) != 0;
         for (size_t r = 0; r < kResources; r++) {
             b.cost[r] = opt(std::string("cost_") + res[r], 100000);
             b.make[r] = opt(std::string(res[r]) + "_make", 10000);
@@ -110,6 +110,10 @@ static void parseColony(GameData& d, const std::string& buildingsIni, const std:
         } else if (s.first == "airport") { // may be left out
             c.flightTicks = get("flight_s", 60, 600) * kTicksPerSecond; c.flightSeats = get("seats", 1, 100); c.flightCargo = get("cargo", 0, 10000);
             if (c.flightTicks % 2) c.flightTicks++;
+        } else if (s.first == "ship") { // may be left out
+            static const char* const parts[kShipParts] = {"metals", "regolith", "ice", "food"};
+            for (size_t i = 0; i < kShipParts; i++) { c.ship.need[i] = get(parts[i], 0, 1000000); c.ship.rate[i] = get((std::string(parts[i]) + "_min").c_str(), 1, 100000); }
+            c.ship.crew = get("crew", 1, 100); c.ship.boardTicks = get("board_s", 1, 600) * kTicksPerSecond; c.ship.keep = get("keep", 0, 100000);
         } else if (s.first == "city") { // may be left out
             c.cityAge = get("from_age", 0, 255); c.schoolFrom = get("school_people", 0, 100000); c.clinicFrom = get("clinic_people", 0, 100000); c.foodFrom = get("food_people", 0, 100000); c.foodShare = get("food_share_pct", 1, 50);
         } else if (s.first == "road") { // may be left out
@@ -151,14 +155,14 @@ static void parseProgress(GameData& d, const std::string& agesIni, const std::st
         a.id = s.first; a.name = text(af, s, "name");
         for (size_t r = 0; r < kResources; r++) a.cost[r] = opt(af, s, std::string("cost_") + res[r], 100000);
         a.ticks = opt(af, s, "time_s", 3600) * kTicksPerSecond;
-        a.buildings = opt(af, s, "buildings", 1000); a.people = opt(af, s, "people", 1000); a.techs = opt(af, s, "techs", 32); a.air = opt(af, s, "air_pct", 100) * 10;
+        a.buildings = opt(af, s, "buildings", 1000); a.people = opt(af, s, "people", 1000); a.techs = opt(af, s, "techs", 32); a.air = opt(af, s, "air_pct", 100) * 10; a.team = opt(af, s, "people_team", 1000);
         d.ages.push_back(a);
     }
-    if (d.ages.size() != 5) throw std::runtime_error(af + " needs five ages");
+    if (d.ages.size() != 6) throw std::runtime_error(af + " needs six ages");
     for (const auto& s : parseIni(techIni, tf)) {
         TechType t;
         t.id = s.first; t.name = text(tf, s, "name"); t.about = text(tf, s, "about"); if (s.second.count("info")) t.info = text(tf, s, "info");
-        t.age = getInt(tf, s, "age", 0, 4); t.ticks = getInt(tf, s, "time_s", 1, 3600) * kTicksPerSecond; t.percent = getInt(tf, s, "percent", 1, 100);
+        t.age = getInt(tf, s, "age", 0, 5); t.ticks = getInt(tf, s, "time_s", 1, 3600) * kTicksPerSecond; t.percent = getInt(tf, s, "percent", 1, 100);
         for (size_t r = 0; r < kResources; r++) t.cost[r] = opt(tf, s, std::string("cost_") + res[r], 100000);
         const std::string e = text(tf, s, "effect");
         size_t k = 0;
@@ -299,6 +303,7 @@ GameData GameData::parse(const std::string& unitsIni, const std::string& worldIn
     if (!buildingsIni.empty() || !colonyIni.empty()) parseColony(d, buildingsIni, colonyIni);
     for (const BuildingType& b : d.buildings) if (b.harbour && (!d.colony.boatMost || !b.atWater || b.garage || b.drones || b.lab)) throw std::runtime_error("buildings.ini [" + b.id + "] harbour needs at_water and [boat] in colony.ini, and builds nothing else");
     for (const BuildingType& b : d.buildings) if (b.airport && (!d.colony.flightTicks || !b.arrivePct || b.harbour || b.garage || b.drones || b.lab)) throw std::runtime_error("buildings.ini [" + b.id + "] airport needs arrive_pct and [airport] in colony.ini, and builds nothing");
+    for (const BuildingType& b : d.buildings) if (b.launch && !d.colony.ship.crew) throw std::runtime_error("buildings.ini [" + b.id + "] launch needs [ship] in colony.ini");
     for (const BuildingType& b : d.buildings) if (b.drones && (!d.drone() || !d.colony.droneMost || b.garage)) throw std::runtime_error("buildings.ini [" + b.id + "] drones needs a unit that flies, [drone] in colony.ini, and no garage");
     if (!agesIni.empty() || !techIni.empty()) parseProgress(d, agesIni, techIni);
     if (!matchIni.empty()) parseMatch(d, matchIni);

@@ -628,7 +628,8 @@ int main(int argc, char** argv) {
         {"city age: opens with breathable air alone, and then with all the rest", [] {
             GameData d = full(); d.sky = {}; d.colony.waterUse = d.colony.foodUse = 0; d.buildings[0].store = 5000; d.colony.start = {3000, 3000, 3000};
             d.ages[4].buildings = 2; d.ages[4].techs = 0; d.ages[4].people = d.colony.startPeople;
-            CHECK(d.ages.size() == 5 && d.ages[4].air == 1000 && !d.ages[3].air);
+            CHECK(d.ages.size() == 6 && d.ages[5].air == 1000 && d.ages[5].team); d.ages.resize(5); // only as far as the city
+            CHECK(d.ages[4].air == 1000 && !d.ages[3].air);
             for (auto& b : d.buildings) b.age = 0;
             d.buildings[0].terraform = d.match.terraform; // a minute
             Sim s(d, {1, 0, true, true});

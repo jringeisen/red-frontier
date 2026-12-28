@@ -75,7 +75,7 @@ void Sim::think(Brain& b) {
     iceMake = iceMake * (100 + c.perks[PMining]) / 100;
 
     // Air running low, or no ice in store to make it from: nothing new that needs either
-    const bool thin = c.age && ((!open && c.oxygen < c.oxygenCapacity * kSupply * 2 / 5) || c.whole(Ice) < 30);
+    const bool thin = c.age && ((!open && c.oxygen < c.oxygenCapacity * kSupply * 2 / 5) || c.whole(Ice) < (open ? 50 + c.people * data_.colony.waterUse * 2 : 30)); // farms leave a city two minutes of water
 
     // ---- what to build next --------------------------------------------------------
     i32 want = -1;
@@ -85,6 +85,7 @@ void Sim::think(Brain& b) {
     const i32 orchard = kind([](const BuildingType& t) { return t.orchard(); }), school = kind([](const BuildingType& t) { return t.teach > 0; }), clinic = kind([](const BuildingType& t) { return t.care > 0; });
     const i32 stores = kind([](const BuildingType& t) { return t.dropOff; }), digger = kind([](const BuildingType& t) { return t.onIce; });
     const i32 plant = kind([](const BuildingType& t) { return t.terraform > 0; }), pad = kind([](const BuildingType& t) { return t.arrivePct > 0 && !t.airport; }), airport = kind([](const BuildingType& t) { return t.airport; });
+    const i32 yard = kind([](const BuildingType& t) { return t.launch; });
     const i32 roost = kind([](const BuildingType& t) { return t.drones; });
     const i32 pump = kind([](const BuildingType& t) { return t.atWater && !t.harbour; }), marina = kind([](const BuildingType& t) { return t.harbour; });
     const i32 smelter = kind([](const BuildingType& t) { return t.make[Metals] > 0; });
@@ -93,6 +94,12 @@ void Sim::think(Brain& b) {
     const auto at = [&](i32 t) -> const BuildingType& { return data_.buildings[static_cast<size_t>(t)]; };
     const auto amount = [&](i32 t) { return t < 0 ? 0 : have[static_cast<size_t>(t)]; };
     const i32 base = data_.buildings[0].powerMake + steady;
+    // The ship: a launch site of its own, but in a team with people that is for them to build. Then it gathers for it, and grows more food
+    bool mine = allowed(yard) && !launchSite(me);
+    if (team_) for (size_t p = 0; p < colonies_.size(); p++) mine = mine && computer(static_cast<u8>(p));
+    const bool giving = c.ship == ShipFlows || c.ship == ShipShort;
+    const ShipStage part = ownStage(c);
+    const i32 packed = giving && (part == ShipFuel || part == ShipProvisions) ? 60 : 0; // food a minute
     // What a city will soon need: before more homes, or they would stay empty
     const i32 fruit = orchard < 0 ? 0 : amount(orchard) * at(orchard).foodMake, soon = c.people + 10;
     i32 lacks = -1;
@@ -108,7 +115,7 @@ void Sim::think(Brain& b) {
         const i64 perDay = i64(use + (heat * (day - up)) / day - base) * day / up * 5 / 4;
         const i64 night = i64(use + heat - base) * (day - up) / (60 * kTicksPerSecond);
         // Greenhouses for the oxygen people need; once they can breathe outside, for the food alone
-        if (green >= 0 && i64(c.people + 3) * (open ? data_.colony.foodUse : data_.colony.oxygenUse) > i64(amount(green)) * (open ? at(green).foodMake : at(green).oxygenMake) + (open ? fish + fruit : 0)) want = lacks == orchard ? orchard : green;
+        if (green >= 0 && i64(c.people + 3) * (open ? data_.colony.foodUse : data_.colony.oxygenUse) + packed > i64(amount(green)) * (open ? at(green).foodMake : at(green).oxygenMake) + (open ? fish + fruit : 0)) want = lacks == orchard ? orchard : green;
         else if (solar >= 0 && sky.dayTicks && perDay > i64(amount(solar)) * at(solar).solar * (100 + c.perks[PSolar]) / 100) want = solar;
         else if (battery >= 0 && sky.dayTicks && night > i64(amount(battery)) * at(battery).battery * (100 + c.perks[PBattery]) / 100) want = battery;
     }
@@ -116,7 +123,7 @@ void Sim::think(Brain& b) {
     const bool urgent = want >= 0;
     // Close to the next age with only supplies missing: save up
     const Blocked next = canAdvance(me);
-    const bool saving = next == Blocked::Supplies;
+    const bool saving = next == Blocked::Supplies && !(open && thin);
     if (next == Blocked::No) order(CommandType::Advance, {});
     Amounts goal{};
     if (saving) goal = ahead->cost;
@@ -125,6 +132,7 @@ void Sim::think(Brain& b) {
     const auto needsRoom = [&](const Amounts& cost) { for (i32 v : cost) if (v > store * 9 / 10) return true; return false; };
     if (want < 0 && ahead && needsRoom(ahead->cost)) want = stores;
     if (want < 0 && grand && !saving) want = needsRoom(at(airport).cost) ? stores : airport;
+    if (want < 0 && mine && !thin && c.people >= crew && tick_ / (60 * kTicksPerSecond) % 10 < 5) want = needsRoom(at(yard).cost) ? stores : yard;
     if (want < 0 && b.step < data_.match.plan.size()) {
         const i32 t = data_.match.plan[b.step];
         if (const Deposit* d = near(Ice); t == digger && (!d || toDrop(d->pos) > 130 * kMetre)) b.step++;
@@ -139,21 +147,26 @@ void Sim::think(Brain& b) {
         const bool fishing = shore.x < 0 && allowed(marina) && !amount(marina) && !thin && c.people >= crew + 4 && green >= 0 && i64(c.people + 15) * data_.colony.foodUse > i64(amount(green)) * at(green).foodMake + fish && tick_ / (60 * kTicksPerSecond) % 4 == 1;
         if (fishing) shore = shoreFor(me, true);
         if (shore.x >= 0) want = fishing ? marina : pump;
-        else if (const Deposit* d = near(Ice); d && digger >= 0 && iceUse > iceMake + 20 && toDrop(d->pos) < (thin ? 330 : 130) * kMetre) want = digger;
+        else if (const Deposit* d = near(Ice); d && digger >= 0 && iceUse > iceMake + 20 && toDrop(d->pos) < (thin || c.ship != ShipNoSite ? 330 : 130) * kMetre) want = digger;
         else if (thin) want = -1;
         else if (level.drones && garage && allowed(roost) && !amount(roost) && b.step >= data_.match.plan.size() && affords(me, at(roost).cost)) want = roost; // never saves up for it
         else if (lacks >= 0) want = lacks;
         else if (allowed(dome) && housing < c.people + 3) want = dome;
         else if (allowed(plant) && !open && amount(plant) < level.plants && c.people >= crew && iceUse <= iceMake + 40) want = plant;
         else if (allowed(pad) && !amount(pad) && !amount(airport)) want = pad;
-        else if (allowed(smelter) && amount(smelter) * 10 < c.people && c.people >= crew + 2) want = smelter;
+        else if (allowed(smelter) && amount(smelter) * 10 < c.people && c.people >= crew + 2 && c.whole(Metals) < 3000) want = smelter;
         else if (count([](const BuildingType&) { return true; }) - 1 < bare) want = battery;
         else if (store < 400 * (c.age + 1)) want = stores;
     }
+    if (giving && part == ShipHull && !urgent && want != lacks) want = -1; // the ship comes before more homes
     if (want >= 0 && !allowed(want)) want = -1;
+    // Metals in plenty and nothing left to build with: one refinery less
+    if (smelter >= 0 && amount(smelter) > 2 && c.whole(Metals) > 3000 && c.whole(Regolith) < 300 && tick_ / kTicksPerSecond % 30 == 0)
+        for (const Building& o : buildings_) if (o.owner == me && o.type == smelter && o.done) { order(CommandType::Demolish, {}, o.id); break; }
     // The fleet grows with the colony, before anything that can wait
     const i32 rovers = fleet(me, false);
-    const bool moreRovers = garage && !urgent && !saving && !grand && rovers < std::min(level.rovers, c.people + 1);
+    const i32 enough = std::min(level.rovers + (c.ship != ShipNoSite ? 12 : 0), data_.colony.roverMost); // a ship takes far more hauling than a town
+    const bool moreRovers = garage && !urgent && !saving && !grand && rovers < std::min(enough, c.people + 1);
     if (moreRovers) want = -1;
 
     // Someone holds every key site: break the hold at the nearest one before the time is up
@@ -193,6 +206,17 @@ void Sim::think(Brain& b) {
         for (Hand& h : hands) if (h.u && std::find(out.begin(), out.end(), h.u->id) != out.end()) h.u = nullptr;
         return out;
     };
+    // Its share of the ship is done: supplies for a partner who is not as far
+    if (c.ship == ShipWaits && tick_ / kTicksPerSecond % 20 == 0) for (size_t p = 0; p < colonies_.size(); p++) {
+        const Colony& o = colonies_[p];
+        const ShipStage theirs = ownStage(o);
+        if (p == me || o.ship != ShipShort || theirs > ShipFuel) continue;
+        const Resource r = theirs == ShipFuel ? Ice : o.given[ShipRegolith] < data_.colony.ship.need[ShipRegolith] * kSupply && o.whole(Regolith) <= o.whole(Metals) ? Regolith : Metals;
+        if (c.whole(r) < 1000) continue;
+        const Building* to = nullptr;
+        for (const Building& q : buildings_) if (q.owner == p && q.done && typeOf(q).dropOff && (!to || dist2(q.pos, home) < dist2(to->pos, home))) to = &q;
+        if (to) { order(CommandType::Send, take(home, 3, false), to->id, {}, r); break; }
+    }
     // Building sites nobody works on
     for (const Building& o : buildings_) if (o.owner == me && !o.done) {
         bool manned = false;
@@ -242,9 +266,14 @@ void Sim::think(Brain& b) {
     }
     if (want >= 0 && !saving) goal = at(want).cost;
     else if (moreRovers) goal = data_.colony.roverCost;
+    if (giving) {
+        const auto rest = [&](size_t p) { return std::min(1500, data_.colony.ship.need[p] - static_cast<i32>(c.given[p] / kSupply)); };
+        if (part == ShipHull) { goal[Metals] += rest(ShipMetals); goal[Regolith] += rest(ShipRegolith); }
+        else if (part == ShipFuel) goal[Ice] += rest(ShipIce);
+    }
     // More rovers, and research, from what is left over
     const auto spare = [&](const Amounts& cost, i32 keep) { for (size_t r = 0; r < kResources; r++) if (c.whole(static_cast<Resource>(r)) < cost[r] + (cost[r] ? goal[r] * keep / 100 : 0)) return false; return true; };
-    if (garage && !garage->queue && fleet < level.rovers && spare(data_.colony.roverCost, moreRovers ? 0 : 100)) order(CommandType::Train, {}, garage->id);
+    if (garage && !garage->queue && fleet < enough && spare(data_.colony.roverCost, moreRovers ? 0 : 100)) order(CommandType::Train, {}, garage->id);
     if (dronePad && !dronePad->queue && !thin && !saving && drones < std::min(level.drones, data_.colony.droneMost) && spare(data_.colony.droneCost, 100)) order(CommandType::Train, {}, dronePad->id);
     if (const Building* field = airportOf(me); field && tick_ / kTicksPerSecond % 30 == 0) { // planes bring what there is least of
         const auto least = static_cast<u8>(std::min_element(c.stock.begin(), c.stock.end()) - c.stock.begin());
