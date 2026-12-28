@@ -1995,6 +1995,29 @@ void sharedPart(Player& first, const std::string& data, u64 seed, uint32_t w, ui
         p.wait(5, never);
         p.check(alone->sim().tick() > kept + 60 && alone->sim().computer(0) && !alone->sim().computer(1), "and goes on with a computer in Ann's place");
         pb.checks += p.checks; pb.failures += p.failures;
+        // Another evening: Bob opens the saved game, and Ann gets her settlement back
+        auto bobs = make(), anns = make();
+        Game &x = *bobs, &y = *anns;
+        x.useHome(folder); x.edgePan = false; x.settings.name = "Bob"; y.settings.name = "Ann";
+        Player px{&x, first.r, first.dir}, py{&y, first.r, first.dir};
+        const auto two = [&](float seconds, const std::function<bool()>& done) { for (int i = 0; i < int(seconds * 60); i++) { x.update(1.f / 60); y.update(1.f / 60); if (done()) return true; SDL_Delay(1); } return done(); };
+        px.frames(2); px.click(x.buttonPoint(503)); px.frames(2); px.shot("47a_shared_menu"); px.click(x.buttonPoint(Game::KeptShared)); px.frames(2);
+        px.check(x.screen() == S::Load && x.buttonPoint(550).x > 0, "Play with others lists the shared games to go on with");
+        px.shot("47b_continue_list");
+        px.check(x.hostSaved(saves[0].file, 0, true) && x.screen() == S::Lobby && x.net() && x.net()->me() == 1, "Bob opens one; he has his own settlement");
+        px.frames(2); px.shot("47c_lobby_alone");
+        y.join("127.0.0.1:" + std::to_string(x.port()));
+        px.check(two(10, [&] { return y.screen() == S::Lobby && x.net()->people().size() == 2; }) && y.net()->me() == 0, "Ann joins and is given hers");
+        py.frames(2); py.click(y.buttonPoint(Game::Seat0 + 2)); two(5, [&] { return y.net()->me() == 2; }); const bool other = y.net()->me() == 2;
+        py.frames(2); py.click(y.buttonPoint(Game::Seat0)); px.check(two(5, [&] { return y.net()->me() == 0; }) && other, "she can take a free one with a click, and go back");
+        px.frames(2); px.shot("47d_lobby_both"); px.click(x.buttonPoint(514));
+        px.check(two(30, [&] { return x.playing() && y.playing() && x.sim().tick() > saves[0].tick + 130 && y.sim().tick() > saves[0].tick + 130; }), "the game goes on from where it was");
+        px.check(x.net() && y.net() && x.me() == 1 && y.me() == 0 && !x.sim().computer(0) && !x.sim().computer(1) && x.sim().computer(2), "both people play their own settlements, the computer the third");
+        std::map<u32, u64> hx; bool equal = true; int looked = 0;
+        for (int i = 0; i < 300; i++) { x.update(1.f / 60); hx[x.sim().tick()] = x.sim().hash(); y.update(1.f / 60); SDL_Delay(1); if (const auto it = hx.find(y.sim().tick()); it != hx.end()) { looked++; equal = equal && it->second == y.sim().hash(); } }
+        px.check(equal && looked > 50, "and both games are equal, step by step");
+        py.frames(2); py.shot("47e_going_on");
+        pb.checks += px.checks + py.checks; pb.failures += px.failures + py.failures;
     }
     if (seed % 2) { // Bob leaves, or the host does
         gb.reset();

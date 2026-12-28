@@ -280,7 +280,11 @@ Saves from 0.5.0 on can be loaded, older ones cannot.
 - Everybody computes the same match; only orders travel. If one computer falls behind the others wait for it.
 - Menus do not stop a shared match. If somebody leaves, the computer runs their colony. If the host leaves,
   everybody else can play on alone.
-- You can save a copy of a shared match, but only go on with it alone. Nobody can join a running match.
+- Nobody can join a running match. To go on another day, one of you chooses "Play with others", then "Continue a game",
+  and picks the saved game; the others join as usual. Everybody gets back the settlement saved under their name, or
+  clicks a free one in the list. Computers look after the rest until somebody comes back to it.
+- Everybody's computer keeps its own copy (every 5 minutes, and when leaving), so anyone can be the host next time.
+  A shared game can also be continued alone, with "Load game".
 
 To try it on one Mac, start the game twice (`build/red_frontier --home /tmp/second` for the second) and join `127.0.0.1`.
 
@@ -348,7 +352,7 @@ macOS may reserve Ctrl+number for switching desktops; Option+number does the sam
 ctest --test-dir build -j 4
 ```
 
-171 tests, two to five minutes on mains power (macOS can slow them several times over on battery): the launch (30 flights by the computer, 400 by imitation players) and the trip, the landing (flown by the computer on 20 maps, and by 400 clumsy imitation players), rules and repeatability, 500 rovers through a gap, 500 rovers across
+172 tests, two to five minutes on mains power (macOS can slow them several times over on battery): the launch (30 flights by the computer, 400 by imitation players) and the trip, the landing (flown by the computer on 20 maps, and by 400 clumsy imitation players), rules and repeatability, 500 rovers through a gap, 500 rovers across
 30 random maps, crews, gathering, placing, building, power, batteries, needs, weather, meteors and repairs, ages, research, drones,
 camera and selection, a graphics check, sound files and mixing, fog, key sites, every way to win and to lose, fair landings on
 16 maps, whole matches between computer colonies at each difficulty, the air, planting, plants that spread, wild grass, dust and rain, lakes and rivers on 60 maps and in whole matches (nobody may drown or be cut off), pumps, fords, marinas and boats (which may not sail over land), airports, flights and cargo (planes may not fly through the ground), playing on after a win, saving and going on

@@ -25,13 +25,14 @@ void Game::updateNet(float dt) {
     if (finder_) finder_->look(dt);
     if (!net_) return;
     net_->poll();
-    if (beacon_) beacon_->answer(settings.name, port_, u8(net_->people().size()), net_->phase() == Session::Phase::Lobby && net_->people().size() < 4);
+    if (beacon_) beacon_->answer(settings.name, port_, u8(net_->people().size()), net_->phase() == Session::Phase::Lobby && net_->people().size() < net_->room());
     switch (net_->phase()) {
     case Session::Phase::Joining: break;
     case Session::Phase::Lobby: if (screen_ != Screen::Lobby) { finder_.reset(); open(Screen::Lobby); } break;
     case Session::Phase::Loading:
         if (!playing_) {
             const MatchSetup m = net_->setup();
+            if (m.kept) { if (!resumeShared()) return; break; }
             cfg_.gift = {}; cfg_.seed = setup_.seed = m.seed; cfg_.humans = i32(net_->people().size()); cfg_.team = true;
             // The difficulty comes from the host over the network: keep it in range, or a bad host could read past the list.
             cfg_.level = setup_.level = std::clamp<i32>(m.level, 0, std::max(0, i32(sim_.data().match.levels.size()) - 1));
@@ -60,6 +61,35 @@ void Game::updateNet(float dt) {
         while (sealIn_ >= kTurnTime) { if (!net_->seal()) { sealIn_ = kTurnTime * 0.9f; break; } sealIn_ -= kTurnTime; }
     }
     stalled_ += dt;
+}
+// A saved game goes on. All computers do exactly the same here, so all games stay equal.
+bool Game::resumeShared() {
+    const MatchSetup m = net_->setup();
+    try {
+        Sim s = Sim::load(GameData(sim_.data()), net_->kept());
+        if (!s.team() || s.players() != m.kept || s.seed() != m.seed || s.tick() != m.tick) throw std::runtime_error("bad data");
+        cfg_.gift = {}; cfg_.seed = setup_.seed = s.seed(); cfg_.humans = i32(net_->people().size()); cfg_.team = true;
+        cfg_.level = setup_.level = std::clamp<i32>(m.level, 0, std::max(0, i32(sim_.data().match.levels.size()) - 1));
+        cfg_.rivals = setup_.rivals = i32(s.players()) - 1;
+        me_ = net_->me();
+        names_ = {};
+        for (size_t i = 0; i < net_->homes().size(); i++) names_[i] = net_->homes()[i];
+        for (size_t i = 0; i < net_->people().size(); i++) names_[net_->seats()[i]] = net_->people()[i];
+        const bool same = net_->hosting() && !openedView_.empty() && openedView_[0] == me_; // the camera as it was
+        try { restart(std::move(s), same ? &openedView_ : nullptr); } catch (const std::runtime_error&) { restart(Sim::load(GameData(sim_.data()), net_->kept())); }
+    } catch (const std::runtime_error&) { toMain(); note_ = "The saved game cannot be read"; return false; }
+    for (u8 p = 0; p < sim_.players(); p++) {
+        const auto& seats = net_->seats();
+        const bool here = std::find(seats.begin(), seats.end(), p) != seats.end();
+        if (here != sim_.computer(p)) continue; // as it should be
+        Command c; c.type = CommandType::Handover; c.tick = sim_.tick(); c.player = p; c.building = u8(setup_.level); c.object = here;
+        sim_.queue(c);
+    }
+    if (sim_.tick() % kTurnTicks) { sim_.step(); tickViews(); } // turns begin at even steps
+    playing_ = true; ticksLeft_ = 0; sealIn_ = stalled_ = 0;
+    net_->loaded();
+    toast("Welcome back");
+    return true;
 }
 // A little faster while turns pile up, so a hiccup is made good unnoticed
 float Game::netPace() const {

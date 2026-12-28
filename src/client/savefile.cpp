@@ -1,4 +1,5 @@
 #include "client/savefile.h"
+#include "sim/sim.h"
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -44,6 +45,7 @@ SaveFile readSave(const std::string& path) {
         if (s.info.kind > SaveKind::Quick) throw std::runtime_error("bad data");
         r(s.rules); s.sim = r.block(50u << 20); s.view = r.block(10u << 20);
         s.info.file = path;
+        s.info.team = savedByTeam(s.sim);
         return s;
     } catch (const std::runtime_error&) { throw std::runtime_error("The saved game is damaged"); }
 }

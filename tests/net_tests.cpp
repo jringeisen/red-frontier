@@ -46,7 +46,11 @@ struct Computer {
         net->poll();
         if (net->phase() == At::Loading && !sim) {
             SimConfig c; c.seed = net->setup().seed; c.colony = c.match = true; c.humans = int(net->people().size()); c.rivals = c.humans + net->setup().computers - 1; c.level = net->setup().level;
-            sim = std::make_unique<Sim>(*data, c);
+            if (net->setup().kept) { // as the game does it
+                sim = std::make_unique<Sim>(Sim::load(*data, net->kept()));
+                for (u8 p = 0; p < sim->players(); p++) if (const bool here = std::count(net->seats().begin(), net->seats().end(), p); here == sim->computer(p)) { Command o; o.type = CommandType::Handover; o.tick = sim->tick(); o.player = p; o.building = 1; o.object = here; sim->queue(o); }
+                if (sim->tick() % kTurnTicks) sim->step();
+            } else sim = std::make_unique<Sim>(*data, c);
             net->loaded();
         }
         if (!sim || !step) return;
@@ -111,6 +115,59 @@ int main(int argc, char** argv) {
                 for (auto& c : v) CHECK(c.net->phase() == At::Playing && c.sim->tick() == v[0].sim->tick() && c.sim->hash() == v[0].sim->hash() && c.sim->save() == v[0].sim->save());
                 bool drove = false; for (const Unit& u : v[0].sim->units()) if (u.owner == 2) drove = drove || u.order; CHECK(drove);
             }
+        }},
+        {"going on: a saved game, everybody gets back what was theirs", [] {
+            SimConfig c; c.seed = 9; c.colony = c.match = true; c.humans = 3; c.rivals = 3; c.team = true;
+            Sim s(full(), c);
+            Command gone; gone.type = CommandType::Handover; gone.player = 2; gone.building = 1; s.queue(gone); // Cid had left before
+            for (int i = 0; i < 2001; i++) s.step(); // an odd step
+            CHECK(s.computer(2) && s.computer(3) && !s.computer(1) && savedByTeam(s.save()));
+            const auto host = [&](Air& air, std::vector<Computer>& v) {
+                v.resize(1);
+                v[0].net = std::make_unique<Session>(std::make_unique<AirLink>(air, 0), true, "Bob", full().digest(true));
+                v[0].net->resume({s.save(), {"Ann", "Bob", "Cid", ""}, 1, s.tick(), s.seed()});
+            };
+            const auto join = [&](Air& air, std::vector<Computer>& v, const char* name) {
+                v.emplace_back(); v.back().rng.state = v.size() + 7;
+                v.back().net = std::make_unique<Session>(std::make_unique<AirLink>(air, int(v.size()) - 1), false, name, full().digest(true));
+                play(air, v, 8);
+            };
+            for (u32 slow : {1u, 9u}) {
+                Air air; air.most = slow;
+                std::vector<Computer> v; host(air, v);
+                CHECK(v[0].net->me() == 1 && v[0].net->room() == 4);
+                join(air, v, "Cid"); play(air, v, 30); join(air, v, "Dora"); play(air, v, 30);
+                CHECK(v[1].net->me() == 2);                              // by name, although a computer had it
+                CHECK(v[2].net->me() == 0);                              // somebody new: the place of who is missing
+                v[2].net->choose(1); v[2].net->choose(9); play(air, v, 30);
+                CHECK(v[2].net->me() == 0);                              // taken, or no such settlement
+                v[2].net->choose(3); play(air, v, 30);
+                CHECK(v[2].net->me() == 3 && v[1].net->seats() == (std::vector<u8>{1, 2, 3}) && v[1].net->homes()[0] == "Ann");
+                v[0].net->change({5, 2, 1}); play(air, v, 30);
+                CHECK(v[1].net->setup().seed == 9 && v[1].net->setup().computers == 0); // another map makes no sense
+                v[0].net->begin(); play(air, v, 700); settle(air, v);
+                CHECK(v[0].sim->tick() > s.tick() + 400);
+                for (auto& o : v) CHECK(o.net->phase() == At::Playing && o.sim->tick() == v[0].sim->tick() && o.sim->hash() == v[0].sim->hash() && o.sim->save() == v[0].sim->save());
+                CHECK(v[0].sim->computer(0) && !v[0].sim->computer(1) && !v[0].sim->computer(2) && !v[0].sim->computer(3));
+                // Orders reach the settlement one sits in
+                Command o; o.type = CommandType::Stop; for (const Unit& u : v[2].sim->units()) if (u.owner == 3) o.units.push_back(u.id);
+                for (auto& x : v) x.calm = true;
+                play(air, v, 30); o.type = CommandType::Gather; for (const Deposit& d : v[2].sim->deposits()) if (v[2].sim->explored(3, d.pos) && d.amount && !d.extractor) o.object = d.id;
+                v[2].net->order(o); play(air, v, 60); settle(air, v);
+                int digging = 0; for (const Unit& u : v[0].sim->units()) digging += u.owner == 3 && u.work.job == Job::Gather && u.work.deposit == o.object; CHECK(digging == int(o.units.size()));
+                // Who leaves is replaced in the right settlement
+                v[2].net.reset(); play(air, v, 200);
+                CHECK(v[0].sim->computer(3) && !v[0].sim->computer(2) && v[1].sim->computer(3));
+            }
+            // A save bigger than one packet; and rubbish instead of one
+            Air air; std::vector<Computer> v; host(air, v); v[0].net.reset(); air = {};
+            v[0].net = std::make_unique<Session>(std::make_unique<AirLink>(air, 0), true, "Bob", full().digest(true));
+            Bytes big(3'000'000); for (size_t i = 0; i < big.size(); i++) big[i] = u8(i * 7 + i / 251);
+            v[0].net->resume({big, {"Bob", ""}, 0, 10, 9});
+            Session guest(std::make_unique<AirLink>(air, 1), false, "Ann", full().digest(true)), third(std::make_unique<AirLink>(air, 2), false, "Cid", full().digest(true));
+            const auto turn = [&] { for (int i = 0; i < 20; i++) { air.now++; v[0].net->poll(); guest.poll(); third.poll(); } };
+            turn(); CHECK(guest.phase() == At::Lobby && third.phase() == At::Over && third.why() == "That game is full");
+            v[0].net->begin(); turn(); CHECK(guest.phase() == At::Loading && guest.kept() == big);
         }},
         {"planting: a guest's moss grows on every computer", [] {
             GameData d = full();

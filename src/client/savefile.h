@@ -14,6 +14,7 @@ struct SaveInfo { // what the list shows
     u8 players = 0;
     i32 people = 0;
     std::string age;
+    bool team = false;        // a shared game, which all can go on with; found in the match itself
     std::string file;         // full path; not in the file itself
 };
 struct SaveFile { SaveInfo info; u64 rules = 0; Bytes sim, view; }; // view: camera, groups, what is remembered of the map

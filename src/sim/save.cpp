@@ -200,6 +200,10 @@ void Sim::checkLoaded(const std::vector<i32>& goals) const {
     must(result_.how <= Win::Last && someone(result_.winner));
 }
 
+bool savedByTeam(const std::vector<u8>& b) { // version, seed, tick, order, two flags and next building stand before it
+    constexpr size_t at = 4 + 8 + 4 + 4 + 1 + 1 + 4;
+    try { return Reader{b}.get<u32>() >= 9 && b.size() > at && b[at] == 1; } catch (const std::runtime_error&) { return false; }
+}
 Bytes Sim::save() const { Writer w; const_cast<Sim*>(this)->archiveAll(w); return std::move(w.out); } // writing changes nothing
 Sim Sim::load(GameData data, const Bytes& from) {
     Sim s;

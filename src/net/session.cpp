@@ -2,7 +2,8 @@
 #include <algorithm>
 
 namespace rf {
-enum class Msg : u8 { Hello = 1, Order, Ready, Done, Refuse, Lobby, Begin, Turn, Slow, Parted };
+enum class Msg : u8 { Hello = 1, Order, Ready, Done, Refuse, Lobby, Begin, Turn, Slow, Parted, Part, Seat };
+constexpr size_t kPart = 200 << 10, kMostKept = 50 << 20; // a saved game travels in parts
 
 std::string cleanName(const std::string& s) {
     std::string o;
@@ -10,7 +11,7 @@ std::string cleanName(const std::string& s) {
     while (!o.empty() && o.back() == ' ') o.pop_back();
     return o.empty() ? "Player" : o;
 }
-template <class A> static void archive(A& a, MatchSetup& s) { a(s.seed); a(s.computers); a(s.level); }
+template <class A> static void archive(A& a, MatchSetup& s) { a(s.seed); a(s.computers); a(s.level); a(s.kept); a(s.tick); }
 template <class A> static void names(A& a, std::vector<std::string>& v) { each(a, v, 4, [](A& b, std::string& s) { b(s); if constexpr (A::reading) s = cleanName(s); }); }
 static Writer start(Msg m) { Writer w; w.put(m); return w; }
 
@@ -18,6 +19,7 @@ Session::Session(std::unique_ptr<Link> link, bool hosting, std::string name, u64
     if (!host_) return;
     members_.push_back({-1, name_, true});
     people_ = {name_};
+    seats_ = {0};
     phase_ = Phase::Lobby;
 }
 
@@ -55,21 +57,57 @@ void Session::all(const Bytes& b) { for (const Member& m : members_) if (m.peer 
 
 // ---- before the match ------------------------------------------------------------------
 void Session::tellLobby() {
-    people_.clear();
-    for (const Member& m : members_) people_.push_back(m.name);
-    setup_.computers = u8(std::min<size_t>(setup_.computers, 4 - people_.size()));
+    people_.clear(); seats_.clear();
+    if (!setup_.kept) for (size_t i = 0; i < members_.size(); i++) members_[i].seat = u8(i);
+    for (const Member& m : members_) { people_.push_back(m.name); seats_.push_back(m.seat); }
+    setup_.computers = setup_.kept ? u8(0) : u8(std::min<size_t>(setup_.computers, 4 - people_.size()));
     for (size_t i = 0; i < members_.size(); i++) if (members_[i].peer >= 0) {
         Writer w = start(Msg::Lobby);
         w.put(u8(i)); archive(w, setup_); names(w, people_);
+        each(w, seats_, 4, [](Writer& a, u8& s) { a(s); });
+        each(w, kept_.names, 4, [](Writer& a, std::string& s) { a(s); });
         link_->send(members_[i].peer, w.out);
     }
 }
-void Session::change(MatchSetup s) { if (host_ && phase_ == Phase::Lobby) { setup_ = s; tellLobby(); } }
+void Session::change(MatchSetup s) { if (host_ && phase_ == Phase::Lobby) { s.kept = setup_.kept; s.tick = setup_.tick; if (s.kept) s.seed = setup_.seed; setup_ = s; tellLobby(); } }
+void Session::resume(KeptGame k) {
+    if (!host_ || phase_ != Phase::Lobby || members_.size() > 1 || k.names.empty() || k.names.size() > 4 || k.mine >= k.names.size() || k.sim.empty() || k.sim.size() > kMostKept) return;
+    kept_ = std::move(k);
+    for (std::string& n : kept_.names) if (!n.empty()) n = cleanName(n);
+    setup_.kept = u8(kept_.names.size()); setup_.tick = kept_.tick; setup_.seed = kept_.seed;
+    members_[0].seat = kept_.mine;
+    tellLobby();
+}
+// Everybody gets back what was theirs; a new face the place of somebody who is missing, else a computer's
+u8 Session::seatFor(const std::string& name, const std::string& asked) const {
+    const auto& n = kept_.names;
+    for (const std::string& want : {name, asked}) for (size_t i = 0; i < n.size(); i++) if (n[i] == want && !taken(u8(i))) return u8(i);
+    for (bool person : {true, false}) for (size_t i = 0; i < n.size(); i++) if (n[i].empty() != person && !taken(u8(i))) return u8(i);
+    return 0;
+}
+void Session::sit(Member& m, u8 colony) {
+    if (phase_ != Phase::Lobby || !setup_.kept || colony >= setup_.kept || taken(colony)) return;
+    m.seat = colony;
+    tellLobby();
+}
+void Session::choose(u8 colony) {
+    if (phase_ != Phase::Lobby || !setup_.kept) return;
+    if (host_) { sit(members_[0], colony); return; }
+    Writer w = start(Msg::Seat);
+    w.put(colony);
+    link_->send(0, w.out);
+}
 void Session::begin() {
     if (!host_ || phase_ != Phase::Lobby) return;
     tellLobby();
     phase_ = Phase::Loading;
+    for (size_t at = 0; at < kept_.sim.size(); at += kPart) {
+        Writer p = start(Msg::Part);
+        p.block(Bytes(kept_.sim.begin() + std::ptrdiff_t(at), kept_.sim.begin() + std::ptrdiff_t(std::min(at + kPart, kept_.sim.size()))));
+        all(p.out);
+    }
     Writer w = start(Msg::Begin);
+    w.put(digestOf(kept_.sim));
     all(w.out);
 }
 void Session::loaded() {
@@ -87,18 +125,21 @@ void Session::hostData(int peer, Reader r) {
         const u64 rules = r.get<u64>();
         std::string name;
         r(name);
-        const char* no = protocol != kProtocol || rules != rules_ ? "The host has another version of the game" : phase_ != Phase::Lobby ? "That match has already begun" : members_.size() >= 4 ? "That game is full" : nullptr;
+        const char* no = protocol != kProtocol || rules != rules_ ? "The host has another version of the game" : phase_ != Phase::Lobby ? "That match has already begun" : members_.size() >= room() ? "That game is full" : nullptr;
         if (no) { Writer w = start(Msg::Refuse); std::string t = no; w(t); link_->send(peer, w.out); link_->drop(peer); return; }
         name = cleanName(name);
-        const std::string plain = name.substr(0, 12);
+        const std::string asked = name, plain = name.substr(0, 12);
         for (int n = 2; std::any_of(members_.begin(), members_.end(), [&](const Member& m) { return m.name == name; }); n++) name = plain + " " + std::to_string(n);
+        const u8 seat = setup_.kept ? seatFor(name, asked) : u8(0);
         members_.push_back({peer, name, true});
+        members_.back().seat = seat;
         tellLobby();
         return;
     }
     Member* m = member(peer);
     if (!m || m->gone) return;
     if (what == Msg::Ready) m->ready = true;
+    else if (what == Msg::Seat) sit(*m, r.get<u8>());
     else if (what == Msg::Done) {
         m->turn = r.get<u32>();
         if (m->turn > sealed_) throw std::runtime_error("ahead of time");
@@ -107,7 +148,7 @@ void Session::hostData(int peer, Reader r) {
         Command c;
         archive(r, c);
         // Who gave the order is known from where it came, whatever it says itself
-        c.player = u8(m - members_.data());
+        c.player = m->seat;
         if (c.type < CommandType::Move || (c.type > CommandType::Train && c.type != CommandType::Plant && c.type != CommandType::Road && c.type != CommandType::Cargo && c.type != CommandType::Send) || phase_ != Phase::Playing) return;
         if (++m->orders <= 60) open_.push_back(std::move(c));
     } else throw std::runtime_error("unknown");
@@ -118,7 +159,7 @@ void Session::left(int peer) {
     if (phase_ == Phase::Lobby) { members_.erase(members_.begin() + (m - members_.data())); tellLobby(); return; }
     m->gone = true; // the computer takes over, in the same turn for everybody
     Command c;
-    c.type = CommandType::Handover; c.player = u8(m - members_.data()); c.building = 1;
+    c.type = CommandType::Handover; c.player = m->seat; c.building = 1;
     open_.push_back(c);
 }
 bool Session::seal() {
@@ -159,10 +200,20 @@ void Session::guestData(Reader r) {
     case Msg::Lobby:
         if (phase_ != Phase::Joining && phase_ != Phase::Lobby) throw std::runtime_error("late");
         r(me_); archive(r, setup_); names(r, people_);
-        if (me_ >= people_.size() || people_.size() + setup_.computers > 4) throw std::runtime_error("bad lobby");
+        each(r, seats_, 4, [](Reader& a, u8& s) { a(s); });
+        each(r, kept_.names, 4, [](Reader& a, std::string& s) { a(s); if (!s.empty()) s = cleanName(s); });
+        if (me_ >= people_.size() || people_.size() + setup_.computers > 4 || seats_.size() != people_.size() || kept_.names.size() != setup_.kept) throw std::runtime_error("bad lobby");
+        for (size_t i = 0; i < seats_.size(); i++) if (seats_[i] >= room() || std::count(seats_.begin(), seats_.end(), seats_[i]) != 1) throw std::runtime_error("bad lobby");
         phase_ = Phase::Lobby;
         break;
-    case Msg::Begin: if (phase_ != Phase::Lobby) throw std::runtime_error("late"); phase_ = Phase::Loading; break;
+    case Msg::Part: {
+        if (phase_ != Phase::Lobby || !setup_.kept) throw std::runtime_error("late");
+        const Bytes b = r.block(kPart);
+        if (kept_.sim.size() + b.size() > kMostKept) throw std::runtime_error("too much");
+        kept_.sim.insert(kept_.sim.end(), b.begin(), b.end());
+        break;
+    }
+    case Msg::Begin: if (phase_ != Phase::Lobby || r.get<u64>() != digestOf(kept_.sim)) throw std::runtime_error("late"); phase_ = Phase::Loading; break;
     case Msg::Turn: {
         if (phase_ != Phase::Playing || r.get<u32>() != ++sealed_) throw std::runtime_error("a turn is missing");
         if (turns_.size() >= kMaxBuffered) throw std::runtime_error("the host is sending turns faster than the game can play them");
@@ -177,7 +228,7 @@ void Session::guestData(Reader r) {
     }
 }
 void Session::order(Command c) {
-    c.player = me_;
+    c.player = me();
     if (phase_ != Phase::Playing) return;
     if (host_) { open_.push_back(std::move(c)); return; }
     Writer w = start(Msg::Order);

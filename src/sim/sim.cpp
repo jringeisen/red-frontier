@@ -52,6 +52,7 @@ void Sim::queue(Command c) {
 void Sim::execute(const Command& c) {
     if (match_ && (c.player >= colonies_.size() || colonies_[c.player].out)) return;
     if (c.type == CommandType::Handover) {
+        if (c.object) { std::erase_if(brains_, [&](const Brain& b) { return b.player == c.player; }); return; } // somebody is back
         if (match_ && !computer(c.player)) brains_.push_back({c.player, static_cast<u8>(std::min<size_t>(c.building, data_.match.levels.size() - 1)), 0, 0, 0, 0, (u64(tick_) << 8 | c.player) * 0x9E3779B97F4A7C15ull});
         return;
     }

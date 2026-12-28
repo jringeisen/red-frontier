@@ -35,7 +35,7 @@ public:
     enum Action { TakeDown = 100, IdleRovers = 101, Progress = 102, Advance = 103, Train = 104, Rivals = 110, Level = 120, Begin = 130, KeepPlaying = 131, Again = 132, Leave = 133, Volume = 134, Back = 135, MapLess = 136, MapMore = 137, MapRandom = 138, GuideOff = 139, GuideOn = 140, GoalList = 141, CardClose = 151, Tray = 154, MapSize = 155, LandingSkip = 142, LandingRetry, LandingGo, LandingPause, FromEarth, FromLanding, FromMars, VoyagePage, VoyageSkip, PlantKind0 = 160, Cargo0 = 170, Send0 = 174, Study = 200,
         InfoBuilding = 300, InfoTech = 340, InfoIce = 380, InfoRegolith, InfoMetals, InfoPower, InfoOxygen, InfoFood, InfoPeople, InfoSky, InfoRover, InfoSite, InfoAir, InfoMoss, InfoBushes, InfoTrees, InfoDrone, CloseInfo = 399,
         OpenMenu = 500, NewGame, Continue, SharedGame, LoadList, OpenSettings, Resume, SaveNow, QuickSave, ToMain, HostGame, JoinGame, TypeName, TypeAddress, StartShared, PageBack, PageOn, ScrollEdge, FullScreen, DeleteNo, CheckUpdates, AutoUpdates,
-        SetVolume = 530, SetLarge = 535, SetLow = 537, Computers = 540, Slot = 550, SlotDelete = 560, SlotDeleteYes = 570, FoundGame = 580 }; // 1..n: choose that building type
+        SetVolume = 530, SetLarge = 535, SetLow = 537, Computers = 540, Slot = 550, SlotDelete = 560, SlotDeleteYes = 570, FoundGame = 580, KeptShared = 590, Seat0 = 592 }; // 1..n: choose that building type
     struct Rect { float x, y, w, h; };
     enum class Mode { Colony, DrivingOnly, Sandbox, Match };
     struct Setup { i32 rivals = 1, level = 1; bool ask = false, watch = false, menu = false; u64 seed = 1; }; // ask: choose on screen first. watch: the computer plays for you too
@@ -130,7 +130,8 @@ public:
     Settings settings;
     void useHome(const std::string& dir);     // and apply the settings found there
     void keepSettings() const { if (!folder.empty()) (void)settings.save(folder + "/settings.ini"); }
-    void refreshSaves() { saves_ = folder.empty() ? std::vector<SaveInfo>{} : listSaves(folder + "/saves"); }
+    void refreshSaves() { saves_ = folder.empty() ? std::vector<SaveInfo>{} : listSaves(folder + "/saves"); if (together_) std::erase_if(saves_, [](const SaveInfo& s) { return !s.team; }); }
+    bool hostSaved(const std::string& file, u16 port, bool here); // a saved shared game, for everybody to come back to
     bool saveGame(SaveKind kind);
     bool loadGame(const std::string& file);
     void leaveMatch();                        // keeps an automatic copy
@@ -312,6 +313,7 @@ private:
     void readView(const Bytes& b);
     // shared.cpp
     void updateNet(float dt);
+    bool resumeShared();
     float netPace() const;
     bool turnHere();                          // orders of the next step are known
     void turnPlayed();
@@ -544,6 +546,8 @@ private:
     int typing_ = 0, page_ = 0, asked_ = -1;  // asked_: the save about to be deleted
     std::string note_;                        // a sentence on the menu
     std::vector<SaveInfo> saves_;
+    bool together_ = false;                   // the list shows shared games, to go on with together
+    Bytes openedView_;                        // of the saved game this computer hosts
     float sinceSave_ = 0; u32 savedAt_ = 0;
     std::unique_ptr<Session> net_;
     std::unique_ptr<Beacon> beacon_;

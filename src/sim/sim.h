@@ -13,7 +13,7 @@ using UnitId = u32;
 
 enum class CommandType : u8 { Move = 1, Stop = 2, Gather = 3, Build = 4, Place = 5, Demolish = 6,
     Advance = 7, Research = 8, Train = 9, Handover = 10,
-    Plant = 11, Road = 12, Cargo = 13, Send = 14 }; // Send, in a team: units fetch a load of supply building and bring it to the partner's stores object. target: where, building: which PlantKind. Road: building 1 lays a square of road, 0 takes it up. Cargo: object: which airport, building: which supply its planes bring. Handover: the computer runs this colony from now on, building: how well.
+    Plant = 11, Road = 12, Cargo = 13, Send = 14 }; // Send, in a team: units fetch a load of supply building and bring it to the partner's stores object. target: where, building: which PlantKind. Road: building 1 lays a square of road, 0 takes it up. Cargo: object: which airport, building: which supply its planes bring. Handover: the computer runs this colony from now on, building: how well; object 1: a person runs it again.
     // next age; object: which research; object: which garage
 struct Command {
     u32 tick = 0;              // executes at the start of this tick (or as soon as possible)
@@ -27,6 +27,7 @@ struct Command {
 };
 template <class A> void archive(A& a, Command& c); // for Writer and Reader
 template <class A> void archive(A& a, Building& b);
+bool savedByTeam(const std::vector<u8>& save); // a look at the first bytes only
 constexpr u32 kSaveVersion = 9; // from 4, of version 0.5.0, on they can be read
 
 enum class UnitState : u8 { Idle, Moving };

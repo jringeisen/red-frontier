@@ -28,7 +28,25 @@ Bytes Game::writeView() const {
     each(w, known, 4000, [](Writer& a, Building& b) { archive(a, b); });
     auto seen = depositSeen_;
     each(w, seen, 20000, [](Writer& a, std::pair<i32, u32>& d) { a(d.first); a(d.second); });
+    std::vector<std::string> who(names_.begin(), names_.begin() + std::ptrdiff_t(std::min<size_t>(4, sim_.players())));
+    who[me_] = cleanName(settings.name);
+    each(w, who, 4, [](Writer& a, std::string& s) { a(s); });
     return std::move(w.out);
+}
+static std::vector<std::string> readNames(Reader& r) { // versions before did not write them
+    std::vector<std::string> v;
+    if (!r.in.empty()) each(r, v, 4, [](Reader& a, std::string& s) { a(s); if (!s.empty()) s = cleanName(s); });
+    return v;
+}
+static std::vector<std::string> namesIn(const Bytes& view, u8& me) { // without opening the match
+    Reader r{view};
+    r(me);
+    for (int i = 0; i < 4; i++) (void)r.get<i32>();
+    (void)r.get<u32>(); (void)r.get<u8>();
+    for (int n = 0; n < 10; n++) { std::vector<UnitId> ids; each(r, ids, 4000, [](Reader& a, UnitId& id) { a(id); }); }
+    std::vector<Building> known; each(r, known, 4000, [](Reader& a, Building& b) { archive(a, b); });
+    std::vector<std::pair<i32, u32>> seen; each(r, seen, 20000, [](Reader& a, std::pair<i32, u32>& d) { a(d.first); a(d.second); });
+    return readNames(r);
 }
 void Game::readView(const Bytes& b) { // after sim_ has been replaced; throws when it does not fit
     Reader r{b};
@@ -42,6 +60,8 @@ void Game::readView(const Bytes& b) { // after sim_ has been replaced; throws wh
     for (size_t n = 0; n < 10; n++) { std::vector<UnitId> ids; each(r, ids, 4000, [](Reader& a, UnitId& id) { a(id); }); sel_.setGroup(n, std::move(ids)); }
     each(r, shown_, 4000, [&](Reader& a, Building& o) { archive(a, o); if (o.owner >= sim_.players() || o.type >= sim_.data().buildings.size() || o.pos.x < 0 || o.pos.y < 0 || o.pos.x >= kWorldSize || o.pos.y >= kWorldSize) throw std::runtime_error("bad data"); });
     each(r, depositSeen_, 20000, [](Reader& a, std::pair<i32, u32>& d) { a(d.first); a(d.second); });
+    const auto who = readNames(r);
+    if (!net_) for (size_t i = 0; i < who.size(); i++) if (i != me_) names_[i] = who[i]; // shared: the lobby knows better
 }
 bool Game::saveGame(SaveKind kind) {
     sinceSave_ = 0;
@@ -78,11 +98,34 @@ bool Game::loadGame(const std::string& file) {
         return true;
     } catch (const std::runtime_error& e) { note_ = e.what(); return false; }
 }
+bool Game::hostSaved(const std::string& file, u16 port, bool here) {
+    try {
+        SaveFile f = readSave(file);
+        if (!sim_.data().opens(f.rules)) throw std::runtime_error("That game was saved by another version");
+        KeptGame k;
+        try {
+            const Sim s = Sim::load(GameData(sim_.data()), f.sim);
+            if (!s.team()) throw std::runtime_error("alone");
+            k.names = namesIn(f.view, k.mine);
+            k.names.resize(s.players());
+            if (k.mine >= s.players()) throw std::runtime_error("bad data");
+            k.tick = s.tick(); k.seed = s.seed();
+        } catch (const std::runtime_error&) { throw std::runtime_error("The saved game cannot be read"); }
+        k.names[k.mine] = cleanName(settings.name);
+        k.sim = std::move(f.sim);
+        host(port, here);
+        if (!net_) return false;
+        openedView_ = std::move(f.view);
+        net_->resume(std::move(k));
+        return true;
+    } catch (const std::runtime_error& e) { note_ = e.what(); return false; }
+}
 void Game::leaveMatch() {
     if (playing_ && sim_.isMatch() && sim_.tick() > savedAt_ + 20 * kTicksPerSecond && !sim_.colony(me_).out) (void)saveGame(SaveKind::Automatic);
     net_.reset(); beacon_.reset(); ticksLeft_ = 0;
 }
 void Game::toMain() {
+    together_ = false;
     leaveMatch();
     begin();
     playing_ = false; screen_ = Screen::Main;
@@ -101,7 +144,7 @@ void Game::open(Screen s) {
     screen_ = s;
     typing_ = 0; page_ = 0; asked_ = -1; note_.clear();
     placing_ = 0; keys2_ = false; leftDown_ = dragging_ = mapDrag_ = middleDown_ = false; keys_.clear();
-    if (s == Screen::Load || s == Screen::Main) saves_ = folder.empty() ? std::vector<SaveInfo>{} : listSaves(folder + "/saves");
+    if (s == Screen::Load || s == Screen::Main) refreshSaves();
     if (s == Screen::Shared) finder_ = std::make_unique<Finder>();
 }
 void Game::back() {
@@ -109,12 +152,14 @@ void Game::back() {
     finder_.reset();
     screen_ = behind_.empty() ? (playing_ ? Screen::None : Screen::Main) : behind_.back();
     if (!behind_.empty()) behind_.pop_back();
+    if (together_ && screen_ != Screen::Load) { together_ = false; refreshSaves(); }
     if (screen_ == Screen::Shared) finder_ = std::make_unique<Finder>();
     typing_ = 0; asked_ = -1; note_.clear();
 }
 void Game::pressMenu(int a) {
     if (a != SlotDeleteYes && !(a >= SlotDelete && a < SlotDelete + 10)) asked_ = -1;
-    if (a >= Slot && a < Slot + 10) { const size_t i = size_t(page_ * 6 + a - Slot); if (i < saves_.size()) (void)loadGame(saves_[i].file); return; }
+    if (a >= Slot && a < Slot + 10) { const size_t i = size_t(page_ * 6 + a - Slot); if (i < saves_.size()) (void)(together_ ? hostSaved(saves_[i].file, kPort, netHere) : loadGame(saves_[i].file)); return; }
+    if (a >= Seat0 && a < Seat0 + 4 && net_) { net_->choose(u8(a - Seat0)); return; }
     if (a >= SlotDelete && a < SlotDelete + 10) { asked_ = page_ * 6 + a - SlotDelete; return; }
     if (a >= SetVolume && a < SetVolume + 3) { setVolume(a - SetVolume); settings.volume = volume_; keepSettings(); return; }
     if (a == SetLarge || a == SetLarge + 1) { settings.large = a != SetLarge; keepSettings(); return; }
@@ -125,9 +170,10 @@ void Game::pressMenu(int a) {
     case OpenMenu: if ((sim_.isMatch() || escMenu) && screen_ == Screen::None) open(Screen::Pause); break;
     case Resume: screen_ = Screen::None; behind_.clear(); break;
     case NewGame: open(Screen::Start); break;
-    case Continue: if (saves_.empty()) saves_ = folder.empty() ? saves_ : listSaves(folder + "/saves"); if (!saves_.empty()) (void)loadGame(saves_[0].file); break;
+    case Continue: if (saves_.empty()) refreshSaves(); if (!saves_.empty()) (void)loadGame(saves_[0].file); break;
     case SharedGame: open(Screen::Shared); break;
-    case LoadList: open(Screen::Load); break;
+    case LoadList: together_ = false; open(Screen::Load); break;
+    case KeptShared: together_ = true; open(Screen::Load); break;
     case OpenSettings: open(Screen::Settings); break;
     case SaveNow: if (saveGame(SaveKind::Own)) note_ = "Saved"; else note_ = "The game could not be saved"; break;
     case QuickSave: if (!saveGame(SaveKind::Quick)) toast("Nothing was saved"); break;
@@ -139,6 +185,7 @@ void Game::pressMenu(int a) {
     case StartShared:
         if (net_ && net_->hosting() && net_->people().size() > 1) {
             const MatchSetup& m = net_->setup();
+            if (m.kept) { note_.clear(); net_->begin(); break; }
             SimConfig c = cfg_;
             c.seed = m.seed; c.humans = i32(net_->people().size()); c.team = true; c.rivals = c.humans + m.computers - 1; c.level = m.level;
             const size_t room = Sim(GameData(sim_.data()), c).players(); // a rare map has fewer good landing places
@@ -158,7 +205,7 @@ void Game::pressMenu(int a) {
             std::error_code ec;
             const std::string& p = saves_[size_t(asked_)].file;
             std::filesystem::remove(std::filesystem::path(std::u8string(p.begin(), p.end())), ec);
-            saves_ = listSaves(folder + "/saves");
+            refreshSaves();
             while (page_ && size_t(page_) * 6 >= saves_.size()) page_--;
         }
         asked_ = -1;
@@ -274,13 +321,13 @@ void Game::drawMenu(UiCanvas& ui) {
         const bool match = sim_.isMatch(); // otherwise a ready-made base, which cannot be saved
         title(net_ ? "Menu" : "Paused");
         label(56, net_ ? "The match goes on while this is open" : "Map " + num(i64(sim_.seed())) + ", " + num(sim_.tick() / (60 * kTicksPerSecond)) + " min played");
-        const struct { const char* t; int a; } rows[] = {{"Go on playing", Resume}, {net_ ? "Save a copy to play alone" : "Save game", SaveNow}, {"Load game", LoadList}, {"Settings", OpenSettings}, {net_ ? "Leave the match" : "Main menu", ToMain}, {"Quit", Leave}};
+        const struct { const char* t; int a; } rows[] = {{"Go on playing", Resume}, {net_ ? "Save a copy" : "Save game", SaveNow}, {"Load game", LoadList}, {"Settings", OpenSettings}, {net_ ? "Leave the match" : "Main menu", ToMain}, {"Quit", Leave}};
         for (int i = 0; i < 6; i++) menuButton(ui, {x + in, y + (88 + float(i) * 48) * s, full, 40 * s}, rows[i].t, rows[i].a, i == 0, 17 * s, i == 1 ? match && !folder.empty() : i == 2 ? match && !net_ : i != 4 || match);
         if (!match) ui.text(x + in, y + 388 * s, 13.5f * s, kDim, "A base to look around in: nothing is kept");
         else ui.text(x + in, y + 388 * s, 13.5f * s, note_.empty() ? kDim : note_ == "Saved" ? kAccent : kWarn, note_.empty() ? folder.empty() ? "" : "A copy is kept every 5 minutes and when you leave" : note_);
     } else if (list) {
-        title("Load game");
-        if (saves_.empty()) label(90, "Nothing saved yet. During a match: the menu, or F5");
+        title(together_ ? "Continue together" : "Load game");
+        if (saves_.empty()) label(90, together_ ? "No shared game saved yet. A copy is kept every 5 minutes and when you leave one" : "Nothing saved yet. During a match: the menu, or F5");
         for (int i = 0; i < 6 && size_t(page_ * 6 + i) < saves_.size(); i++) {
             const SaveInfo& f = saves_[size_t(page_ * 6 + i)];
             const Rect r{x + in, y + (68 + float(i) * 50) * s, full - 46 * s, 44 * s};
@@ -294,7 +341,7 @@ void Game::drawMenu(UiCanvas& ui) {
             }
             buttons_.push_back({r, Slot + i});
             ui.text(r.x + 12 * s, r.y + 4 * s, 16 * s, kText, "Map " + num(i64(f.seed)) + ", " + f.age + " age");
-            ui.text(r.x + 12 * s, r.y + 24 * s, 13 * s, kDim, num(f.tick / (60 * kTicksPerSecond)) + " min played, " + num(f.people) + " people, " + (f.players > 1 ? num(f.players) + " colonies" : "one colony"));
+            ui.text(r.x + 12 * s, r.y + 24 * s, 13 * s, kDim, num(f.tick / (60 * kTicksPerSecond)) + " min played, " + num(f.people) + " people, " + (f.team ? num(f.players) + " settlements together" : f.players > 1 ? num(f.players) + " colonies" : "one colony"));
             const std::string when = dateText(f.when), kind = f.kind == SaveKind::Automatic ? "Automatic" : f.kind == SaveKind::Quick ? "Quick save (F5)" : "";
             ui.text(r.x + r.w - 12 * s - ui.textWidth(14 * s, when), r.y + (kind.empty() ? 13 : 5) * s, 14 * s, kText, when);
             ui.text(r.x + r.w - 12 * s - ui.textWidth(12.5f * s, kind), r.y + 24 * s, 12.5f * s, kDim, kind);
@@ -337,6 +384,7 @@ void Game::drawMenu(UiCanvas& ui) {
         label(102, "Your name");
         textField(ui, {x + in + 130 * s, y + 94 * s, 220 * s, 34 * s}, settings.name, TypeName, typing_ == TName, 16 * s);
         menuButton(ui, {x + in + 366 * s, y + 94 * s, full - 366 * s, 34 * s}, "Host a game", HostGame, true, 16 * s);
+        menuButton(ui, {x + in + 366 * s, y + 136 * s, full - 366 * s, 34 * s}, "Continue a game", KeptShared, false, 16 * s, !folder.empty());
         label(150, "Games on this network");
         const auto games = finder_ ? finder_->games() : std::vector<Found>{};
         if (games.empty()) ui.text(x + in, y + 182 * s, 15 * s, rgba(0xcdb9ab, 0.6f), "Looking for games" + std::string(size_t(std::fmod(time_ * 2, 4.f)), '.'));
@@ -352,8 +400,22 @@ void Game::drawMenu(UiCanvas& ui) {
         const auto& people = net_->people();
         title(mine ? "Your game" : (people.empty() ? "Shared game" : people[0] + "'s game").c_str());
         if (!note_.empty()) ui.text(x + in, y + 362 * s, 13.5f * s, kWarn, note_);
-        label(58, !mine ? "The host chooses the map and starts the match" : ownAddress_.empty() ? "Others on this network see it under Play with others" : "Others see it under Play with others, or type " + ownAddress_ + (port_ == kPort ? "" : ":" + num(port_)));
-        for (size_t i = 0; i < 4; i++) {
+        label(58, !mine ? m.kept ? "The host opens a saved game and starts it" : "The host chooses the map and starts the match" : ownAddress_.empty() ? "Others on this network see it under Play with others" : "Others see it under Play with others, or type " + ownAddress_ + (port_ == kPort ? "" : ":" + num(port_)));
+        const size_t who[4] = {0, 1, 2, 3};
+        if (m.kept) for (size_t i = 0; i < m.kept; i++) { // the settlements of a saved game, and who has come back to them
+            const Rect q{x + in, y + (90 + float(i) * 38) * s, full, 34 * s};
+            const auto& seats = net_->seats();
+            const size_t p = size_t(std::find(seats.begin(), seats.end(), u8(i)) - seats.begin());
+            const bool person = p < people.size(), over = !person && mouse_.x >= q.x && mouse_.x < q.x + q.w && mouse_.y >= q.y && mouse_.y < q.y + q.h;
+            const std::string& had = net_->homes()[i];
+            ui.button(q.x, q.y, q.w, q.h, s, rgba(0xffffff, person ? 0.10f : 0.04f), over);
+            ui.rect(q.x + 5 * s, q.y + 7 * s, 4 * s, 20 * s, rgba(kTeamUi[i]));
+            ui.text(q.x + 18 * s, q.y + 7 * s, 16 * s, person ? kText : kDim, person ? people[p] : had.empty() ? "Computer" : had + " is not here yet");
+            const std::string t = person ? (i == net_->me() ? "You" : p == 0 ? "Host" : "") : "Click to take this settlement";
+            ui.text(q.x + full - 12 * s - ui.textWidth(14 * s, t), q.y + 8 * s, 14 * s, person ? kAccent : kDim, t);
+            if (!person) buttons_.push_back({q, Seat0 + int(i)});
+        }
+        else for (size_t i : who) {
             const float ry = y + (90 + float(i) * 34) * s;
             const bool person = i < people.size(), robot = !person && i < people.size() + m.computers;
             ui.button(x + in, ry, full, 30 * s, s, rgba(0xffffff, person ? 0.10f : 0.04f), false);
@@ -362,6 +424,10 @@ void Game::drawMenu(UiCanvas& ui) {
             if (person) { const std::string t = i == net_->me() ? "You" : i == 0 ? "Host" : ""; ui.text(x + in + full - 12 * s - ui.textWidth(14 * s, t), ry + 6 * s, 14 * s, kAccent, t); }
         }
         const float half = x + in + 130 * s, g = 8 * s, room = full - 130 * s;
+        if (m.kept) {
+            label(262, "Map " + num(i64(m.seed)) + ", " + num(m.tick / (60 * kTicksPerSecond)) + " min played");
+            label(288, "Computers look after settlements nobody has come back to.");
+        } else {
         label(246, "Computer partners");
         for (int i = 0; i < 4; i++) menuButton(ui, {half + float(i) * (room + g) / 4, y + 238 * s, (room + g) / 4 - g, 34 * s}, i ? num(i) : "None", Computers + i, m.computers == i, 15 * s, mine && size_t(i) + people.size() <= 4);
         label(288, "Their skill");
@@ -373,6 +439,7 @@ void Game::drawMenu(UiCanvas& ui) {
         ui.text(half + 90 * s - ui.textWidth(17 * s, map) / 2, y + 328 * s, 17 * s, kText, map);
         menuButton(ui, {half + 144 * s, y + 322 * s, 36 * s, 34 * s}, "+", MapMore, false, 17 * s, mine);
         menuButton(ui, {half + 192 * s, y + 322 * s, 130 * s, 34 * s}, "Random map", MapRandom, false, 14.5f * s, mine);
+        }
         menuButton(ui, {x + in, y + h - 62 * s, 130 * s, 42 * s}, "Leave", Back, false, 16 * s);
         const bool go = mine && people.size() > 1;
         menuButton(ui, {x + in + 138 * s, y + h - 62 * s, full - 138 * s, 42 * s}, go ? "Start" : mine ? "Waiting for somebody to join" : "Waiting for the host to start", StartShared, go, 17 * s, go);
