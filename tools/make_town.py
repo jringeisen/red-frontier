@@ -293,4 +293,4 @@ def street_lamp(): # its arm reaches out along -Y, over the street
 mat("zincflat", (0.36, 0.37, 0.38), 0.5, 0.4, 0, "panel"); M["teamcar"] = material("team", (0.9, 0.35, 0.08), 0.3)
 
 ALL = ["home_villas", "home_flats", "city_lander", "city_greenhouse", "city_storage", "city_battery", "city_refinery", "city_garage", "city_lab", "street_lamp"]
-build(only or ALL, (PRE + "/" if only else OUT) + "town.glb")
+if only != ["library"]: build(only or ALL, (PRE + "/" if only else OUT) + "town.glb")

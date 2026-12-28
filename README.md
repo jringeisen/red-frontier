@@ -523,6 +523,7 @@ notice stays with it. That covers everything made for this game: code, models, s
 | Habitat dome, storage and town houses with real-looking surfaces | Made for this game, `tools/make_real.py` (takes the place of the older models with the same names) | - |
 | All other buildings of the Mars base with real-looking surfaces | Made for this game, `tools/make_base.py` (reuses the parts of `make_real.py`) | - |
 | City buildings, homes and street lamps with real-looking surfaces | Made for this game, `tools/make_town.py` (reuses the parts of `make_base.py`) | - |
+| Marina, jetty, fishing boats, airport and planes with real-looking surfaces | Made for this game, `tools/make_port.py` (reuses the parts of `make_town.py`) | - |
 | Airport, planes and the menu picture | Made for this game, `tools/make_airport.py` (after `make_marina.py`) | - |
 | Houses, people in everyday clothes, and the menu picture of the homes | Made for this game, `tools/make_city.py` (after `make_buildings.py`) | - |
 | Moss, bushes and trees outdoors | Made for this game, `tools/make_plants.py` | - |
