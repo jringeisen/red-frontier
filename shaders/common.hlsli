@@ -14,7 +14,7 @@ cbuffer Frame : register(b0, space1)
     float4 skyLow;    // sky at the horizon. w: strength of the glow round the sun
     float4 skyHigh;   // sky overhead. w: stars
     float4 ambient;   // light from all around, 1 in daylight. w: storm
-    float4 place;     // x: 0 on Mars, 1 on Earth or in space: no red dust, white smoke. z: 0 to 1, paved ways are city streets
+    float4 place;     // x: 0 on Mars, 1 on Earth or in space: no red dust, white smoke. z: 0 to 1, paved ways are city streets. w: above 0 for the pictures of the menus
     float4 lightArea; // map of lamp light: centre x,z, 1/half size, strength (0 by day)
     float4 life;      // clouds, rain, wet ground, lightning; all 0 on the red Mars
     float4 life2;     // xy: wind, z: air

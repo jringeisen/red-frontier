@@ -6,7 +6,7 @@
 #include <glm/gtx/quaternion.hpp>
 
 namespace rf {
-static constexpr float kSize = 0.85f, kArm = 1.42f, kHub = 1.62f, kRoof = 8.5f; // roofs count up to here: antennas are thin. Arm and hub as in tools/make_drone.py
+static constexpr float kSize = kDroneSize, kArm = kDroneArm, kHub = kDroneHub, kRoof = 8.5f; // roofs count up to here: antennas are thin
 
 // What a drone stands on or hovers over: the ground, a landing place on its pad, a roof
 float Game::under(glm::vec2 p, bool landing) {

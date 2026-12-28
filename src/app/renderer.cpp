@@ -369,7 +369,7 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
     f.sunDir = glm::vec4(glm::normalize(sky.sunDir), 0);
     f.sunColor = glm::vec4(sky.sun, 0);
     f.misc = {sky.haze, 1.f / float(rw_), 1.f / float(rh_), sky.exposure};
-    f.skyLow = glm::vec4(sky.low, sky.glow); f.skyHigh = glm::vec4(sky.high, sky.stars); f.ambient = glm::vec4(sky.ambient, sky.storm); f.place = {back.kind > 0 ? 1.f : 0.f, back.fire, alive ? streets : 0, 0};
+    f.skyLow = glm::vec4(sky.low, sky.glow); f.skyHigh = glm::vec4(sky.high, sky.stars); f.ambient = glm::vec4(sky.ambient, sky.storm); f.place = {back.kind > 0 ? 1.f : 0.f, back.fire, alive ? streets : 0, studio};
     f.lightArea = {cam.focus.x, cam.focus.y, 1.f / std::clamp(cam.dist * 2.4f + 50, 80.f, 800.f), lamps.empty() ? 0.f : air.lamps};
     if (alive) { f.life = {now_.cloud, now_.rain, wet_, flash_}; f.life2 = {5.6f, 2.4f, now_.air, 0}; } // wind in m/s
     fitShadow(cam, g, f);
@@ -540,7 +540,7 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
     }
     { // World
         SDL_GPUColorTargetInfo ct{};
-        ct.texture = msColor_; ct.load_op = SDL_GPU_LOADOP_DONT_CARE; ct.store_op = SDL_GPU_STOREOP_RESOLVE; ct.resolve_texture = hdr_; ct.cycle = true; ct.cycle_resolve_texture = true;
+        ct.texture = msColor_; ct.load_op = studio > 0 ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_DONT_CARE; if (studio > 1) ct.clear_color = {2, 2, 2, 1}; ct.store_op = SDL_GPU_STOREOP_RESOLVE; ct.resolve_texture = hdr_; ct.cycle = true; ct.cycle_resolve_texture = true;
         SDL_GPUDepthStencilTargetInfo dt{};
         dt.texture = msDepth_; dt.clear_depth = 0; dt.load_op = SDL_GPU_LOADOP_CLEAR; dt.store_op = SDL_GPU_STOREOP_DONT_CARE; dt.cycle = true;
         dt.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE; dt.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
@@ -576,7 +576,7 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
             SDL_PushGPUFragmentUniformData(cb, 1, &u, sizeof u);
             SDL_BindGPUFragmentSamplers(rp, 0, few, 2);
         }
-        SDL_DrawGPUPrimitives(rp, 3, 1, 0, 0);
+        if (studio <= 0) SDL_DrawGPUPrimitives(rp, 3, 1, 0, 0);
         SDL_BindGPUGraphicsPipeline(rp, pDecal_);
         if (trackUsed_ && mars) {
             SDL_GPUBufferBinding vb{trackVb_, 0}, ib{trackIb_, 0};
@@ -633,7 +633,7 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
         const glm::vec2 s(bloomSize_[i + 1]);
         full(pUp_, bloom_[i], {bloom_[i + 1]}, {1 / s.x, 1 / s.y, 0, 0}, SDL_GPU_LOADOP_LOAD);
     }
-    full(pPost_, final_, {hdr_, bloom_[0]}, {0.74f * air.exposure, 0, 0, 0}, SDL_GPU_LOADOP_DONT_CARE);
+    full(pPost_, final_, {hdr_, bloom_[0]}, {0.74f * air.exposure, studio > 0 ? 1.f : 0.f, 0, 0}, SDL_GPU_LOADOP_DONT_CARE);
     if (showUi && !ui.verts.empty()) {
         SDL_GPUColorTargetInfo ct{};
         ct.texture = final_; ct.load_op = SDL_GPU_LOADOP_LOAD; ct.store_op = SDL_GPU_STOREOP_STORE;
@@ -672,6 +672,7 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
     return nullptr;
 }
 
+std::vector<uint8_t> Renderer::pixels() const { return gpu.readback(final_, w_, h_); }
 bool Renderer::screenshot(const std::string& path) const { return final_ && Gpu::writePng(path, gpu.readback(final_, w_, h_), w_, h_); }
 
 void Renderer::shutdown() { gpu.shutdown(); } // the device owns everything created from it

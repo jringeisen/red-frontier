@@ -42,6 +42,7 @@ float3 rough3(float3 n, float3 wp, float h) {
 float4 main(float4 sp : SV_Position, float3 wp : TEXCOORD0, float3 n : TEXCOORD1, float4 color : TEXCOORD2, float4 mat : TEXCOORD3, float3 tint : TEXCOORD4, float3 lp : TEXCOORD5, float3 ln : TEXCOORD6, float4 ex : TEXCOORD7) : SV_Target0 {
 #ifndef ROVER
     if (lp.y > ex.x) discard;                             // not built yet
+    if (place.w > 0.0 && lp.y < -0.15) discard;           // foundations do not belong in a picture
 #endif
     n = normalize(n);
     float3 base = color.rgb * color.rgb;                  // stored as square root

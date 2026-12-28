@@ -23,7 +23,7 @@ public:
     SDL_GPUTexture* texture2D(SDL_GPUTextureFormat fmt, uint32_t w, uint32_t h, const std::vector<const void*>& layers,
                               uint32_t bytesPerPixel, bool mips, bool forceArray = false) const;
     std::vector<uint8_t> readback(SDL_GPUTexture* tex, uint32_t w, uint32_t h) const; // RGBA8 only
-    static bool writePng(const std::string& path, const std::vector<uint8_t>& rgba, uint32_t w, uint32_t h);
+    static bool writePng(const std::string& path, const std::vector<uint8_t>& rgba, uint32_t w, uint32_t h, bool clear = false); // clear: keeps what is see-through
 
     SDL_GPUDevice* dev = nullptr;
     SDL_Window* win = nullptr;

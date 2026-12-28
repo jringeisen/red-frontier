@@ -511,22 +511,23 @@ notice stays with it. That covers everything made for this game: code, models, s
 | Ground and rock textures: `gravelly_sand`, `sandy_gravel_02`, `red_laterite_soil_stones`, `cliff_side` | https://polyhaven.com/textures | CC0 |
 | Building textures: `blue_metal_plate`, `box_profile_metal_sheet`, `concrete_wall_008`, `red_brick`, `white_stucco`, `roof_slates_03`, `concrete_pavement` | https://polyhaven.com/textures | CC0 |
 | Interface font image, made from Inter | https://rsms.me/inter, copy shipped with Blender | SIL Open Font License 1.1, text in `assets/ui/OFL-1.1.txt`. Copyright The Inter Project Authors |
+| Menu pictures of the buildings, piles and the drone | Taken of the game's own models by the game: `red_frontier --icons assets/ui/icons.png`. Run it last: several of the scripts below still write their old pictures into that file | - |
 | App icon and install window | Made for this game (text in Inter), `tools/make_icon.py`, `tools/make_dmg_background.swift` | - |
 | All sounds | Made for this game, `tools/make_sounds.py` | - |
 | Rock models | Made for this game, `tools/make_models.py` | - |
 | Rovers, dump trucks, space suits and people in everyday clothes | Made for this game, `tools/make_living.py` (reuses the parts of `make_port.py`) | - |
 | Rocket, launch tower, city blocks, oil pump, dead tree | Made for this game, `tools/make_earth.py` | - |
 | Earth, Mars, sky, clouds and stars | Calculated while playing, `shaders/earth.frag.hlsl` | - |
-| Drone, drone pad and their menu pictures | Made for this game, `tools/make_drone.py` (run it after `make_buildings.py`: both write `assets/ui/icons.png`) | - |
-| Water pump and its menu picture | Made for this game, `tools/make_pump.py` (after `make_buildings.py`) | - |
-| Town hall, farm, factory and the other city buildings, street lamps, and their menu pictures | Made for this game, `tools/make_modern.py` (after `make_city.py`) | - |
-| Marina, jetty, fishing boat and the menu picture | Made for this game, `tools/make_marina.py` (after `make_modern.py`) | - |
+| Drone and drone pad, first versions | Made for this game, `tools/make_drone.py` (after `make_buildings.py`) | - |
+| Water pump | Made for this game, `tools/make_pump.py` (after `make_buildings.py`) | - |
+| Town hall, farm, factory and the other city buildings, street lamps, first versions | Made for this game, `tools/make_modern.py` (after `make_city.py`) | - |
+| Marina, jetty and fishing boat, first versions | Made for this game, `tools/make_marina.py` (after `make_modern.py`) | - |
 | Habitat dome, storage and town houses with real-looking surfaces | Made for this game, `tools/make_real.py` (takes the place of the older models with the same names) | - |
 | All other buildings of the Mars base with real-looking surfaces | Made for this game, `tools/make_base.py` (reuses the parts of `make_real.py`) | - |
 | City buildings, homes and street lamps with real-looking surfaces | Made for this game, `tools/make_town.py` (reuses the parts of `make_base.py`) | - |
 | Marina, jetty, fishing boats, airport and planes with real-looking surfaces | Made for this game, `tools/make_port.py` (reuses the parts of `make_town.py`) | - |
 | Ice, regolith and ore, the pieces people carry, and the cargo drone with its grab, with real-looking surfaces | Made for this game, `tools/make_outdoors.py` (reuses the parts of `make_living.py`) | - |
-| Airport, planes and the menu picture | Made for this game, `tools/make_airport.py` (after `make_marina.py`) | - |
-| Houses, and the menu picture of the homes | Made for this game, `tools/make_city.py` (after `make_buildings.py`) | - |
+| Airport and planes, first versions | Made for this game, `tools/make_airport.py` (after `make_marina.py`) | - |
+| Houses, first versions | Made for this game, `tools/make_city.py` (after `make_buildings.py`) | - |
 | Moss, bushes and trees outdoors | Made for this game, `tools/make_plants.py` | - |
-| Lander, buildings, meteor, lamps, mast, plants, deposits, carried rocks, pipes, key-site mast and menu pictures | Made for this game, `tools/make_buildings.py` | - |
+| Lander, buildings, meteor, lamps, mast, plants, deposits, carried rocks, pipes, key-site mast, and the flat symbols of the menus | Made for this game, `tools/make_buildings.py` | - |

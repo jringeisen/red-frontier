@@ -138,9 +138,9 @@ std::vector<uint8_t> Gpu::readback(SDL_GPUTexture* tex, uint32_t w, uint32_t h) 
     return out;
 }
 
-bool Gpu::writePng(const std::string& path, const std::vector<uint8_t>& rgba, uint32_t w, uint32_t h) {
+bool Gpu::writePng(const std::string& path, const std::vector<uint8_t>& rgba, uint32_t w, uint32_t h, bool clear) {
     std::vector<uint8_t> opaque = rgba;
-    for (size_t i = 3; i < opaque.size(); i += 4) opaque[i] = 255;
+    if (!clear) for (size_t i = 3; i < opaque.size(); i += 4) opaque[i] = 255;
     return stbi_write_png(path.c_str(), int(w), int(h), 4, opaque.data(), int(w * 4)) != 0;
 }
 

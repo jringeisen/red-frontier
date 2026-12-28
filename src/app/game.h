@@ -22,6 +22,7 @@
 
 namespace rf {
 // Colours of the colonies: paint, and on the interface
+constexpr float kDroneSize = 0.85f, kDroneArm = 1.42f, kDroneHub = 1.62f; // where the rotors sit, as in tools/make_outdoors.py
 inline const glm::vec3 kTeam[4] = {{0.030f, 0.125f, 0.42f}, {0.62f, 0.05f, 0.035f}, {0.75f, 0.52f, 0.04f}, {0.30f, 0.08f, 0.50f}};
 constexpr uint32_t kTeamUi[4] = {0x62a8ff, 0xff6a55, 0xffcc44, 0xc08cff};
 inline const char* const kColony[4] = {"Blue colony", "Red colony", "Yellow colony", "Purple colony"};

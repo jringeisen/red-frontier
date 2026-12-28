@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <filesystem>
 using namespace rf;
+namespace rf { int makeIcons(Renderer& r, const std::string& assets, const std::string& file); } // icons.cpp
 
 static std::string findDir(const char* name) { // next to the program (inside the app: its Resources), else the source folder
     const char* base = SDL_GetBasePath();
@@ -19,7 +20,7 @@ using Clock = std::chrono::steady_clock;
 static double msSince(Clock::time_point a) { return std::chrono::duration<double, std::milli>(Clock::now() - a).count(); }
 
 struct Options {
-    u64 seed = 1; int units = 0; uint32_t w = 0, h = 0; std::string playtest, shot; bool bench = false, debug = false, hud = true;
+    u64 seed = 1; int units = 0; uint32_t w = 0, h = 0; std::string playtest, shot, icons; bool bench = false, debug = false, hud = true;
     float cx = -1, cz = -1, dist = 0, yaw = 0.55f; float run = 0, seconds = 0; int part = -1; bool mute = false, host = false; std::string load, join, home; bool noVsync = false, windowTest = false, storm = false, crews = false; float time = -1, meteor = -99; int base = 0; float scale = 0; /* 0: automatic */ int rivals = -1, level = -1, grow = 0, green = 0; float rain = 0;
 };
 static void usage() {
@@ -29,6 +30,7 @@ static void usage() {
               "  --playtest DIR      play automatically, save pictures in DIR\n"
               "  --bench             measure speed (add --units 500 --size 3456x2234)\n"
               "  --shot FILE.png     draw one picture and quit; with --cam X,Z,DISTANCE,TURN --run SECONDS --no-hud\n"
+              "  --icons FILE.png    make the menu pictures of the buildings anew from their models\n"
               "  --base N            a ready-made base of N buildings, to look around in (also for --shot and --bench)\n"
               "  --crews             with --bench --base: everyone is out gathering\n"
               "  --time T --storm    light for --shot and --bench: 0 sunrise, 1 sunset, 2 the next sunrise\n"
@@ -224,6 +226,7 @@ int main(int argc, char** argv) {
         else if (a == "--playtest") o.playtest = next();
         else if (a == "--bench") o.bench = true;
         else if (a == "--shot") o.shot = next();
+        else if (a == "--icons") o.icons = next();
         else if (a == "--no-hud") o.hud = false;
         else if (a == "--run") o.run = float(std::atof(next()));
         else if (a == "--size") { if (std::sscanf(next(), "%ux%u", &o.w, &o.h) != 2) { usage(); return 2; } }
@@ -254,7 +257,7 @@ int main(int argc, char** argv) {
         else if (a == "--gpu-debug") o.debug = true;
         else { usage(); return a == "--help" ? 0 : 2; }
     }
-    const bool headless = o.bench || !o.playtest.empty() || !o.shot.empty();
+    const bool headless = o.bench || !o.playtest.empty() || !o.shot.empty() || !o.icons.empty();
     if (headless) SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1");
     SDL_SetHint(SDL_HINT_MAC_CTRL_CLICK_EMULATE_RIGHT_CLICK, "1");
     SDL_SetAppMetadata("Red Frontier", RF_VERSION, "redfrontier");
@@ -266,6 +269,9 @@ int main(int argc, char** argv) {
         if (!o.playtest.empty()) {
             std::filesystem::create_directories(o.playtest);
             code = runPlaytest(r, o.seed, o.playtest, findDir("assets"), findDir("data"), o.w ? o.w : 1920, o.h ? o.h : 1200, o.part >= 0);
+        } else if (!o.icons.empty()) {
+            r.init(nullptr, o.debug, findDir("assets"), Ground{});
+            code = makeIcons(r, findDir("assets"), o.icons);
         } else if (o.bench) code = bench(r, o);
         else if (!o.shot.empty() && !(o.base && o.seconds > 0)) {
             Game g(findDir("data"), o.seed, o.units, o.base ? Game::Mode::Sandbox : o.rivals >= 0 ? Game::Mode::Match : Game::Mode::Colony, {}, {std::max(0, o.rivals), o.level < 0 ? 1 : o.level, false, o.grow > 0});

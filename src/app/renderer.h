@@ -77,6 +77,7 @@ public:
     void setGround(const Ground& g);  // another map; draws must be given the ground set last
     u64 groundMade() const { return groundMade_; }
     bool contactShade = true;             // soft shade where things meet
+    float studio = 0;                     // above 0: nothing behind the models but black (1) or white (2), for icons.cpp
     float renderScale = 1; // size of the 3D picture relative to the window; the interface stays full size
 
     // Per frame
@@ -120,6 +121,7 @@ public:
     // Returns a fence when asked, for timing.
     SDL_GPUFence* draw(const Camera& cam, const Ground& ground, uint32_t w, uint32_t h, float time, bool present, bool wantFence = false);
     bool screenshot(const std::string& path) const; // of the last frame drawn
+    std::vector<uint8_t> pixels() const;            // the same, RGBA from the top left
     const RenderStats& stats() const { return stats_; }
     Gpu gpu;
 
