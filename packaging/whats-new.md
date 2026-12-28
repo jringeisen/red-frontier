@@ -1,11 +1,14 @@
-## New in 0.7.0: A more realistic Mars
+## New in 0.8.0: From Earth to Titan
 
-**Before you update:** your saved games from 0.5.0 and 0.6.0 still open. For matches with others, everybody should have the same version.
+**Before you update:** your saved games from 0.5.0 to 0.7.0 still open, but games you save in 0.8.0 do not open in older versions. To play together, everybody needs 0.8.0.
 
-The rules are the same as in 0.6.0. This version is about how the game looks.
+The game now has a story from beginning to end, and you always know what to do next.
 
-- **New models for almost everything:** the Mars base, the city, the marina and the airport, with real surfaces of metal, concrete, brick and plaster. Trees, trucks, people, drones, ice, ore and farm fields are new too, and so are the pictures in the build menu.
-- **Rivers that flow naturally:** they begin as thin brooks high in the valleys, join up and grow wider on the way down, and flow on beyond the edge of the map.
-- **A cleaner interface:** panels and buttons are softer and easier to read, research shows its progress in a slim bar, and the result screen has more room.
-- **For slower computers:** the new models take more work to draw. If the game does not run smoothly, choose "Graphics: Low, faster" in Settings.
-- The rocket and the ship to Mars still have their old look.
+- **Six chapters:** a line at the top left shows your next goal and why it matters. The years go by from 2091 while the red planet turns green. Older saved games find their place in the story by themselves.
+- **A real city:** build schools, clinics and orchards. Without them a large city stops growing, but nobody dies or leaves.
+- **The Space age:** with 200 people you can build a launch site. Fill the ship with metal, fuel, food and a crew of four.
+- **The launch to Titan:** you choose the moment and fly the ship up from your own city. If you lose the path, simply try again. After the ending you can keep building on Mars.
+- **Shared games are now one team:** everybody has a settlement of their own, and you settle Mars together. Send each other supplies, help to build, and share one ship. Computers can join as partners.
+- **Go on another day:** the host opens a saved team game, and everybody gets their own settlement back.
+- **Without rivals nobody wins any more:** the old victories are milestones, and the game goes on. Matches against computer rivals are won as before.
+- The rocket and the ship to Mars have a new, more realistic look.

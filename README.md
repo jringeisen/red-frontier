@@ -21,6 +21,8 @@ and matches for 2 to 4 people over a network. There is no music. The Mac app of 
 
 ![The launch from Earth](screenshots/launch.png)
 
+![The ship to Titan leaves a green Mars](screenshots/titan.png)
+
 ![A match](screenshots/match.png)
 
 ![A meteor strikes](screenshots/meteor.png)
@@ -404,6 +406,9 @@ Eight were won by air, two by people. Nobody died in any of them. Moss could be 
 
 ### Speed
 
+Version 0.8.0 against version 0.7.0, measured in turn on an M2 Max at 2880x1800 with 500 rovers on a green Mars: the same within 2%
+(80 to 172 frames/s from near to far). The launch from a full-size city takes 5.3 ms a frame on average, 6.9 ms for the slowest 1%.
+
 Version 0.7.0 against version 0.6.0, measured in turn on an M2 Max at 2880x1800: the more detailed models make a frame take 9 to 35% longer.
 500 driving rovers run at 88 to 225 frames/s from near to far, a base of 14 buildings with crews at 144 to 203, and 500 trucks in a forest at 81 to 175.
 
@@ -481,7 +486,7 @@ models sooner. The rules of the game stay the same. The heaviest scene, 500 truc
 - The computer players rarely win by key sites; you can.
 - A building that has stopped at a limit (too little ice, or full stores) waits for 5 units more, or 5% room, before it goes on.
   Before, it switched up to 16 times a second and the numbers flickered.
-- Saved games of version 0.5.0 can be loaded, those of 0.4.0 and earlier cannot. Games saved in 0.6.0 or 0.7.0 do not open in 0.5.0; those two open each other's. Games saved by this version do not open in any older one, and it opens those of 0.5.0 to 0.7.0. Both sides of a shared match need the same version.
+- Saved games of version 0.5.0 can be loaded, those of 0.4.0 and earlier cannot. Games saved in 0.6.0 or 0.7.0 do not open in 0.5.0; those two open each other's. Games saved in 0.8.0 do not open in any older version, and it opens those of 0.5.0 to 0.7.0. Both sides of a shared match need the same version.
 - Damaged buildings wait for you to send rovers; only rovers that have just finished a building nearby go on to them by
   themselves. The computer players send theirs.
 - The computer players may build a nuclear reactor, but in six matches looked at none ever did.
@@ -532,7 +537,7 @@ models sooner. The rules of the game stay the same. The heaviest scene, 500 truc
 - The Mac app on any other Mac, or on a macOS older than 27.2 (it is built for 13 and newer, and the compiler checks that).
 - Starting the signed app on somebody else's Mac. Versions 0.2.0 to 0.7.0 are signed and passed Apple's check, and macOS accepts
   a copy marked as downloaded on the Mac that made it.
-- An installed 0.6.0 replacing itself with 0.7.0. From 0.4.0 to 0.5.0 it worked on one Mac. The files online are checked: signed, and the same as here.
+- An installed 0.7.0 replacing itself with 0.8.0. From 0.4.0 to 0.5.0 and from 0.6.0 to 0.7.0 it worked on one Mac.
 - Automatic resolution and the low graphics on a machine slow enough to need them. The switching itself is tested.
 - The playtest with clicks builds its colony under a calm afternoon sky; it sees night and a storm on a
   ready-made base with a shortened day. The real day and storms were played by commands only.
