@@ -47,7 +47,7 @@ void Sim::foundMatch(const SimConfig& cfg, size_t far) {
             bool taken = false; // the test below knows nothing yet of a colony that does not exist
             for (const Building& o : buildings_) taken = taken || dist(o.pos, p) < 60 * kMetre;
             i32 lo = INT32_MAX, hi = INT32_MIN;
-            for (i32 j = b.y; j <= b.y + b.size; j++) for (i32 i = b.x; i <= b.x + b.size; i++) { lo = std::min(lo, terrain_.vertex(i, j)); hi = std::max(hi, terrain_.vertex(i, j)); }
+            for (i32 j = b.y; j <= b.y + b.h; j++) for (i32 i = b.x; i <= b.x + b.w; i++) { lo = std::min(lo, terrain_.vertex(i, j)); hi = std::max(hi, terrain_.vertex(i, j)); }
             for (const Deposit& d : deposits_) taken = taken || dist(d.pos, p) < half + 24 * kMetre;
             if (!taken && hi - lo <= data_.colony.flat && roomy(p, data_.buildings[0].size / 2 + 2)) { at = p; break; }
         }

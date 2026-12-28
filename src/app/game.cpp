@@ -251,7 +251,7 @@ void Game::tickViews() {
         for (const Building& b : sim_.buildings()) plants += b.owner == me_ && b.done && done(sim_.typeOf(b));
         if (plants) say(plants > 1 ? "The atmosphere plants shut down: their crews are free for other work" : "The atmosphere plant shuts down: its crew is free for other work");
     }
-    if (sim_.hasColony()) { tickResidents(); tickBoats(); }
+    if (sim_.hasColony()) { tickResidents(); tickBoats(); tickPlanes(); }
 }
 
 void Game::update(float dt) {
@@ -447,7 +447,7 @@ void Game::render(Renderer& r, bool present) {
     drawLiving(r);
     if (voyage_) { drawMeteors(r); drawVoyage(r); }
     else if (flight_) { drawBase(r); drawFlight(r); drawMeteors(r); }
-    else if (sim_.hasColony()) { drawTown(r); drawBase(r); drawPlanting(r); drawCrews(r); drawResidents(r); drawBoats(r); drawDrones(r); drawSites(r); drawMeteors(r); }
+    else if (sim_.hasColony()) { drawTown(r); drawBase(r); drawPlanting(r); drawCrews(r); drawResidents(r); drawBoats(r); drawPlanes(r); drawDrones(r); drawSites(r); drawMeteors(r); }
     if (air_.lamps > 0 && !coming()) drawLamps(r);
     if (!coming()) for (size_t i = 0; i < views_.size(); i++) {
         const View& v = views_[i];

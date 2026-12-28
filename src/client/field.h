@@ -5,6 +5,8 @@
 
 namespace rf {
 constexpr u8 kLayRoad = kPlantKinds, kLiftRoad = kPlantKinds + 1; // go on after the kinds of plants
+constexpr u8 kRainCloud = 0; // drawn like them, and must keep a number of its own
+static_assert(kRainCloud != Moss && kRainCloud != Bushes && kRainCloud != Trees && kRainCloud != kLayRoad && kRainCloud != kLiftRoad);
 struct Field {
     std::vector<i32> open;                   // squares where it can be planted, the nearest to the start first
     std::vector<i32> shut;                   // roads only: squares on the way where none can lie

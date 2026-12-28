@@ -44,7 +44,7 @@ std::vector<std::string> Game::factsOf(const BuildingType& t) const {
     if (t.foodMake) f.push_back("makes " + num(t.foodMake) + " food/min");
     if (t.solar) f.push_back(num(t.solar) + " kW in sunlight");
     if (t.battery) f.push_back("holds " + num(t.battery) + " kW for a minute");
-    if (t.arrivePct) f.push_back("arrivals " + num(t.arrivePct) + "% faster");
+    if (t.arrivePct) f.push_back(t.airport ? "brings people twice as fast as a landing pad" : "arrivals " + num(t.arrivePct) + "% faster");
     if (t.heat) f.push_back("+" + num(t.heat) + " kW at night");
     if (t.powerMake) f.push_back("makes " + num(t.powerMake) + " kW");
     if (t.powerUse) f.push_back("uses " + num(t.powerUse) + " kW");
@@ -60,6 +60,14 @@ std::vector<std::string> Game::boatFacts(const Building& b) const { // for the c
     const i32 feeds = sim_.lakeFeeds(h->lake), there = sim_.lakeBoats(h->lake);
     return {num(h->boats) + " of " + num(c.boatMost) + " boats", num(c.boatFood) + " food/min each", "uses " + num(sim_.typeOf(b).powerUse) + " kW",
         "lake feeds " + num(feeds) + (feeds == 1 ? " boat, " : " boats, ") + num(there) + " there"};
+}
+
+std::vector<std::string> Game::flightFacts(const Building& b) const { // for the card of an airport
+    const ColonyParams& c = sim_.data().colony;
+    const Colony& own = sim_.colony(b.owner);
+    const i32 n = sim_.waiting(b.owner), homes = std::max(0, own.housing - own.people);
+    std::string who = n ? num(n) + (n == 1 ? " person waits for the plane" : " people wait for the plane") : homes ? "nobody waits for the plane yet" : "no free homes: nobody can come";
+    return {who, "uses " + num(sim_.typeOf(b).powerUse) + " kW", "cargo planes bring " + num(c.flightCargo) + " every " + num(c.flightTicks * 2 / kTicksPerSecond / 60) + " min of:"};
 }
 
 Game::Card Game::cardFor(int topic) const {
@@ -90,6 +98,11 @@ Game::Card Game::cardOf(int topic) const {
             for (size_t r = 0; r < kResources; r++) if (c.boatCost[r]) price += (price.empty() ? "" : " and ") + num(c.boatCost[r]) + " " + kLower[r];
             k.facts.push_back("A boat costs " + price);
             k.facts.push_back("A lake feeds one boat for every " + num(i64(c.boatWater) * (kCellSize / kMetre) * (kCellSize / kMetre)) + " square metres of water");
+        }
+        if (t.airport) {
+            k.facts.push_back("A plane brings up to " + num(c.flightSeats) + " people, once a minute, as long as there are free homes");
+            k.facts.push_back("Every " + num(c.flightTicks * 2 / kTicksPerSecond / 60) + " minutes a cargo plane brings " + num(c.flightCargo) + " ice, regolith or metals, free of charge");
+            k.facts.push_back("Planes wait while a dust storm or a thunderstorm blows");
         }
         if (t.garage) for (size_t r = 0; r < kResources; r++) if (c.roverCost[r]) k.facts.push_back("A rover costs " + num(c.roverCost[r]) + " " + kLower[r]);
         return k;

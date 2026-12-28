@@ -102,7 +102,7 @@ controls (H) brings it back.
 | Outpost | Refinery, habitat dome, rover garage, research lab, drone pad, water pump | Trodden yards, lamps along the pipes |
 | Colony | Landing pad (new people come twice as fast), nuclear reactor (150 kW by day, night and storm), four more things to study | Paved streets, a mast with your flag |
 | Terraforming | Atmosphere plant: run it to win | The air of the planet thickens fastest now |
-| City (only once the air is at 100%) | Marina; five more things to study: farms grow 50% more, trucks load 50% more, trucks and drones go 20% faster, homes hold 50% more people, new people come 50% faster | Houses, streets and trucks, as described below |
+| City (only once the air is at 100%) | Marina, airport; five more things to study: farms grow 50% more, trucks load 50% more, trucks and drones go 20% faster, homes hold 50% more people, new people come 50% faster | Houses, streets and trucks, as described below |
 
 6. A **habitat dome** brings new people, one every 45 seconds, while there is oxygen to spare.
    A **refinery** turns regolith into metals; a **storage** is a nearer place to unload and holds more.
@@ -156,6 +156,12 @@ The meter above the build menu shows how far it has come and what the next chang
   jetty. Order up to 3 boats there, as you order trucks: they sail out, fish and come home by themselves, and bring 8 food a minute each.
   A lake feeds one boat for every 1,500 m² of water, shared by all colonies: first come, first served. In dust storms and
   thunderstorms the boats stay in harbour and bring nothing. Nobody needs a marina; computer rivals may build one too. The numbers are in `data/colony.ini`, `[boat]`.
+- An **airport** (City age, one per colony) needs a long, fairly level place of 24 × 80 m; **R** turns it before you put it down. The
+  ground may differ by up to 4 m, and is levelled in the picture only. It costs 600 regolith and 500 metals, uses 30 kW and needs 4 people.
+  New people then come by plane in groups, about twice as fast as with a landing pad, but only as many as you have free homes. In between
+  a cargo plane brings 80 ice, regolith or metals every two minutes, free; choose which on the airport's card. In dust storms and
+  thunderstorms planes wait, and come afterwards. Once an airport works, landing pads rest, use no power and can be taken down, and no new
+  ones can be built. Computer rivals save up for one too. The numbers are in `data/colony.ini`, `[airport]`.
 - After a win, "Keep playing" goes on with the same planet. Alone, 100% is also the moment you win by air, so that is where the houses are seen.
 
 Rain gathers in the low ground. **Rivers** run after the first shower and **lakes** rise step by step; about 60 mm of rain, three or
@@ -321,10 +327,10 @@ macOS may reserve Ctrl+number for switching desktops; Option+number does the sam
 ctest --test-dir build -j 4
 ```
 
-156 tests, two to five minutes on mains power (macOS can slow them several times over on battery): the launch (30 flights by the computer, 400 by imitation players) and the trip, the landing (flown by the computer on 20 maps, and by 400 clumsy imitation players), rules and repeatability, 500 rovers through a gap, 500 rovers across
+168 tests, two to five minutes on mains power (macOS can slow them several times over on battery): the launch (30 flights by the computer, 400 by imitation players) and the trip, the landing (flown by the computer on 20 maps, and by 400 clumsy imitation players), rules and repeatability, 500 rovers through a gap, 500 rovers across
 30 random maps, crews, gathering, placing, building, power, batteries, needs, weather, meteors and repairs, ages, research, drones,
 camera and selection, a graphics check, sound files and mixing, fog, key sites, every way to win and to lose, fair landings on
-16 maps, whole matches between computer colonies at each difficulty, the air, planting, plants that spread, wild grass, dust and rain, lakes and rivers on 60 maps and in whole matches (nobody may drown or be cut off), pumps, fords, marinas and boats (which may not sail over land), playing on after a win, saving and going on
+16 maps, whole matches between computer colonies at each difficulty, the air, planting, plants that spread, wild grass, dust and rain, lakes and rivers on 60 maps and in whole matches (nobody may drown or be cut off), pumps, fords, marinas and boats (which may not sail over land), airports, flights and cargo (planes may not fly through the ground), playing on after a win, saving and going on
 exactly alike, damaged files, shared matches with delays, slow computers, people leaving and nonsense from strangers, a whole opening of 29 minutes on three maps played by commands
 (nobody may be lost), and a playtest that plays by itself with simulated clicks and keys (from landing
 to a small colony with research, then a night and a storm, then meteors, a repair, the reactor, the first steps and all ages, planting and the first rain, lakes, a pump and a ford, then matches with a win, a defeat and a lost colony, then every menu, saving,
@@ -486,7 +492,7 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
   but have not run over a whole long match.
 - Input by hand with a real mouse or trackpad; the playtest feeds in simulated input.
 
-- Whether a marina is worth its price to a person: the numbers were only tried with computer colonies.
+- Whether a marina or an airport is worth its price to a person: the numbers were only tried with computer colonies.
 
 ## Sources and licences
 
@@ -513,6 +519,7 @@ notice stays with it. That covers everything made for this game: code, models, s
 | Water pump and its menu picture | Made for this game, `tools/make_pump.py` (after `make_buildings.py`) | - |
 | Dump truck, town hall, farm, factory and the other city buildings, street lamps, and their menu pictures | Made for this game, `tools/make_modern.py` (after `make_city.py`) | - |
 | Marina, jetty, fishing boat and the menu picture | Made for this game, `tools/make_marina.py` (after `make_modern.py`) | - |
+| Airport, planes and the menu picture | Made for this game, `tools/make_airport.py` (after `make_marina.py`) | - |
 | Houses, people in everyday clothes, and the menu picture of the homes | Made for this game, `tools/make_city.py` (after `make_buildings.py`) | - |
 | Moss, bushes and trees outdoors | Made for this game, `tools/make_plants.py` | - |
 | Lander, buildings, meteor, lamps, mast, plants, deposits, carried rocks, pipes, key-site mast and menu pictures | Made for this game, `tools/make_buildings.py` | - |

@@ -25,6 +25,19 @@ struct Building {
     bool hurt = false;          // hit by a meteor: a building site again until rovers have repaired it
 };
 struct Harbour { u32 building = 0; i32 lake = 0, boats = 0; }; // one for every marina, in the order of the buildings
+// One for every airport, in the order of the buildings. Its clock goes round in two flight times: a cargo plane is
+// unloaded after half of one, planes with people at the end of each. A plane that is on its way always lands.
+enum Flight : u8 { NoFlight, PeopleFlight, CargoFlight };
+constexpr i32 kApproach = 22 * kTicksPerSecond; // from when a plane comes into sight until it is unloaded
+struct Airfield {
+    u32 building = 0;
+    u8 cargo = Metals;             // which Resource
+    i32 clock = 0;
+    u8 coming = NoFlight, was = NoFlight; // the plane on its way, and the one before
+    i32 since = 0;                 // steps since that one was unloaded
+    i32 left(i32 flight) const { return clock < flight / 2 ? flight / 2 - clock : clock < flight ? flight - clock : 2 * flight - clock; } // until the next one is
+    bool cargoNext(i32 flight) const { return clock < flight / 2; }
+};
 struct Colony {
     std::array<i64, kResources> stock{};
     i64 oxygen = 0;
@@ -60,12 +73,14 @@ enum class Placing : u8 { Ok, Outside, Occupied, Uneven, OnDeposit, NeedsIce, To
     RiverBed, NeedsWater,
     AirDone,     // atmosphere plants, once the air can be breathed
     NeedsLake,   // marinas
-    HasRoad, NoRoad, LakeBed }; // for roads
+    HasRoad, NoRoad, LakeBed, // for roads
+    OneAirport, PadOver };
 enum class EventType : u8 { Refused, Finished, DepositEmpty, Arrived, Lost, Lacking, AgeReached, TechDone, RoverBuilt, StormSoon, StormBegan, StormOver, Nightfall,
     MeteorSoon, MeteorFell, Damaged, // sky news has player kNobody: it is for everyone. Damaged: object is the building, player its owner
     SiteTaken, SiteLost, HoldsAll, ColonyOut, GameOver,
     StageReached, RainSoon, RainBegan, RainOver, WaterCame,
-    BoatBuilt }; // for everyone too. WaterCame: object 0 the first lake, 1 the first river. object: which stage; 1 for the first rain ever. detail: thunder. SiteTaken, SiteLost: object: site. GameOver: player is the winner, detail how
+    BoatBuilt,
+    PlaneCame }; // for everyone too. WaterCame: object 0 the first lake, 1 the first river. object: which stage; PlaneCame: object: the airport, detail: how many people. 1 for the first rain ever. detail: thunder. SiteTaken, SiteLost: object: site. GameOver: player is the winner, detail how
 constexpr u8 kNobody = 255;
 constexpr bool forEveryone(EventType t) { return (t >= EventType::StormSoon && t <= EventType::MeteorFell) || (t >= EventType::StageReached && t <= EventType::WaterCame); }
 struct KeySite { Vec2i pos; u8 owner = kNobody, claimant = kNobody; i32 claim = 0; }; // claim: steps the claimant has gathered

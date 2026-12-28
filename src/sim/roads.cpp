@@ -16,14 +16,14 @@ Placing Sim::canRoad(u8 player, bool lay, Vec2i at) const {
     if (roadAt(i)) return Placing::HasRoad;
     bool near = false;
     for (const Building& b : buildings_) {
-        if (const Block o = footprint(b.type, b.pos); o.x < f.x + f.size && o.x + o.size > f.x && o.y < f.y + f.size && o.y + o.size > f.y) return Placing::Occupied;
+        if (footprint(b).meets(f)) return Placing::Occupied;
         near = near || (b.owner == player && b.done && b.linked && dist(b.pos, p) <= data_.climate.reach);
     }
     if (!near) return Placing::TooFarOut;
     if (const Plant& had = plantAt(i); had.kind && had.owner != player) return Placing::Planted;
     if (onRiverBed(f)) return Placing::RiverBed;
     for (const Deposit& d : deposits_) if (d.amount > 0 && dist(d.pos, p) < 9 * kMetre) return Placing::OnDeposit;
-    for (i32 y = f.y; y < f.y + f.size; y++) for (i32 x = f.x; x < f.x + f.size; x++) {
+    for (i32 y = f.y; y < f.y + f.h; y++) for (i32 x = f.x; x < f.x + f.w; x++) {
         const i32 c = Terrain::cellIndex(x, y);
         if (hasWater() && plan_.lakeAt(c) >= 0) return Placing::LakeBed;
         // The ground itself: not whether a truck fits, which also keeps clear of the buildings beside a road
@@ -48,7 +48,7 @@ void Sim::road(const Command& c) {
 }
 void Sim::clearRoads(const Block& f) { // a building goes up here
     if (roads_.empty()) return;
-    for (i32 y = std::max(0, f.y / kCellsIn); y <= std::min(kSide - 1, (f.y + f.size - 1) / kCellsIn); y++) for (i32 x = std::max(0, f.x / kCellsIn); x <= std::min(kSide - 1, (f.x + f.size - 1) / kCellsIn); x++) roads_[static_cast<size_t>(y * kSide + x)] = 0;
+    for (i32 y = std::max(0, f.y / kCellsIn); y <= std::min(kSide - 1, (f.y + f.h - 1) / kCellsIn); y++) for (i32 x = std::max(0, f.x / kCellsIn); x <= std::min(kSide - 1, (f.x + f.w - 1) / kCellsIn); x++) roads_[static_cast<size_t>(y * kSide + x)] = 0;
 }
 void Sim::hashRoads(Hasher& h) const {
     for (size_t i = 0; i < roads_.size(); i++) if (roads_[i]) h.add(u64(i) << 8 | roads_[i]);

@@ -13,7 +13,7 @@ Door doorOf(glm::vec2 home, int turn, int style, u32 pick); // as the homes in t
 class Streets {
 public:
     static constexpr float kPlot = 8, kInner = 6.75f; // half of a home's plot; inside of the second is garden, outside of it pavement
-    struct Block { glm::vec2 c; float half; };
+    struct Block { glm::vec2 c, half; };
     std::vector<glm::vec2> homes;                 // their middles
     std::vector<Block> blocks;                    // everything else one walks around
     std::function<bool(glm::vec2)> ground;        // can one walk on the open ground here?

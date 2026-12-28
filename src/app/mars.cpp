@@ -6,7 +6,6 @@
 
 namespace rf {
 static const uint32_t kPanel = rgba(0x120d0b, 0.86f), kText = rgba(0xf6ece4), kDim = rgba(0xcdb9ab), kAccent = rgba(0x7dffd0), kWarn = rgba(0xffc861);
-static float half(const Sim& s, const Building& b) { return float(s.typeOf(b).size) * kCellSize / kMetre / 2; }
 static glm::vec2 squareAt(i32 i) { return (glm::vec2(i % Sim::kFog, i / Sim::kFog) + 0.5f) * kTile; }
 static glm::vec4 yaw(float a) { return {0, std::sin(a / 2), 0, std::cos(a / 2)}; }
 
@@ -48,15 +47,15 @@ void Game::seeRoads() {
 }
 std::vector<glm::vec4> Game::plantFree() const {
     std::vector<glm::vec4> out;
-    const auto keep = [&](glm::vec2 c, float h) { out.push_back({c.x - h, c.y - h, c.x + h, c.y + h}); };
-    const auto along = [&](glm::vec2 a, glm::vec2 e, float h) { const int n = int(glm::length(e - a) / 3) + 1; for (int i = 0; i <= n; i++) keep(glm::mix(a, e, float(i) / float(n)), h); };
+    const auto keep = [&](glm::vec2 c, glm::vec2 h) { out.push_back({c - h, c + h}); };
+    const auto along = [&](glm::vec2 a, glm::vec2 e, float h) { const int n = int(glm::length(e - a) / 3) + 1; for (int i = 0; i <= n; i++) keep(glm::mix(a, e, float(i) / float(n)), glm::vec2(h)); };
     for (const Building& b : shown_) {
-        keep(toMetres(b.pos), half(sim_, b) + (city_.open() ? 2.8f : 1.5f));
+        keep(toMetres(b.pos), halfOf(b) + (city_.open() ? 2.8f : 1.5f));
         if (!city_.open()) if (const Building* o = shown(b.pipeTo)) along(toMetres(b.pos), toMetres(o->pos), 1.6f);
     }
-    for (const RoadTile& t : roads_) keep(squareAt(t.square), kPavementHalf + 0.5f);
+    for (const RoadTile& t : roads_) keep(squareAt(t.square), glm::vec2(kPavementHalf + 0.5f));
     for (const Fleet& f : fleets_) if (f.jetty.length > 0) along(f.jetty.from, f.jetty.at(f.jetty.length), 2.6f);
-    for (const Deposit& d : sim_.deposits()) if (d.amount > 0) keep(toMetres(d.pos), 5);
+    for (const Deposit& d : sim_.deposits()) if (d.amount > 0) keep(toMetres(d.pos), glm::vec2(5));
     return out;
 }
 
@@ -85,7 +84,7 @@ void Game::drawTown(Renderer& r) {
         const float rad = float(sim_.data().sky.meteorRadius) / kMetre;
         for (const glm::vec2& c : scorches_) paint(Burnt, c, c, glm::vec2(rad * 1.1f), true);
         const auto covered = [&](glm::vec2 q, float room) {
-            for (const Building& b : shown_) { const glm::vec2 c = glm::abs(toMetres(b.pos) - q); const float h = half(sim_, b) + room; if (c.x < h && c.y < h) return true; }
+            for (const Building& b : shown_) { const glm::vec2 c = glm::abs(toMetres(b.pos) - q); const glm::vec2 h = halfOf(b) + room; if (c.x < h.x && c.y < h.y) return true; }
             for (const Deposit& d : sim_.deposits()) if (d.amount > 0 && glm::length(toMetres(d.pos) - q) < 7) return true;
             return false;
         };
@@ -93,14 +92,15 @@ void Game::drawTown(Renderer& r) {
             const int age = townAge_[b.id];
             if ((!age && !city) || (!b.done && !b.hurt)) continue;
             const glm::vec2 c = toMetres(b.pos);
-            const float h = half(sim_, b);
+            const glm::vec2 wide = halfOf(b);
+            const float h = std::min(wide.x, wide.y);
             const bool paved = age >= 2 || city;
-            paint(paved ? Paved : Trodden, c, c, glm::vec2(h + (paved ? 2.2f : 3.2f)), false);
+            paint(paved ? Paved : Trodden, c, c, wide + (paved ? 2.2f : 3.2f), false);
             if (const Building* o = shown(b.pipeTo); o && !city) {
                 const glm::vec2 e = toMetres(o->pos), d = glm::normalize(e - c), side(-d.y, d.x);
                 const float len = glm::length(e - c);
                 paint(paved ? Paved : Trodden, c, e, {0, paved ? 2.6f : 2.2f}, false);
-                for (float at = h + 4; at < len - half(sim_, *o) - 2; at += 11) {
+                for (float at = h + 4; at < len - std::min(halfOf(*o).x, halfOf(*o).y) - 2; at += 11) {
                     const glm::vec2 q = c + d * at + side * 1.9f;
                     if (!covered(q, 0.8f)) posts_.push_back({lamp, {q.x, ground_.height(q.x, q.y), q.y}, yaw(-std::atan2(d.y, d.x)), kTeam[b.owner % 4], 1, 800, true});
                 }
@@ -129,13 +129,13 @@ void Game::drawTown(Renderer& r) {
             }
         }
         if (city) for (const Building& b : shown_) { // a paved way to the road beside it
-            const glm::vec2 c = toMetres(b.pos); const float h = half(sim_, b);
+            const glm::vec2 c = toMetres(b.pos), h = halfOf(b);
             float least = kTile; glm::vec2 from(0), to(0);
             for (const RoadTile& t : roads_) {
-                const glm::vec2 q = squareAt(t.square), d = q - c, a = glm::abs(d);
+                const glm::vec2 q = squareAt(t.square), d = q - c, a = glm::abs(d) - h; // from its edge
                 const bool flat = a.x > a.y;
-                if ((flat ? a.y : a.x) > h) continue;
-                if (const float gap = std::max(a.x, a.y) - h - kTile / 2; gap < least) least = gap, to = q, from = flat ? glm::vec2(c.x, q.y) : glm::vec2(q.x, c.y);
+                if ((flat ? a.y : a.x) > 0) continue;
+                if (const float gap = std::max(a.x, a.y) - kTile / 2; gap < least) least = gap, to = q, from = flat ? glm::vec2(c.x, q.y) : glm::vec2(q.x, c.y);
             }
             if (least < kTile) paint(Paved, from, to, {0, 2.2f}, false);
         }
@@ -196,7 +196,7 @@ void Game::updateMeteors(float dt) {
     // Smoke over what is broken
     smokeDebt_ += dt * 5;
     for (; smokeDebt_ > 1; smokeDebt_ -= 1) for (const Building& b : shown_) if (b.hurt && !b.done && sim_.visible(me_, b.pos)) {
-        const glm::vec3 p = sitePoint(b.pos) + glm::vec3(rnd() - .5f, 0, rnd() - .5f) * half(sim_, b);
+        const glm::vec3 p = sitePoint(b.pos) + glm::vec3(rnd() - .5f, 0, rnd() - .5f) * std::min(halfOf(b).x, halfOf(b).y);
         if (cam_.visible(p, 10)) puff(p + glm::vec3(0, 1.5f, 0), {1.2f, 2.2f + rnd(), 0.6f}, 2.6f + rnd() * 1.6f, 0.6f + rnd() * 0.5f, 0.34f, p.y - 2);
     }
 }

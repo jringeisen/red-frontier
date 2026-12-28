@@ -169,7 +169,7 @@ void Terrain::buildNavigation(i32 maxStep) {
             if (dist(cellCentre(cellIndex(x, y)), b.pos) < b.radius + kCellSize / 3) wall[size_t(cellIndex(x, y))] = 1;
     }
     for (const Block& b : blocks_)
-        for (i32 y = std::max(0, b.y); y < std::min(kCells, b.y + b.size); y++) for (i32 x = std::max(0, b.x); x < std::min(kCells, b.x + b.size); x++) wall[size_t(cellIndex(x, y))] = 1;
+        for (i32 y = std::max(0, b.y); y < std::min(kCells, b.y + b.h); y++) for (i32 x = std::max(0, b.x); x < std::min(kCells, b.x + b.w); x++) wall[size_t(cellIndex(x, y))] = 1;
     // Distance to the nearest wall in cells, capped at 4
     std::vector<u8> clear(n, 4);
     for (size_t i = 0; i < n; i++) if (wall[i]) clear[i] = 0;

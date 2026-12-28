@@ -36,7 +36,7 @@ int main(int argc, char** argv) {
             }
             // The same quarter turns as the models: the front of a home, +X, turned once points to -Z
             CHECK(doorOf({0, 0}, 1, 2, 0).gate.y < -6.9f && doorOf({0, 0}, 2, 2, 0).gate.x < -6.9f);
-            Streets s; s.homes = {{0, 0}, {64, 0}}; s.blocks = {{{32, 0}, 12.3f}};
+            Streets s; s.homes = {{0, 0}, {64, 0}}; s.blocks = {{{32, 0}, glm::vec2(12.3f)}};
             const glm::vec2 a = doorOf({0, 0}, 0, 2, 0).gate, b = doorOf({64, 0}, 0, 2, 0).gate;
             const auto way = s.path(a, b);
             CHECK(way.size() >= 3 && way.front() == a && way.back() == b);
@@ -48,7 +48,7 @@ int main(int argc, char** argv) {
             CHECK(glm::length(last - b) < 0.2f);
             s.ground = [](glm::vec2 p) { return p.x < 30; }; CHECK(s.path(a, b).empty()); // a river without a bridge
             s.ground = {}; CHECK(s.path(a, {400, 0}).empty());
-            Streets city; for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) { const glm::vec2 c(x * 20, y * 20); if ((x + y) % 3) city.blocks.push_back({c, 8.3f}); else city.homes.push_back(c); }
+            Streets city; for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) { const glm::vec2 c(x * 20, y * 20); if ((x + y) % 3) city.blocks.push_back({c, glm::vec2(8.3f)}); else city.homes.push_back(c); }
             const auto t0 = std::chrono::steady_clock::now(); int n = 0, found = 0;
             for (const glm::vec2& h : city.homes) for (const glm::vec2& o : city.homes) if (h != o && glm::length(h - o) < 65) { n++; found += !city.path(doorOf(h, 0, 2, 0).gate, doorOf(o, 1, 2, 0).gate).empty(); }
             std::printf("  %d ways through a dense city, %.2f ms each\n", n, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / n);

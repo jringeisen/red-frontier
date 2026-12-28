@@ -62,7 +62,7 @@ Placing Sim::openSquare(i32 square) const {
     i32 free = 0;
     for (i32 y = y0; y < y0 + n; y++) for (i32 x = x0; x < x0 + n; x++) free += terrain_.region(Terrain::cellIndex(x, y)) == terrain_.mainRegion();
     if (free * 8 < n * n * 5) return Placing::Occupied;
-    for (const Building& b : buildings_) if (const Block f = footprint(b.type, b.pos); f.x < x0 + n && f.x + f.size > x0 && f.y < y0 + n && f.y + f.size > y0) return Placing::Occupied;
+    for (const Building& b : buildings_) if (const Block f = footprint(b); f.x < x0 + n && f.x + f.w > x0 && f.y < y0 + n && f.y + f.h > y0) return Placing::Occupied;
     for (const Deposit& d : deposits_) if (d.amount > 0 && dist(d.pos, middle(square)) < 9 * kMetre) return Placing::OnDeposit;
     return Placing::Ok;
 }
@@ -93,7 +93,7 @@ void Sim::plant(const Command& c) {
 void Sim::clearPlants(const Block& f) { // a building goes up here
     if (climate_.plants.empty()) return;
     const i32 n = kSquare / kCellSize;
-    for (i32 y = std::max(0, f.y / n); y <= std::min(kSide - 1, (f.y + f.size - 1) / n); y++) for (i32 x = std::max(0, f.x / n); x <= std::min(kSide - 1, (f.x + f.size - 1) / n); x++) climate_.plants[static_cast<size_t>(y * kSide + x)] = {};
+    for (i32 y = std::max(0, f.y / n); y <= std::min(kSide - 1, (f.y + f.h - 1) / n); y++) for (i32 x = std::max(0, f.x / n); x <= std::min(kSide - 1, (f.x + f.w - 1) / n); x++) climate_.plants[static_cast<size_t>(y * kSide + x)] = {};
 }
 
 // What a saved game says about the climate has to make sense.

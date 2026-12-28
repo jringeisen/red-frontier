@@ -1036,6 +1036,93 @@ void cityAge(Player& first, const std::string& data, u64 seed, uint32_t w, uint3
     first.failures += p.failures; first.checks += p.checks;
 }
 
+// An airport in the green city: it needs a long, level place, planes bring people and cargo by themselves, and wait while it storms.
+void airportPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
+    std::printf("Airport\n");
+    const auto change = [](GameData& d) {
+        d.sky.firstStorm = 1400 * 20; d.sky.stormMin = d.sky.stormMax = 80 * 20; d.sky.meteorGapMax = 0; d.sky.dayTicks = 100000 * 20; d.sky.sunTicks = 90000 * 20; d.sky.startTicks = 30000 * 20;
+        d.colony.startPeople = 18; d.colony.foodUse = d.colony.waterUse = 0; d.colony.pipeRange = 400 * kMetre; d.colony.startFood = 1000; d.colony.start = {3000, 3000, 3000};
+        BuildingType& lander = d.buildings[0]; lander.housing = 70; lander.powerMake = 400; lander.store = 5000; lander.sight = 300 * kMetre; lander.terraform = d.match.terraform * 4; lander.foodStore = 3000;
+        d.climate.gapMin = d.climate.gapMax = 1 << 28; d.climate.thunderPct = 0;
+        for (BuildingType& t : d.buildings) if (t.id == "pad" || t.id == "airport" || t.id == "dome") { t.age = 0; t.buildTicks = 20; if (t.id == "dome") t.cost = {}; }
+    };
+    Game g(data, seed, 0, Game::Mode::Match, change, {0, 1});
+    g.resize(w, h, density); g.edgePan = false; g.showHelp = false; g.start(first.r);
+    Player p{&g, first.r, first.dir};
+    const Sim& sim = g.sim();
+    const auto never = [] { return false; };
+    const auto leave = [&] { first.failures += p.failures; first.checks += p.checks; };
+    const u8 airport = typeId(g, "airport"), pad = typeId(g, "pad");
+    const Vec2i home = sim.buildings()[0].pos;
+    for (int i = 0; i < 60 && g.screen() == Game::Screen::None; i++) g.skip(1);
+    p.frames(30); p.click(g.buttonPoint(131)); p.frames(4);
+    for (int i = 0; i < 300 && !sim.breathable(); i++) g.skip(1);
+    g.skip(80); // the domes have turned into houses
+    const auto find = [&](u8 type, i32 turn, Placing want, i32 from) {
+        for (i32 r = from; r < 60; r++) for (i32 y = -r; y <= r; y++) for (i32 x = -r; x <= r; x += std::abs(y) == r ? 1 : 2 * r) {
+            const Vec2i q = sim.snap(type, {home.x + x * 4 * kMetre, home.y + y * 4 * kMetre});
+            if (q.x < 60 * kMetre || q.y < 60 * kMetre || q.x > 960 * kMetre || q.y > 960 * kMetre) continue;
+            if (sim.canPlace(0, type, q, true, turn) == want && (want != Placing::Ok || sim.canPlace(0, type, q, false, turn) == want)) return q;
+        }
+        return Vec2i{-1, -1};
+    };
+    const auto put = [&](u8 type) {
+        Command c; c.type = CommandType::Place; c.building = type; c.target = find(type, 0, Placing::Ok, 3);
+        for (const Unit& u : sim.units()) c.units.push_back(u.id);
+        g.issue(c); g.skip(1);
+        for (int i = 0; i < 200 && !sim.buildings().back().done; i++) g.skip(1);
+        return sim.buildings().back().id;
+    };
+    const u32 old = put(pad); put(typeId(g, "dome"));
+    const i32 across = 1;                               // turned once with R
+    const Vec2i spot = find(airport, across, Placing::Ok, 6), rough = find(airport, across, Placing::Uneven, 6);
+    p.check(sim.breathable() && spot.x >= 0 && rough.x >= 0, "there is a long, level place within reach");
+    if (spot.x < 0 || rough.x < 0) { leave(); return; }
+    const auto point = [&](Vec2i q) { return g.screenPoint(g.sitePoint(q)); };
+    const auto at = [&](Vec2i q, float dist) { g.camera().lookAt(toMetres(q), dist, 0.55f); p.frames(12); };
+    at(rough, 110);
+    p.click(g.buttonPoint(airport)); p.check(g.placing() == airport, "the airport is in the bar");
+    p.tap(SDL_SCANCODE_R); p.move(point(rough)); p.frames(12); p.shot("68a_airport_uneven");
+    p.click(point(rough)); p.frames(6); p.check(sim.airfields().empty(), "on rough ground it cannot stand");
+    at(spot, 110); p.wait(1, never); p.move(point(spot)); p.frames(12); p.shot("68b_airport_placing");
+    p.click(point(spot)); p.frames(6); p.tap(SDL_SCANCODE_ESCAPE); p.tap(SDL_SCANCODE_ESCAPE);
+    p.check(sim.airfields().size() == 1, "on level ground it can");
+    if (sim.airfields().empty()) { leave(); return; }
+    const u32 id = sim.airfields()[0].building;
+    p.check(sim.findBuilding(id)->turn == across, "R has turned it");
+    for (int i = 0; i < 300 && !sim.findBuilding(id)->done; i++) g.skip(1);
+    g.skip(1); p.frames(12);
+    p.check(sim.findBuilding(old)->running == Running::Resting && sim.canPlace(0, pad, home) == Placing::PadOver, "the landing pad rests, and no other is needed");
+    const auto field = [&] { return *sim.airfield(id); };
+    // Its far end answers to a click as well as its middle
+    const Vec2i end{spot.x, spot.y + 30 * kMetre};
+    p.click(g.screenPoint(g.sitePoint(end) + glm::vec3(0, 1, 0))); p.frames(3);
+    p.check(g.selectedBuilding() == id && g.buttonPoint(170).x > 0 && g.buttonPoint(172).x > 0, "a click on its end opens its card, with a button for each supply");
+    p.click(g.buttonPoint(170)); p.frames(8); p.check(field().cargo == Ice, "ice is chosen"); p.shot("68c_airport_card");
+    const auto until = [&](u8 kind, int left) { for (int i = 0; i < 300 && !(field().coming == kind && field().left(sim.data().colony.flightTicks) < (left + 1) * kTicksPerSecond); i++) g.skip(1); return field().coming == kind; };
+    p.check(until(PeopleFlight, 20) && !g.planesAt().empty(), "a plane with people comes into sight");
+    p.wait(8, never); g.camera().lookAt({g.planesAt().back().first.x, g.planesAt().back().first.z}, 60, 0.55f); p.frames(8); p.shot("68d_plane_coming");
+    at(spot, 95);
+    const i32 people = sim.colony(0).people;
+    p.check(p.wait(20, [&] { return sim.colony(0).people > people; }) && sim.colony(0).people >= people + 2, "it lands, and a group of people gets out"); p.check(g.told("arrived by plane"), "which is told");
+    p.check(!g.planesAt().empty() && g.planesAt()[0].second == PeopleFlight, "the plane stands at the terminal");
+    p.wait(1, never); p.shot("68e_airport"); g.camera().lookAt(toMetres(spot), 38, 0.9f); p.frames(12); p.shot("68f_terminal"); at(spot, 95);
+    p.wait(18, never); p.shot("68g_takeoff");
+    p.check(p.wait(14, [&] { for (const auto& [q, kind] : g.planesAt()) if (kind == PeopleFlight) return false; return true; }), "and it flies away again");
+    const i32 ice = sim.colony(0).whole(Ice);
+    p.check(until(CargoFlight, 6), "a cargo plane comes in between"); p.wait(9, never);
+    p.check(sim.colony(0).whole(Ice) == ice + 80, "it brings 80 ice, free"); p.shot("68h_cargo");
+    std::string bad; for (int t = 300; t < 395; t++) (void)g.cardFits(t, bad);
+    p.check(bad.empty(), "every card fits" + (bad.empty() ? "" : ": " + bad));
+    until(PeopleFlight, 12); g.setSky(1.5f, false); p.wait(7, never); p.shot("68i_airport_night"); p.wait(9, never); g.camera().lookAt(toMetres(spot), 42, 0.9f); p.frames(12); p.shot("68j_terminal_night"); g.setSky(-1, false); at(spot, 95);
+    for (int i = 0; i < 1500 && !sim.storm(); i++) g.skip(1);
+    g.skip(30); at(spot, 95); p.wait(6, never);
+    p.check(sim.storm() && !field().coming && field().since > 30 * 20 - 1 && g.planesAt().empty(), "in a dust storm no plane comes"); p.click(g.screenPoint(g.sitePoint(spot) + glm::vec3(0, 1, 0))); p.frames(6); p.shot("68k_airport_storm");
+    while (sim.storm()) g.skip(1);
+    p.check(until(PeopleFlight, 20) || until(CargoFlight, 20), "and afterwards they fly again");
+    leave();
+}
+
 // A marina in the green city: it needs a lake, its boats sail out by themselves, and come home when it thunders.
 void marinaPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
     std::printf("Marina\n");
@@ -2013,6 +2100,7 @@ int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string
     cityAge(p, data, seed, w, h, density);
     cityWeather(p, data, seed, w, h, density);
     marinaPart(p, data, seed, w, h, density);
+    airportPart(p, data, seed, w, h, density);
     livingPart(p, data, seed, w, h, density);
     waterPart(p, data, seed, w, h, density);
     matchPart(p, data, seed, w, h, density);

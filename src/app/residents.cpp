@@ -30,10 +30,10 @@ void Game::seeStreets() {
     std::vector<u32> homes;
     for (const Building& b : shown_) {
         if (homeOf(b.id)) { streets_.homes.push_back(toMetres(b.pos)); homes.push_back(b.id); }
-        else streets_.blocks.push_back({toMetres(b.pos), float(sim_.typeOf(b).size) * kCellSize / kMetre / 2 + 0.3f});
+        else streets_.blocks.push_back({toMetres(b.pos), halfOf(b) + 0.3f});
     }
-    for (const Deposit& d : sim_.deposits()) if (d.amount > 0) streets_.blocks.push_back({toMetres(d.pos), 5.5f});
-    for (const KeySite& k : sim_.sites()) streets_.blocks.push_back({toMetres(k.pos), 2.5f});
+    for (const Deposit& d : sim_.deposits()) if (d.amount > 0) streets_.blocks.push_back({toMetres(d.pos), glm::vec2(5.5f)});
+    for (const KeySite& k : sim_.sites()) streets_.blocks.push_back({toMetres(k.pos), glm::vec2(2.5f)});
     streets_.ground = [this](glm::vec2 p) {
         if (p.x < 2 || p.y < 2 || p.x > 1021 || p.y > 1021) return false;
         return sim_.terrain().passableAt(toSim(p)) && !(sim_.climateWet() && sim_.wetAt(toSim(p)) != Wet::Dry);

@@ -13,7 +13,7 @@ using UnitId = u32;
 
 enum class CommandType : u8 { Move = 1, Stop = 2, Gather = 3, Build = 4, Place = 5, Demolish = 6,
     Advance = 7, Research = 8, Train = 9, Handover = 10,
-    Plant = 11, Road = 12 }; // target: where, building: which PlantKind. Road: building 1 lays a square of road, 0 takes it up. Handover: the computer runs this colony from now on, building: how well.
+    Plant = 11, Road = 12, Cargo = 13 }; // target: where, building: which PlantKind. Road: building 1 lays a square of road, 0 takes it up. Cargo: object: which airport, building: which supply its planes bring. Handover: the computer runs this colony from now on, building: how well.
     // next age; object: which research; object: which garage
 struct Command {
     u32 tick = 0;              // executes at the start of this tick (or as soon as possible)
@@ -27,7 +27,7 @@ struct Command {
 };
 template <class A> void archive(A& a, Command& c); // for Writer and Reader
 template <class A> void archive(A& a, Building& b);
-constexpr u32 kSaveVersion = 7; // from 4, of version 0.5.0, on they can be read
+constexpr u32 kSaveVersion = 8; // from 4, of version 0.5.0, on they can be read
 
 enum class UnitState : u8 { Idle, Moving };
 struct Unit {
@@ -102,10 +102,12 @@ public:
     enum class Blocked : u8 { No, Last, Busy, Supplies, Buildings, People, Techs, Age, Known, After, NoLab, Air, Needless }; // Needless: oxygen is free
     Blocked canAdvance(u8 player) const;
     Blocked canResearch(u8 player, size_t tech) const;
-    bool holdsLake(u8 type, Vec2i p) const { return onLakeBed(footprint(type, snap(type, p))); } // a building here keeps a lake from rising
+    Block footprint(u8 type, Vec2i p, i32 turn = 0) const { const Vec2i n = data_.buildings[type].cells(turn); return {p.x / kCellSize - n.x / 2, p.y / kCellSize - n.y / 2, n.x, n.y}; }
+    Block footprint(const Building& b) const { return footprint(b.type, b.pos, b.turn); }
+    bool holdsLake(u8 type, Vec2i p, i32 turn = 0) const { return onLakeBed(footprint(type, snap(type, p), turn)); } // a building here keeps a lake from rising
     Vec2i snap(u8 type, Vec2i p) const;                 // where a building placed at p would stand
     Placing canPlace(u8 player, u8 type, Vec2i p) const; // the same check the Place command makes
-    Placing canPlace(u8 player, u8 type, Vec2i p, bool quick) const; // quick leaves out the slow check that the way stays open
+    Placing canPlace(u8 player, u8 type, Vec2i p, bool quick, i32 turn = 0) const; // quick leaves out the slow check that the way stays open
     // Climate (climate.cpp): the same air and weather for everyone
     i32 air() const;                                    // per mille of breathable
     i32 beds(u8 player, const BuildingType& t) const { return &t == data_.buildings.data() ? t.housing : t.housing * (100 + colonies_[player].perks[PHousing]) / 100; } // the lander stays as it is
@@ -141,6 +143,12 @@ public:
     i32 lakeBoats(i32 lake) const;                      // of everybody, those on order too
     i32 boatRoom(const Building& marina) const;         // how many more can be ordered there
     bool boatsIn() const { return storm() || thunder(); } // they wait in harbour
+    // airport.cpp: planes come by a timetable; how they fly is worked out from it on screen (client/planes.h)
+    const Airfield* airfield(u32 building) const;       // of an airport, or none
+    const std::vector<Airfield>& airfields() const { return airfields_; }
+    const Building* airportOf(u8 player) const;         // built and joined up; from then on landing pads rest
+    bool grounded() const { return storm() || thunder(); } // no plane sets out
+    i32 waiting(u8 player) const;                       // people who will be on the next plane
     // Matches
     bool isMatch() const { return match_; }
     size_t players() const { return colonies_.size(); }
@@ -219,7 +227,6 @@ private:
     std::vector<Block> obstacles() const;     // buildings, masts, lakes
     bool squeeze(const Unit& a, const Unit& b) const;
     bool offRoad(const Unit& u) const { const Vec2i c = Terrain::cellOf(u.pos); return terrain_.region(Terrain::cellIndex(c.x, c.y)) != terrain_.mainRegion(); }
-    Block footprint(u8 type, Vec2i p) const { const i32 n = data_.buildings[type].size; return {p.x / kCellSize - n / 2, p.y / kCellSize - n / 2, n}; }
     void tell(EventType t, u8 player, u32 object = 0, u8 detail = 0) { events_.push_back({t, player, object, detail}); }
     void hashColony(Hasher& h) const;
     // climate.cpp
@@ -238,6 +245,8 @@ private:
     void road(const Command& c);
     void clearRoads(const Block& f);
     void hashRoads(Hasher& h) const;
+    void stepAirport(Colony& c, u8 player, bool welcome);
+    void hashAirports(Hasher& h) const;
     void tendGarden(const Brain& b, const Amounts& goal);
     bool climateSound() const;
     void hashClimate(Hasher& h) const;
@@ -259,7 +268,7 @@ private:
     void hashMatch(Hasher& h) const;
     // rival.cpp
     void think(Brain& b);
-    Vec2i findSpot(u8 player, u8 type, Vec2i by) const; // {-1, -1} if there is none
+    Vec2i findSpot(u8 player, u8 type, Vec2i by, i32 turn = 0) const; // {-1, -1} if there is none
 
     GameData data_;
     u64 seed_ = 1;
@@ -274,6 +283,7 @@ private:
     bool sandbox_ = false, match_ = false;
     std::vector<Harbour> harbours_;
     std::vector<u8> roads_;
+    std::vector<Airfield> airfields_;
     std::vector<KeySite> sites_;
     std::vector<std::vector<u8>> sight_; // one per player
     std::vector<Brain> brains_;

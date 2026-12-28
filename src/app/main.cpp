@@ -53,9 +53,9 @@ static void makeGreen(Renderer& r, Game& g, const Options& o, bool city = true) 
     g.ownLiving = false;
     if (o.green >= 1000 && city) g.showCity();
     std::vector<glm::vec4> built;
-    const auto keep = [&](Vec2i at, float half) { const glm::vec2 c = toMetres(at); built.push_back({c.x - half, c.y - half, c.x + half, c.y + half}); };
-    for (const Building& b : g.sim().buildings()) keep(b.pos, float(g.sim().typeOf(b).size) + 1.5f); // a cell is 2 m
-    for (const Deposit& d : g.sim().deposits()) keep(d.pos, 5);
+    const auto keep = [&](Vec2i at, glm::vec2 half) { const glm::vec2 c = toMetres(at); built.push_back({c - half, c + half}); };
+    for (const Building& b : g.sim().buildings()) keep(b.pos, halfOf(g.sim().typeOf(b), b.turn) + 1.5f);
+    for (const Deposit& d : g.sim().deposits()) keep(d.pos, glm::vec2(5));
     greenWorld(r, g.sim().terrain(), g.ground(), o.green, o.rain, std::move(built));
 }
 
@@ -303,7 +303,7 @@ int main(int argc, char** argv) {
                 d.colony.pipeRange = 400 * kMetre; d.colony.start = {3000, 3000, 3000}; d.colony.startFood = 500; d.colony.startPeople = 24;
                 BuildingType& lander = d.buildings[0]; lander.sight = 300 * kMetre; lander.store = 5000; lander.foodStore = 1000; lander.housing = 24; lander.powerMake = 400;
                 d.sky.firstStorm = 1 << 28; d.sky.meteorGapMax = 0; d.sky.dayTicks = 3600 * kTicksPerSecond; d.sky.sunTicks = 3000 * kTicksPerSecond; d.sky.startTicks = 0;
-                for (BuildingType& t : d.buildings) if (t.harbour) t.age = 0;
+                for (BuildingType& t : d.buildings) if (t.harbour || t.airport) t.age = 0;
             };
             Game g(findDir("data"), o.seed, o.units, demo ? Game::Mode::Sandbox : Game::Mode::Match, soon, {o.rivals < 0 ? 1 : o.rivals, o.level < 0 ? 1 : o.level, false, false, menu});
             r.init(win, o.debug, findDir("assets"), g.ground());
@@ -327,7 +327,7 @@ int main(int argc, char** argv) {
             g.start(r);
             g.refreshSaves();
             if (demo) { g.demoBase(o.base, o.green >= 1000); makeGreen(r, g, o, false); }
-            if (demo && o.green >= 1000) g.showShore();
+            if (demo && o.green >= 1000) { g.showShore(); g.showAirport(); }
             if (!o.load.empty() && !g.loadGame(o.load)) std::fprintf(stderr, "%s\n", g.note().c_str());
             if (o.host) g.host();
             if (!o.join.empty()) g.join(o.join);

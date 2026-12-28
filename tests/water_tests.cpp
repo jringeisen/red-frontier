@@ -42,7 +42,7 @@ static std::vector<WaterPlace> places(const GameData& d, u64 seed, int more) {
 static void checkGround(const Terrain& bare, const WaterPlan& w, const WaterState& s, const std::vector<WaterPlace>& dry, const WaterParams& p) {
     std::vector<u8> lake(size_t(kCells) * kCells, 0);
     int wrong = 0, wet = 0, leaks = 0, lost = 0;
-    for (const Block& b : w.blocks(s)) for (i32 y = 0; y < b.size; y++) for (i32 x = 0; x < b.size; x++) wrong += lake[size_t(Terrain::cellIndex(b.x + x, b.y + y))]++ != 0;
+    for (const Block& b : w.blocks(s)) for (i32 y = 0; y < b.h; y++) for (i32 x = 0; x < b.w; x++) wrong += lake[size_t(Terrain::cellIndex(b.x + x, b.y + y))]++ != 0;
     for (i32 c = 0; c < kCells * kCells; c++) {
         const Wet g = w.wet(s, c);
         wrong += (g == Wet::Lake) != (lake[size_t(c)] != 0);

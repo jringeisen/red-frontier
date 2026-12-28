@@ -30,12 +30,14 @@ enum Resource : u8 { Ice, Regolith, Metals, kResources };
 using Amounts = std::array<i32, kResources>;
 struct BuildingType {
     std::string id, name, about, info;
-    i32 size = 0;              // cells per side, always even
+    i32 size = 0, length = 0;  // cells across and along, both even; the same for all but the airport
+    Vec2i cells(i32 turn) const { return turn & 1 ? Vec2i{size, length} : Vec2i{length, size}; } // along x and y
+    i32 flat = 0;              // how uneven its ground may be; 0: like the others
     i32 buildTicks = 0;        // for one rover
     i32 powerMake = 0, powerUse = 0, crew = 0, housing = 0, store = 0, oxygenStore = 0, oxygenMake = 0;
     i32 age = 0, solar = 0, heat = 0, battery = 0, foodMake = 0, foodStore = 0, arrivePct = 0, sight = 0, terraform = 0; // battery in kW minutes
     Amounts cost{}, make{}, use{}; // make and use per minute
-    bool dropOff = false, onIce = false, garage = false, lab = false, drones = false, atWater = false, harbour = false; // harbour: a marina, orders boats. garage builds rovers, drones builds drones
+    bool dropOff = false, onIce = false, garage = false, lab = false, drones = false, atWater = false, harbour = false, airport = false; // harbour: a marina, orders boats. garage builds rovers, drones builds drones
 };
 enum Perk : u8 { PSolar, PBattery, PLoad, PSpeed, PFood, PBuild, POxygen, PMining, PStorm, PSeals, PHousing, PArrive, kPerks }; // new ones at the end: they are part of a saved game
 struct TechType {
@@ -64,6 +66,7 @@ struct ColonyParams {
     Amounts droneCost{};
     i32 droneTicks = 0, droneMost = 0, droneLoad = 0, droneLoadTicks = 0, dronePower = 0; // droneMost 0: there are none
     Amounts boatCost{};
+    i32 flightTicks = 0, flightSeats = 0, flightCargo = 0; // airport: from one plane with people to the next, and what a cargo plane brings; those come half as often
     Amounts roadCost{};        // of a square of road
     i32 boatTicks = 0, boatMost = 0, boatFood = 0, boatWater = 0, boatShore = 0; // boatShore: from a marina to the water. boatWater: cells of a lake that one boat needs
 };

@@ -34,6 +34,7 @@ void Game::hearEvent(const Event& e) {
     switch (e.type) {
     case EventType::Refused: hear(Sound::Refuse, 0.6f); break;
     case EventType::Finished: hear(Sound::Built, 0.6f); break;
+    case EventType::PlaneCame: if (e.detail) hear(Sound::Arrived, 0.6f); break;
     case EventType::Arrived: hear(Sound::Arrived, 0.6f); break;
     case EventType::Lost: hear(Sound::Lost, 0.8f); break;
     case EventType::DepositEmpty: case EventType::Lacking: case EventType::SiteLost: hear(Sound::Warning, 0.6f); break;
@@ -96,6 +97,12 @@ void Game::updateSound(float dt) {
     audio->loop(Sound::Rocket, (rocket ? 0.95f : 0.75f) * jets, (rocket ? 0.68f : 0.9f) + 0.15f * jets);
     const float calm = waiting ? 0.4f : 1.f;
     audio->loop(Sound::Engine, 0.55f * std::min(1.f, std::sqrt(engines)) * (waiting ? 0.f : 1.f), 0.7f + 0.5f * (weight > 0 ? speed / weight : 0.f));
+    float wings = 0, props = 0;
+    if (!waiting && !coming()) for (const Flights& f : flights_) if (const Airfield* a = sim_.airfield(f.airport)) for (bool next : {false, true}) if (next ? a->coming : a->was) if (const PlanePose p = f.way.at(flightTime(*a, next)); p.there && p.prop > 0) {
+        const float n = nearness(p.pos) * p.size * (0.45f + 0.55f * std::min(1.f, p.speed / 25)) * std::min(1.f, p.prop / 9);
+        wings += n * n; props = std::max(props, p.prop / 9);
+    }
+    audio->loop(Sound::Plane, 0.75f * std::min(1.f, std::sqrt(wings)), 0.75f + 0.25f * props);
     audio->loop(Sound::Hum, 0.30f * std::min(1.f, std::sqrt(machines)) * calm);
     // The wind rises while a storm is on its way
     const u32 from = sim_.weather().from, tick = sim_.tick();

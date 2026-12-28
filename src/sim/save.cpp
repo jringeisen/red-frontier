@@ -12,7 +12,7 @@ template <class A> static void list(A& a, GameData& d, bool numbers) { // what a
     each(a, d.units, 99, [&](A& b, UnitType& t) { b(t.id); rest(t.radius, t.speed, t.accel, t.sight, t.turnSin, t.turnCos, t.flies); });
     each(a, d.buildings, 255, [&](A& b, BuildingType& t) {
         b(t.id); b(t.size);
-        rest(t.buildTicks, t.powerMake, t.powerUse, t.crew, t.housing, t.store, t.oxygenStore, t.oxygenMake, t.age, t.solar, t.heat, t.battery, t.foodMake, t.foodStore, t.arrivePct, t.sight, t.terraform, t.cost, t.make, t.use, t.dropOff, t.onIce, t.atWater, t.garage, t.lab, t.drones, t.harbour);
+        rest(t.buildTicks, t.powerMake, t.powerUse, t.crew, t.housing, t.store, t.oxygenStore, t.oxygenMake, t.age, t.solar, t.heat, t.battery, t.foodMake, t.foodStore, t.arrivePct, t.sight, t.terraform, t.cost, t.make, t.use, t.dropOff, t.onIce, t.atWater, t.garage, t.lab, t.drones, t.harbour, t.length, t.flat, t.airport);
     });
     each(a, d.ages, 99, [&](A& b, AgeType& t) { b(t.id); rest(t.cost, t.ticks, t.buildings, t.people, t.techs, t.air); });
     each(a, d.techs, 32, [&](A& b, TechType& t) { b(t.id); rest(t.age, t.ticks, t.percent, t.after, t.effect, t.cost); });
@@ -21,7 +21,7 @@ template <class A> static void list(A& a, GameData& d, bool numbers) { // what a
     rest(m.people, m.terraform, m.relief, m.sites, m.siteAge, m.siteRadius, m.claimTicks, m.holdTicks, m.apart, m.depositsPct);
     if (numbers) each(a, m.plan, 9999, [](A& b, u8& v) { b(v); });
     ColonyParams& c = d.colony;
-    rest(c.start, c.startOxygen, c.startPeople, c.load, c.loadTicks, c.unloadTicks, c.nearAmount, c.farAmount, c.farDeposits, c.homeAmount, c.fieldDeposits, c.fieldNear, c.fieldFar, c.fieldFarPct, c.pipeRange, c.flat, c.startFood, c.oxygenUse, c.saveIce, c.saveRegolith, c.waterUse, c.foodUse, c.arriveTicks, c.lossTicks, c.grace, c.roverCost, c.roverTicks, c.roverMost, c.droneCost, c.droneTicks, c.droneMost, c.droneLoad, c.droneLoadTicks, c.dronePower, c.boatCost, c.boatTicks, c.boatMost, c.boatFood, c.boatWater, c.boatShore, c.roadCost);
+    rest(c.start, c.startOxygen, c.startPeople, c.load, c.loadTicks, c.unloadTicks, c.nearAmount, c.farAmount, c.farDeposits, c.homeAmount, c.fieldDeposits, c.fieldNear, c.fieldFar, c.fieldFarPct, c.pipeRange, c.flat, c.startFood, c.oxygenUse, c.saveIce, c.saveRegolith, c.waterUse, c.foodUse, c.arriveTicks, c.lossTicks, c.grace, c.roverCost, c.roverTicks, c.roverMost, c.droneCost, c.droneTicks, c.droneMost, c.droneLoad, c.droneLoadTicks, c.dronePower, c.boatCost, c.boatTicks, c.boatMost, c.boatFood, c.boatWater, c.boatShore, c.roadCost, c.flightTicks, c.flightSeats, c.flightCargo);
     SkyParams& s = d.sky;
     rest(s.dayTicks, s.sunTicks, s.startTicks, s.firstStorm, s.gapMin, s.gapMax, s.stormMin, s.stormMax, s.warning, s.solarPct, s.speedPct);
     ClimateParams& k = d.climate;
@@ -38,6 +38,8 @@ bool GameData::opens(u64 rules) const {
     if (digest(false) == rules) return true;
     // What came later stands behind the rest in the lists. Before the marina there were fifteen buildings, the lander among them ...
     GameData old = *this;
+    if (old.buildings.size() > 16) old.buildings.resize(16); // before the airport
+    if (old.digest(false) == rules) return true;
     if (old.buildings.size() > 15) old.buildings.resize(15);
     if (old.digest(false) == rules) return true;
     // ... and version 0.5.0 ended with the fourth age and its ten studies
@@ -122,6 +124,8 @@ template <class A> void Sim::archiveAll(A& a) {
         }
     }
 
+    if (version >= 8) each(a, airfields_, 20000, [](A& b, Airfield& f) { b(f.building); b(f.cargo); b(f.clock); b(f.coming); b(f.was); b(f.since); });
+
     if constexpr (A::reading) {
         checkLoaded(goals);
         terrain_ = Terrain::generate(seed_, data_.world);
@@ -149,8 +153,8 @@ void Sim::checkLoaded(const std::vector<i32>& goals) const {
     u32 last = 0;
     for (const Building& b : buildings_) {
         must(b.id > last && b.id < nextBuilding_ && b.owner < colonies_.size() && b.type < data_.buildings.size() && b.running <= Running::Saving && inMap(b.pos));
-        const Block f = footprint(b.type, b.pos);
-        must(f.x >= 0 && f.y >= 0 && f.x + f.size <= kCells && f.y + f.size <= kCells);
+        const Block f = footprint(b);
+        must(f.x >= 0 && f.y >= 0 && f.x + f.w <= kCells && f.y + f.h <= kCells);
         last = b.id;
     }
     last = 0;
@@ -168,7 +172,7 @@ void Sim::checkLoaded(const std::vector<i32>& goals) const {
     for (const Colony& c : colonies_) {
         must(c.age < std::max<size_t>(1, data_.ages.size()) && c.tech >= -1 && c.tech < static_cast<i32>(data_.techs.size()) && (data_.techs.size() >= 32 || !(c.techs >> data_.techs.size())));
         // Keep the people and research bonuses within sane limits, so the economy maths cannot overflow.
-        must(c.people >= 0 && c.people <= 1000000 && c.advancing >= 0);
+        must(c.people >= 0 && c.people <= 1000000 && c.advancing >= 0 && c.arriving >= 0 && c.arriving <= data_.colony.arriveTicks * 100 * std::max(1, data_.colony.flightSeats + 1) + 100000);
         for (i32 perk : c.perks) must(perk >= 0 && perk <= 100000);
     }
     for (const KeySite& s : sites_) must(inMap(s.pos) && someone(s.owner) && someone(s.claimant));
@@ -181,6 +185,15 @@ void Sim::checkLoaded(const std::vector<i32>& goals) const {
         const Building* b = findBuilding(h.building);
         must(b && typeOf(*b).harbour && h.building > before && h.lake >= 0 && h.boats >= 0 && h.boats <= data_.colony.boatMost);
         before = h.building;
+    }
+    size_t airports = 0;
+    for (const Building& b : buildings_) airports += typeOf(b).airport;
+    must(airports == airfields_.size());
+    before = 0;
+    for (const Airfield& f : airfields_) {
+        const Building* b = findBuilding(f.building);
+        must(b && typeOf(*b).airport && f.building > before && f.cargo < kResources && f.coming <= CargoFlight && f.was <= CargoFlight && f.clock >= 0 && f.clock < 2 * data_.colony.flightTicks && f.since >= 0);
+        before = f.building;
     }
     must(result_.how <= Win::Last && someone(result_.winner));
 }

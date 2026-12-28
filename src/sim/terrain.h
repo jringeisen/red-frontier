@@ -9,7 +9,13 @@ constexpr i32 kWorldSize = kCells * kCellSize;
 constexpr i32 kVerts = kCells + 1;
 
 struct Boulder { Vec2i pos; i32 radius; i32 variant; };
-struct Block { i32 x, y, size; };           // square of cells taken by a building
+struct Block {                                // cells taken by a building
+    i32 x = 0, y = 0, w = 0, h = 0;
+    Block() = default;
+    Block(i32 left, i32 top, i32 size) : x(left), y(top), w(size), h(size) {}
+    Block(i32 left, i32 top, i32 wide, i32 high) : x(left), y(top), w(wide), h(high) {}
+    bool meets(const Block& o) const { return x < o.x + o.w && x + w > o.x && y < o.y + o.h && y + h > o.y; }
+};
 struct Crater { Vec2i pos; i32 radius; i32 depth; };
 
 class Terrain {

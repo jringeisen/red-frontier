@@ -17,7 +17,7 @@ Door doorOf(glm::vec2 home, int turn, int style, u32 pick) {
 bool Streets::open(glm::vec2 p) const {
     bool pavement = false;
     for (const glm::vec2& h : homes) if (const float d = square(p - h); d < kInner) return false; else pavement |= d <= kPlot;
-    for (const Block& b : blocks) if (square(p - b.c) < b.half) return false;
+    for (const Block& b : blocks) if (const glm::vec2 d = glm::abs(p - b.c); d.x < b.half.x && d.y < b.half.y) return false;
     return pavement || !ground || ground(p);
 }
 bool Streets::open(glm::vec2 a, glm::vec2 b) const {

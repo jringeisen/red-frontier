@@ -632,7 +632,7 @@ Rise WaterPlan::mayRise(const Terrain& now, const WaterState& s, size_t lake, co
     const i32 m = std::clamp(margin, 0, kCells);
     for (const Block& b : footprints) {
         const auto edge = [](i64 v) { return static_cast<i32>(std::clamp<i64>(v, 0, kCells)); };
-        for (i32 y = edge(i64(b.y) - m); y < edge(i64(b.y) + b.size + m); y++) for (i32 x = edge(i64(b.x) - m); x < edge(i64(b.x) + b.size + m); x++) {
+        for (i32 y = edge(i64(b.y) - m); y < edge(i64(b.y) + b.h + m); y++) for (i32 x = edge(i64(b.x) - m); x < edge(i64(b.x) + b.w + m); x++) {
             const size_t c = size_t(Terrain::cellIndex(x, y));
             if (lakeOf_[c] == lake && lakeFrom_[c] <= s.lake[lake] + 1) return Rise::Building;
         }

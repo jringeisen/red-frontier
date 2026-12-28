@@ -36,8 +36,8 @@ void Sim::stepWater() {
         std::vector<Block> built;
         std::vector<Vec2i> joined;
         for (const Building& b : buildings_) { // room to drive round everything but pumps
-            const Block f = footprint(b.type, b.pos);
-            built.push_back(typeOf(b).atWater ? Block{f.x + kShore, f.y + kShore, f.size - 2 * kShore} : f);
+            const Block f = footprint(b);
+            built.push_back(typeOf(b).atWater ? Block{f.x + kShore, f.y + kShore, f.w - 2 * kShore, f.h - 2 * kShore} : f);
             joined.push_back(b.pos);
         }
         for (const Deposit& d : deposits_) if (d.amount > 0) joined.push_back(d.pos);
@@ -75,17 +75,17 @@ Wet Sim::wetAt(Vec2i p) const {
     return plan_.wet(wetNow_, Terrain::cellIndex(c.x, c.y));
 }
 bool Sim::onRiverBed(const Block& b) const {
-    if (hasWater()) for (i32 y = std::max(0, b.y); y < std::min(kCells, b.y + b.size); y++) for (i32 x = std::max(0, b.x); x < std::min(kCells, b.x + b.size); x++) if (plan_.riverBed(Terrain::cellIndex(x, y))) return true;
+    if (hasWater()) for (i32 y = std::max(0, b.y); y < std::min(kCells, b.y + b.h); y++) for (i32 x = std::max(0, b.x); x < std::min(kCells, b.x + b.w); x++) if (plan_.riverBed(Terrain::cellIndex(x, y))) return true;
     return false;
 }
 bool Sim::onLakeBed(const Block& b) const {
-    if (hasWater()) for (i32 y = std::max(0, b.y - kShore); y < std::min(kCells, b.y + b.size + kShore); y++) for (i32 x = std::max(0, b.x - kShore); x < std::min(kCells, b.x + b.size + kShore); x++) if (plan_.lakeAt(Terrain::cellIndex(x, y)) >= 0) return true;
+    if (hasWater()) for (i32 y = std::max(0, b.y - kShore); y < std::min(kCells, b.y + b.h + kShore); y++) for (i32 x = std::max(0, b.x - kShore); x < std::min(kCells, b.x + b.w + kShore); x++) if (plan_.lakeAt(Terrain::cellIndex(x, y)) >= 0) return true;
     return false;
 }
 bool Sim::waterNear(u8 player, const Block& b) const { // for the pipe of a pump
     if (!hasWater()) return false;
     const i32 r = data_.water.pumpReach / kCellSize;
-    for (i32 y = std::max(0, b.y - r); y < std::min(kCells, b.y + b.size + r); y++) for (i32 x = std::max(0, b.x - r); x < std::min(kCells, b.x + b.size + r); x++)
+    for (i32 y = std::max(0, b.y - r); y < std::min(kCells, b.y + b.h + r); y++) for (i32 x = std::max(0, b.x - r); x < std::min(kCells, b.x + b.w + r); x++)
         if (const i32 c = Terrain::cellIndex(x, y); plan_.wet(wetNow_, c) != Wet::Dry && explored(player, Terrain::cellCentre(c))) return true;
     return false;
 }

@@ -44,7 +44,7 @@ size_t Sim::foundColony(u64 seed) {
             if (ok != Placing::Ok) continue;
             const Block b = footprint(0, p);
             i32 lo = INT32_MAX, hi = INT32_MIN;
-            for (i32 y = b.y; y <= b.y + b.size; y++) for (i32 x = b.x; x <= b.x + b.size; x++) { lo = std::min(lo, terrain_.vertex(x, y)); hi = std::max(hi, terrain_.vertex(x, y)); }
+            for (i32 y = b.y; y <= b.y + b.h; y++) for (i32 x = b.x; x <= b.x + b.w; x++) { lo = std::min(lo, terrain_.vertex(x, y)); hi = std::max(hi, terrain_.vertex(x, y)); }
             if (hi - lo < bestRough) { bestRough = hi - lo; best = p; }
         }
     }
@@ -119,13 +119,17 @@ Vec2i Sim::snap(u8 type, Vec2i p) const {
 }
 
 Placing Sim::canPlace(u8 player, u8 type, Vec2i want) const { return canPlace(player, type, want, false); }
-Placing Sim::canPlace(u8 player, u8 type, Vec2i want, bool quick) const {
+Placing Sim::canPlace(u8 player, u8 type, Vec2i want, bool quick, i32 turn) const {
     const BuildingType& t = data_.buildings[type];
     if (t.age > colonies_[player].age) return Placing::Locked;
     if (t.terraform && breathable()) return Placing::AirDone;
+    if (t.airport) for (const Building& o : buildings_) if (o.owner == player && typeOf(o).airport) return Placing::OneAirport;
+    if (t.arrivePct && !t.airport && airportOf(player)) return Placing::PadOver;
     const Vec2i p = snap(type, want);
-    const Block b = footprint(type, p);
-    if (b.x < 4 || b.y < 4 || b.x + b.size > kCells - 4 || b.y + b.size > kCells - 4) return Placing::Outside;
+    const Block b = footprint(type, p, turn);
+    const bool square = b.w == b.h;
+    const auto off = [&](Vec2i q) { const i32 x = std::max(0, std::abs(q.x - p.x) - b.w * kCellSize / 2), y = std::max(0, std::abs(q.y - p.y) - b.h * kCellSize / 2); return dist({x, y}, {0, 0}); }; // from its edge
+    if (b.x < 4 || b.y < 4 || b.x + b.w > kCells - 4 || b.y + b.h > kCells - 4) return Placing::Outside;
     if (quick) { // cheapest question first when many places are tried
         bool reach = false;
         for (const Building& o : buildings_) reach = reach || (o.owner == player && dist(o.pos, p) <= data_.colony.pipeRange);
@@ -135,22 +139,22 @@ Placing Sim::canPlace(u8 player, u8 type, Vec2i want, bool quick) const {
         bool any = false;
         for (const Building& o : buildings_) any = any || o.owner == player;
         if (any && !explored(player, p)) return Placing::Unseen;
-        for (const KeySite& s : sites_) if (dist(s.pos, p) < b.size * kCellSize / 2 + 14 * kMetre) return Placing::KeySite;
+        for (const KeySite& s : sites_) if (square ? dist(s.pos, p) < b.w * kCellSize / 2 + 14 * kMetre : off(s.pos) < 14 * kMetre) return Placing::KeySite;
     }
     if (t.onIce) {
         const Deposit* on = nullptr;
         for (const Deposit& d : deposits_) if (d.pos == p && d.kind == Ice && d.amount > 0 && !d.extractor) on = &d;
         if (!on) return Placing::NeedsIce;
     }
-    for (i32 y = b.y; y < b.y + b.size; y++) for (i32 x = b.x; x < b.x + b.size; x++)
+    for (i32 y = b.y; y < b.y + b.h; y++) for (i32 x = b.x; x < b.x + b.w; x++)
         if (terrain_.region(Terrain::cellIndex(x, y)) != terrain_.mainRegion()) return Placing::Occupied;
     if (onRiverBed(b)) return Placing::RiverBed;
     if (t.harbour ? lakeFor(player, b) < 0 : t.atWater && !waterNear(player, b)) return t.harbour ? Placing::NeedsLake : Placing::NeedsWater;
     i32 lo = INT32_MAX, hi = INT32_MIN;
-    for (i32 y = b.y; y <= b.y + b.size; y++) for (i32 x = b.x; x <= b.x + b.size; x++) { lo = std::min(lo, terrain_.vertex(x, y)); hi = std::max(hi, terrain_.vertex(x, y)); }
-    if (hi - lo > data_.colony.flat) return Placing::Uneven;
+    for (i32 y = b.y; y <= b.y + b.h; y++) for (i32 x = b.x; x <= b.x + b.w; x++) { lo = std::min(lo, terrain_.vertex(x, y)); hi = std::max(hi, terrain_.vertex(x, y)); }
+    if (hi - lo > (t.flat ? t.flat : data_.colony.flat)) return Placing::Uneven;
     if (!t.onIce) for (const Deposit& d : deposits_)
-        if (d.amount > 0 && std::max(std::abs(d.pos.x - p.x), std::abs(d.pos.y - p.y)) < b.size * kCellSize / 2 + 9 * kMetre) return Placing::OnDeposit;
+        if (d.amount > 0 && std::max(std::abs(d.pos.x - p.x) - b.w * kCellSize / 2, std::abs(d.pos.y - p.y) - b.h * kCellSize / 2) < 9 * kMetre) return Placing::OnDeposit;
     bool first = true, near = false;
     for (const Building& o : buildings_) if (o.owner == player) { first = false; near = near || dist(o.pos, p) <= data_.colony.pipeRange; }
     if (!first && !near) return Placing::TooFar;
@@ -160,15 +164,16 @@ Placing Sim::canPlace(u8 player, u8 type, Vec2i want, bool quick) const {
     // A building closes ground at most 4 cells around it, so an open ring further out means
     // everyone can still drive round it. Only crowded places need the full test.
     bool ring = true;
-    const i32 lo5 = -5, hi5 = b.size + 4;
-    for (i32 k = lo5; k <= hi5 && ring; k++) for (const auto& [x, y] : {std::pair{b.x + k, b.y + lo5}, {b.x + k, b.y + hi5}, {b.x + lo5, b.y + k}, {b.x + hi5, b.y + k}})
-        ring = ring && Terrain::inside(x, y) && terrain_.region(Terrain::cellIndex(x, y)) == terrain_.mainRegion();
+    const i32 lo5 = -5, right = b.w + 4, low = b.h + 4;
+    const auto free = [&](i32 x, i32 y) { return Terrain::inside(x, y) && terrain_.region(Terrain::cellIndex(x, y)) == terrain_.mainRegion(); };
+    for (i32 k = lo5; k <= right && ring; k++) ring = free(b.x + k, b.y + lo5) && free(b.x + k, b.y + low);
+    for (i32 k = lo5; k <= low && ring; k++) ring = free(b.x + lo5, b.y + k) && free(b.x + right, b.y + k);
     if (ring) return Placing::Ok;
     Terrain after = terrain_;
     std::vector<Block> blocks = obstacles();
     blocks.push_back(b);
     after.setBlocks(std::move(blocks));
-    if (after.mainCells() < terrain_.mainCells() - (b.size + 9) * (b.size + 9)) return Placing::BlocksWay;
+    if (after.mainCells() < terrain_.mainCells() - (b.w + 9) * (b.h + 9)) return Placing::BlocksWay;
     return Placing::Ok;
 }
 
@@ -181,8 +186,9 @@ void Sim::addBuilding(u8 player, u8 type, Vec2i p, u8 turn, bool done) {
     if (data_.buildings[type].onIce) for (Deposit& d : deposits_) if (d.pos == p) { d.extractor = b.id; b.deposit = d.id; }
     buildings_.push_back(b);
     if (data_.buildings[type].harbour) harbours_.push_back({b.id, lakeFor(player, footprint(type, p)), 0});
-    clearPlants(footprint(type, p));
-    clearRoads(footprint(type, p));
+    if (data_.buildings[type].airport) { airfields_.push_back({}); airfields_.back().building = b.id; }
+    clearPlants(footprint(b));
+    clearRoads(footprint(b));
     buildingsChanged();
 }
 
@@ -190,7 +196,7 @@ void Sim::addBuilding(u8 player, u8 type, Vec2i p, u8 turn, bool done) {
 void Sim::blockGround() { terrain_.setBlocks(obstacles()); }
 std::vector<Block> Sim::obstacles() const {
     std::vector<Block> blocks = hasWater() ? plan_.blocks(wetNow_) : std::vector<Block>{};
-    for (const Building& b : buildings_) blocks.push_back(footprint(b.type, b.pos));
+    for (const Building& b : buildings_) blocks.push_back(footprint(b));
     for (const KeySite& k : sites_) blocks.push_back({k.pos.x / kCellSize - 1, k.pos.y / kCellSize - 1, 2}); // the mast
     return blocks;
 }
@@ -240,6 +246,10 @@ void Sim::executeColony(const Command& c, const std::vector<size_t>& who) {
     if (c.type <= CommandType::Place) for (size_t i : who) recall(units_[i]);
     if (c.type == CommandType::Plant) { plant(c); return; }
     if (c.type == CommandType::Road) { road(c); return; }
+    if (c.type == CommandType::Cargo) {
+        if (const Building* b = findBuilding(c.object); b && b->owner == c.player && c.building < kResources) for (Airfield& f : airfields_) if (f.building == b->id) f.cargo = c.building;
+        return;
+    }
     if (c.type == CommandType::Advance) {
         if (canAdvance(c.player) != Blocked::No) return;
         Colony& col = colonies_[c.player];
@@ -282,7 +292,7 @@ void Sim::executeColony(const Command& c, const std::vector<size_t>& who) {
         }
     } else if (c.type == CommandType::Place) {
         if (c.building == 0 || c.building >= data_.buildings.size()) return;
-        const Placing ok = canPlace(c.player, c.building, c.target);
+        const Placing ok = canPlace(c.player, c.building, c.target, false, c.turn & 3);
         if (ok != Placing::Ok) { tell(EventType::Refused, c.player, 0, static_cast<u8>(ok)); return; }
         if (!sandbox_) for (size_t r = 0; r < kResources; r++) colonies_[c.player].stock[r] -= data_.buildings[c.building].cost[r] * kSupply;
         addBuilding(c.player, c.building, snap(c.building, c.target), c.turn, sandbox_);
@@ -298,6 +308,7 @@ void Sim::executeColony(const Command& c, const std::vector<size_t>& who) {
         const u32 id = b->id;
         buildings_.erase(buildings_.begin() + (b - buildings_.data()));
         std::erase_if(harbours_, [&](const Harbour& h) { return h.building == id; });
+        std::erase_if(airfields_, [&](const Airfield& f) { return f.building == id; });
         for (Unit& u : units_) {
             if (u.work.job == Job::Build && u.work.building == id) nextBuild(u);
             else if (u.work.job == Job::Gather && u.work.site == id) bringHome(u);
@@ -488,7 +499,7 @@ void Sim::stepEconomy(Colony& c, u8 player) {
     for (size_t i = 0; i < data_.techs.size(); i++) if (c.has(i)) c.perks[data_.techs[i].effect] += data_.techs[i].percent;
     const i32 stormPct = sunPercent(c);
     i64 solar = 0;
-    const bool dark = night(), airDone = breathable();
+    const bool dark = night(), airDone = breathable(), planes = airportOf(player);
     for (const Building& b : buildings_) if (b.owner == player && b.done && b.linked) {
         const BuildingType& t = typeOf(b);
         c.buildings += b.type != 0; c.foodCapacity += t.foodStore; c.energyCapacity += t.battery * i64(60 * kTicksPerSecond) * 1000 * (100 + c.perks[PBattery]) / 100;
@@ -511,7 +522,7 @@ void Sim::stepEconomy(Colony& c, u8 player) {
         const Harbour* const port = t.harbour ? harbour(b.id) : nullptr;
         const i32 boats = port ? port->boats : 0, crew = t.crew + boats;
         if (d && d->amount <= 0) { b.running = Running::Empty; continue; }
-        if ((t.lab && c.tech < 0) || ((t.garage || t.drones || (t.harbour && !boats)) && !b.queue) || (airDone && t.terraform && b.type)) { b.running = Running::Resting; continue; } // atmosphere plants have done their work
+        if ((t.lab && c.tech < 0) || ((t.garage || t.drones || (t.harbour && !boats)) && !b.queue) || (airDone && t.terraform && b.type) || (planes && t.arrivePct && !t.airport)) { b.running = Running::Resting; continue; } // atmosphere plants have done their work
         if (c.crew + crew > c.people) { b.running = Running::NoCrew; continue; }
         c.crew += crew;
         bool input = true;
@@ -594,6 +605,10 @@ void Sim::stepColony() {
         const bool relief = c.people == 0;
         if (relief && match_ && c.reliefs >= data_.match.relief) continue; // stepMatch ends this colony
         const bool welcome = relief || (c.people < c.housing && (breathable() || c.oxygen * 4 > c.oxygenCapacity * kSupply) && c.speed >= 500 && (!p.foodUse || c.food > i64(c.people) * kSupply) && met[NWater]);
+        if (!relief) if (const Building* a = airportOf(player)) {
+            if (a->running == Running::Working || airfield(a->id)->coming) { stepAirport(c, player, welcome); stepProgress(c, player); continue; }
+            for (Airfield& f : airfields_) if (f.building == a->id) f.since++;
+        }
         c.arriving = welcome ? c.arriving + (100 + c.arrivePct) * (100 + c.perks[PArrive]) / 100 : 0;
         if (c.arriving >= p.arriveTicks * 100) {
             c.arriving = 0;
@@ -648,7 +663,12 @@ void Sim::stepMeteors() {
     } else if (tick_ == meteor_.at) {
         for (Building& b : buildings_) {
             const BuildingType& t = typeOf(b);
-            if (b.type == 0 || !b.done || dist(b.pos, meteor_.where) > k.meteorRadius + t.size * kCellSize / 2) continue;
+            const Block f = footprint(b);
+            const auto far = [&] { // from its edge, when it is long
+                const Vec2i d{std::max(0, std::abs(meteor_.where.x - b.pos.x) - f.w * kCellSize / 2), std::max(0, std::abs(meteor_.where.y - b.pos.y) - f.h * kCellSize / 2)};
+                return f.w == f.h ? dist(b.pos, meteor_.where) - t.size * kCellSize / 2 : dist(d, {0, 0});
+            };
+            if (b.type == 0 || !b.done || far() > k.meteorRadius) continue;
             b.done = false; b.hurt = true;
             b.running = Running::Site; // nothing goes on in it until it is repaired
             b.progress = t.buildTicks * (100 - k.meteorDamage);
@@ -805,6 +825,7 @@ void Sim::hashColony(Hasher& h) const {
     h.add(u64(weather_.from) | u64(weather_.to) << 32); h.add(weather_.rng);
     if (meteors()) { h.add(u64(meteor_.at)); h.add(meteor_.where.x); h.add(meteor_.where.y); h.add(meteor_.rng); }
     hashRoads(h);
+    hashAirports(h);
     h.add(nextBuilding_ | u64(sandbox_) << 32);
     for (const Building& b : buildings_) {
         h.add(u64(b.id) | u64(b.owner) << 32 | u64(b.type) << 40 | u64(b.turn) << 48 | u64(b.done) << 56 | u64(b.linked) << 57 | u64(b.hurt) << 58);

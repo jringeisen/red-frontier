@@ -213,6 +213,9 @@ def rain(r, _=0):  # a soft hiss, and drops close by on the roof
         i = r.randrange(len(drops)); f = r.uniform(900, 3200); a = r.uniform(0.05, 0.5) ** 2
         for k in range(min(n(0.03), len(drops) - i)): drops[i + k] += a * math.exp(-k / RATE * 160) * math.sin(2 * math.pi * f * k / RATE)
     return save("rain", loop([a * 0.7 * (0.75 + 0.25 * g(i / RATE)) + b * 0.5 + c for i, (a, b, c) in enumerate(zip(hiss, far, drops))], 1.2), 0.5, False)
+def plane(r, _=0):  # two propellers that beat against each other, and the air behind them
+    low, air = band(noise(4.6, r), 240, 0.8), band(noise(4.6, r), 1500, 0.8); a, b = tone(4.6, 88, tuple((k, 1 / k ** 0.8) for k in range(1, 9))), tone(4.6, 90.5, tuple((k, 1 / k ** 0.8) for k in range(1, 9)))
+    return save("plane", loop([(u + v) * 0.28 + x * 1.2 + y * 0.3 for u, v, x, y in zip(a, b, low, air)]), 0.6, False)
 def hum(r, _=0):  # pumps and fans of a base
     sec = 4.5; breathe = slow(sec, r, 0.5)
     x = tone(sec, 60, ((1, 0.5), (2, 0.5), (3, 0.2), (4, 0.16), (7, 0.05)))
@@ -263,7 +266,7 @@ def lose(r, _=0):
     x = add(pad((A / 2, C, E), 1.6), pad((F / 2, A / 2, C), 1.6), 0.9)
     return save("lose", room(add(x, pad((E / 4, E / 2, B / 2, G / 2), 3.2), 1.8, 1.2), 0.35, 1.7, 1.0), 0.75)
 
-JOBS = [(f, 0) for f in (click, card, order, refuse, place, unload, wrench, weld, engine, wind, storm, hum, built, rover_ready, arrived, research, age, warning, storm_warning, lost, night, claimed, win, lose, meteor, impact, rocket, rain)] \
+JOBS = [(f, 0) for f in (click, card, order, refuse, place, unload, wrench, weld, engine, wind, storm, hum, built, rover_ready, arrived, research, age, warning, storm_warning, lost, night, claimed, win, lose, meteor, impact, rocket, rain, plane)] \
      + [(f, k) for f in (dig_ice, dig_soil, dig_metal, hammer) for k in range(3)] + [(thunder, k) for k in range(2)]
 def run(i):
     f, k = JOBS[i]

@@ -13,8 +13,8 @@ float Game::under(glm::vec2 p, bool landing) {
     float y = ground_.height(std::clamp(p.x, 0.f, 1023.f), std::clamp(p.y, 0.f, 1023.f));
     for (const Building& b : shown_) {
         const glm::vec2 d = glm::abs(toMetres(b.pos) - p);
-        const float half = float(sim_.typeOf(b).size) * kCellSize / kMetre / 2 + (landing ? 0.f : 2.f);
-        if (d.x > half || d.y > half) continue;
+        const glm::vec2 half = halfOf(b) + (landing ? 0.f : 2.f);
+        if (d.x > half.x || d.y > half.y) continue;
         const Look l = lookOf(b);
         y = std::max(y, baseHeight(b) + (sim_.typeOf(b).drones ? 0.53f : l.home ? l.full : std::min(l.full, kRoof)) * l.up);
     }

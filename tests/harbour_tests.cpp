@@ -67,7 +67,7 @@ int main(int argc, char** argv) {
             CHECK(message(b, with(c, "[boat]", "[bat]")).find("colony.ini") != std::string::npos);
             CHECK(message(b, with(c, "water_m2 = 1500", "water_m2 = 5")).find("water_m2 must be") != std::string::npos);
             const BuildingType& m = full().buildings[type("marina")];
-            CHECK(type("marina") == full().buildings.size() - 1 && m.age == 4 && m.harbour && !m.foodMake && full().colony.boatFood == 8 && full().colony.boatWater == 375);
+            CHECK(type("marina") == 15 && m.age == 4 && m.harbour && !m.foodMake && full().colony.boatFood == 8 && full().colony.boatWater == 375);
             CHECK(full().colony.boatMost * full().colony.boatFood == 2 * full().buildings[type("greenhouse")].foodMake); // three boats are as good as two farms
             GameData o = full(); o.colony.boatFood++; CHECK(o.digest(true) != full().digest(true) && o.digest(false) == full().digest(false));
         }},

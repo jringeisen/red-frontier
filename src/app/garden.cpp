@@ -95,7 +95,7 @@ void Game::drawPlanting(Renderer& r) {
     const auto box = [&](i32 square, glm::vec3 color, float alpha, float half) {
         const glm::vec2 c = squareAt(square);
         const glm::vec3 p(c.x, ground_.height(c.x, c.y), c.y);
-        if (cam_.visible(p, 8)) outline(r.decals, c, half, std::max(0.25f, 2.5f * density_ / cam_.pixelsPerMetre(p)), glm::vec4(color, alpha));
+        if (cam_.visible(p, 8)) outline(r.decals, c, glm::vec2(half), std::max(0.25f, 2.5f * density_ / cam_.pixelsPerMetre(p)), glm::vec4(color, alpha));
     };
     for (const Seed& s : seeds_) box(s.square, good, 0.5f, 3.4f);
     Vec2i at;
@@ -112,7 +112,7 @@ void Game::drawPlanting(Renderer& r) {
 }
 
 // ---- interface ------------------------------------------------------------------------
-void Game::plantGlyph(UiCanvas& ui, int kind, float x, float y, float size, float alpha) const { // x, y: top left. 4: a rain cloud
+void Game::plantGlyph(UiCanvas& ui, int kind, float x, float y, float size, float alpha) const { // x, y: top left
     const float s = size / 24;
     const auto dot = [&](float cx, float cy, float r, uint32_t c) { disc(ui, {x + cx * s, y + cy * s}, r * s, rgba(c, alpha)); };
     if (kind == kLayRoad || kind == kLiftRoad) {
@@ -122,7 +122,7 @@ void Game::plantGlyph(UiCanvas& ui, int kind, float x, float y, float size, floa
     } else if (kind == Moss) { for (int i = 0; i < 5; i++) dot(4 + 4 * float(i), i % 2 ? 16.f : 18.5f, i % 2 ? 4.f : 3.4f, i % 2 ? 0x8fd05a : 0x6fae45); }
     else if (kind == Bushes) { dot(7, 15, 5.5f, 0x5a9a3c); dot(17, 15, 5.5f, 0x5a9a3c); dot(12, 11, 7, 0x86c653); dot(10, 9, 2, 0xb8e986); }
     else if (kind == Trees) { ui.rect(x + 10.5f * s, y + 13 * s, 3 * s, 10 * s, rgba(0xa9794f, alpha)); dot(12, 8, 7.5f, 0x4f9a48); dot(7, 12, 4.5f, 0x4f9a48); dot(17, 12, 4.5f, 0x4f9a48); dot(10, 6, 3, 0x8fd07a); }
-    else { dot(7, 11, 5, 0xbfd4e6); dot(17, 11, 5, 0xbfd4e6); dot(12, 8, 6.5f, 0xd9e7f2); for (int i = 0; i < 3; i++) ui.line({x + (7.5f + 5 * float(i)) * s, y + 17 * s}, {x + (6 + 5 * float(i)) * s, y + 22 * s}, 1.8f * s, rgba(0x73daff, alpha)); }
+    else if (kind == kRainCloud) { dot(7, 11, 5, 0xbfd4e6); dot(17, 11, 5, 0xbfd4e6); dot(12, 8, 6.5f, 0xd9e7f2); for (int i = 0; i < 3; i++) ui.line({x + (7.5f + 5 * float(i)) * s, y + 17 * s}, {x + (6 + 5 * float(i)) * s, y + 22 * s}, 1.8f * s, rgba(0x73daff, alpha)); }
 }
 // The air of the planet and what may be planted: one line above the buildings, or beside the button they fold away to.
 bool Game::gardenShown() const { return sim_.data().climate.on() && (sim_.colony(me_).age || sim_.stage(SMoss)); }

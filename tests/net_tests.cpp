@@ -189,6 +189,40 @@ int main(int argc, char** argv) {
             settle(air, v);
             CHECK(!v[0].net->parted() && !v[1].net->parted() && v[0].sim->save() == v[1].sim->save());
         }},
+        {"airports: linked games stay equal with planes, cargo and storms", [] {
+            GameData d = full();
+            u8 airport = 0; for (size_t i = 0; i < d.buildings.size(); i++) if (d.buildings[i].airport) airport = u8(i);
+            CHECK(airport);
+            d.sky.meteorGapMax = 0; d.sky.firstStorm = 200 * 20; d.sky.stormMin = d.sky.stormMax = 50 * 20; d.sky.gapMin = d.sky.gapMax = 100 * 20;
+            d.colony.pipeRange = 500 * kMetre; d.colony.start = {2000, 2000, 2000}; d.colony.startPeople = 12; d.colony.oxygenUse = d.colony.waterUse = d.colony.foodUse = 0;
+            BuildingType& lander = d.buildings[0]; lander.store = 9000; lander.housing = 60; lander.powerMake = 900; lander.foodStore = 5000; lander.sight = 2000 * kMetre;
+            d.buildings[airport].age = 0; d.buildings[airport].buildTicks = 40; d.match.people = 100000;
+            Air air; air.least = 1; air.most = 6;
+            auto v = party(air, 2);
+            for (auto& c : v) { c.data = &d; c.calm = true; }
+            v[0].net->change({9, 1, 1}); v[0].net->begin();
+            const auto to = [&](auto f) { for (int r = 0; r < 12000 && !f(); r++) play(air, v, 1); return f(); };
+            CHECK(to([&] { return v[0].sim && v[1].sim && v[0].sim->tick() > 40 && v[1].sim->tick() > 40; }));
+            for (Computer& c : v) {
+                const u8 me = c.net->me(); const Sim& s = *c.sim; Vec2i home{}, at{-1, -1}; u8 turn = 0;
+                for (const Building& b : s.buildings()) if (b.owner == me) home = b.pos;
+                for (i32 r = 3; r < 90 && at.x < 0; r++) for (i32 y = -r; y <= r && at.x < 0; y++) for (i32 x = -r; x <= r && at.x < 0; x += std::abs(y) == r ? 1 : 2 * r) for (u8 t : {0, 1}) {
+                    const Vec2i q{home.x + x * 4 * kMetre, home.y + y * 4 * kMetre};
+                    if (at.x < 0 && q.x > 0 && q.y > 0 && q.x < kWorldSize && q.y < kWorldSize && s.canPlace(me, airport, q, true, t) == Placing::Ok && s.canPlace(me, airport, q, false, t) == Placing::Ok) at = q, turn = t;
+                }
+                CHECK(at.x >= 0);
+                Command o; o.type = CommandType::Place; o.building = airport; o.target = at; o.turn = turn; for (const Unit& u : s.units()) if (u.owner == me) o.units.push_back(u.id);
+                c.net->order(o);
+            }
+            const auto port = [](const Sim& s, u8 p) { for (const Airfield& f : s.airfields()) if (const Building* b = s.findBuilding(f.building); b->owner == p) return b; return static_cast<const Building*>(nullptr); };
+            CHECK(to([&] { for (Computer& c : v) for (u8 p : {0, 1}) if (const Building* b = port(*c.sim, p); !b || !b->done) return false; return true; }));
+            for (Computer& c : v) { Command o; o.type = CommandType::Cargo; o.object = port(*c.sim, c.net->me())->id; o.building = c.net->me(); c.net->order(o); }
+            const u32 until = v[0].sim->tick() + 8 * 60 * 20;
+            CHECK(to([&] { return v[0].sim->tick() > until && v[1].sim->tick() > until; }));
+            settle(air, v);
+            for (Computer& c : v) for (u8 p : {0, 1}) { const Airfield* f = c.sim->airfield(port(*c.sim, p)->id); CHECK(f->cargo == p && f->was != NoFlight && c.sim->colony(p).people > 12); }
+            CHECK(!v[0].net->parted() && !v[1].net->parted() && v[0].sim->save() == v[1].sim->save());
+        }},
         {"marinas: linked games stay equal with boats, storms and somebody leaving", [] {
             GameData d = full();
             u8 marina = 0; for (size_t i = 0; i < d.buildings.size(); i++) if (d.buildings[i].id == "marina") marina = u8(i);

@@ -4,6 +4,7 @@
 #include "app/renderer.h"
 #include "app/updates.h"
 #include "client/boats.h"
+#include "client/planes.h"
 #include "client/city.h"
 #include "client/field.h"
 #include "client/grass.h"
@@ -25,9 +26,11 @@ inline const glm::vec3 kTeam[4] = {{0.030f, 0.125f, 0.42f}, {0.62f, 0.05f, 0.035
 constexpr uint32_t kTeamUi[4] = {0x62a8ff, 0xff6a55, 0xffcc44, 0xc08cff};
 inline const char* const kColony[4] = {"Blue colony", "Red colony", "Yellow colony", "Purple colony"};
 
+// Half of what a building takes up on the map, across and down, in metres
+inline glm::vec2 halfOf(const BuildingType& t, int turn) { const Vec2i c = t.cells(turn); return glm::vec2(c.x, c.y) * (float(kCellSize) / float(kMetre) / 2); }
 class Game {
 public:
-    enum Action { TakeDown = 100, IdleRovers = 101, Progress = 102, Advance = 103, Train = 104, Rivals = 110, Level = 120, Begin = 130, KeepPlaying = 131, Again = 132, Leave = 133, Volume = 134, Back = 135, MapLess = 136, MapMore = 137, MapRandom = 138, GuideOff = 139, GuideOn = 140, Tray = 154, MapSize = 155, LandingSkip = 142, LandingRetry, LandingGo, LandingPause, FromEarth, FromLanding, FromMars, VoyagePage, VoyageSkip, PlantKind0 = 160, Study = 200,
+    enum Action { TakeDown = 100, IdleRovers = 101, Progress = 102, Advance = 103, Train = 104, Rivals = 110, Level = 120, Begin = 130, KeepPlaying = 131, Again = 132, Leave = 133, Volume = 134, Back = 135, MapLess = 136, MapMore = 137, MapRandom = 138, GuideOff = 139, GuideOn = 140, Tray = 154, MapSize = 155, LandingSkip = 142, LandingRetry, LandingGo, LandingPause, FromEarth, FromLanding, FromMars, VoyagePage, VoyageSkip, PlantKind0 = 160, Cargo0 = 170, Study = 200,
         InfoBuilding = 300, InfoTech = 340, InfoIce = 380, InfoRegolith, InfoMetals, InfoPower, InfoOxygen, InfoFood, InfoPeople, InfoSky, InfoRover, InfoSite, InfoAir, InfoMoss, InfoBushes, InfoTrees, InfoDrone, CloseInfo = 399,
         OpenMenu = 500, NewGame, Continue, SharedGame, LoadList, OpenSettings, Resume, SaveNow, QuickSave, ToMain, HostGame, JoinGame, TypeName, TypeAddress, StartShared, PageBack, PageOn, ScrollEdge, FullScreen, DeleteNo, CheckUpdates, AutoUpdates,
         SetVolume = 530, SetLarge = 535, Computers = 540, Slot = 550, SlotDelete = 560, SlotDeleteYes = 570, FoundGame = 580 }; // 1..n: choose that building type
@@ -69,6 +72,7 @@ public:
     float mostTipped() const { float t = 0; for (const View& v : views_) t = std::max(t, v.tip); return t; }
                        // crew members outside their rovers
     float demoBase(int count, bool lanes = false); // sandbox only: a ready-made base for pictures and speed tests. Returns the longest step in ms
+    void showAirport();                       // in a ready-made city: an airport beside it
     void showShore();                             // for --base with --green 1000: on to when the lakes are full, and a look at the nearest place for a marina
     glm::vec3 sitePoint(Vec2i p) const { const glm::vec2 m = toMetres(p); return {m.x, ground_.height(m.x, m.y), m.y}; }
     int infoOpen() const { return info_; }
@@ -157,6 +161,7 @@ public:
     float simMs = 0, frameMs = 0, gpuFps = 0;
     size_t commandsSent = 0;
 
+    std::vector<std::pair<glm::vec3, int>> planesAt() const; // where planes are now; 1 with people, 2 with cargo
 private:
     struct View { // drawn state of one unit, eased between simulation steps
         glm::vec2 prev, cur, prevH, curH;
@@ -212,6 +217,7 @@ private:
     float lakeLevel(glm::vec2 p) const;
     Jetty jettyAt(Vec2i at, u8 type) const;
     const Fleet* fleetOf(u32 marina) const;
+    glm::vec2 halfOf(const Building& b) const { return rf::halfOf(sim_.typeOf(b), b.turn); }
     int turnOf(const Building& b) const;          // marinas turn to the water by themselves
     void tickBoats();
     void drawJetty(std::vector<ModelDraw>& out, const Jetty& j, float slab, glm::vec3 color, bool plan) const;
@@ -219,6 +225,14 @@ private:
     std::vector<Fleet> fleets_;
     u64 fleetsFor_ = 0;
     int jettyModel_ = -1, jettyHead_ = -1, boatModel_ = -1;
+    // planes.cpp
+    struct Flights { u32 airport = 0; Flightway way; }; // of one airport
+    void tickPlanes();
+    float flightTime(const Airfield& f, bool coming) const; // seconds since its plane was unloaded, or below 0 until the next one is
+    void drawPlanes(Renderer& r);
+    std::vector<Flights> flights_;
+    u64 flightsFor_ = 0;
+    int planeModel_ = -1, cargoModel_ = -1, propModel_ = -1;
     // drones.cpp
     float under(glm::vec2 p, bool landing);
     void tickDrone(size_t i);
@@ -336,6 +350,7 @@ private:
     static int buildingIcon(const BuildingType& t);
     std::vector<std::string> factsOf(const BuildingType& t) const;
     std::vector<std::string> boatFacts(const Building& b) const;
+    std::vector<std::string> flightFacts(const Building& b) const;
     int buttonAt(glm::vec2 p) const;          // 0: none
     // mars.cpp: what the ages change, and meteors
     void drawTown(Renderer& r);
@@ -408,7 +423,7 @@ private:
     u32 buildingUnder(glm::vec2 px) const;
     u32 depositUnder(glm::vec2 px) const;
     std::string workText(const Unit& u) const;
-    void outline(std::vector<DecalVertex>& out, glm::vec2 c, float half, float width, glm::vec4 color) const;
+    void outline(std::vector<DecalVertex>& out, glm::vec2 c, glm::vec2 half, float width, glm::vec4 color) const;
     void strip(std::vector<DecalVertex>& out, glm::vec2 a, glm::vec2 b, float width, glm::vec4 color) const;
     void leftRelease(glm::vec2 px);
     bool mod(SDL_Keymod m) const { return (mods_ & m) != 0; }
@@ -496,7 +511,7 @@ private:
     bool keys2_ = false;                      // B pressed: number keys choose a building
     u32 building_ = 0, deposit_ = 0;          // selected
     u32 hoverBuilding_ = 0, hoverDeposit_ = 0;
-    struct { Vec2i at{-1, -1}; u8 type = 0; Placing ok = Placing::Ok; float age = 9; } check_;
+    struct { Vec2i at{-1, -1}; u8 type = 0; Placing ok = Placing::Ok; float age = 9; u8 turn = 0; } check_;
     bool ghostOn_ = false;
     bool progress_ = false;                   // the panel of ages and research is open
     UiCanvas* canvas_ = nullptr;

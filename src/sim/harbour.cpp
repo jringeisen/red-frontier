@@ -28,10 +28,10 @@ i32 Sim::lakeFor(u8 player, const Block& b) const {
     i64 least = INT64_MAX;
     i32 best = -1;
     std::array<int8_t, kMostLakes> fit{}; // 1: large enough, -1: not
-    for (i32 y = std::max(0, b.y - r); y < std::min(kCells, b.y + b.size + r); y++) for (i32 x = std::max(0, b.x - r); x < std::min(kCells, b.x + b.size + r); x++) {
+    for (i32 y = std::max(0, b.y - r); y < std::min(kCells, b.y + b.h + r); y++) for (i32 x = std::max(0, b.x - r); x < std::min(kCells, b.x + b.w + r); x++) {
         const i32 c = Terrain::cellIndex(x, y);
         if (plan_.wet(wetNow_, c) != Wet::Lake) continue;
-        const i64 dx = 2 * x - 2 * b.x - b.size + 1, dy = 2 * y - 2 * b.y - b.size + 1, d = dx * dx + dy * dy;
+        const i64 dx = 2 * x - 2 * b.x - b.w + 1, dy = 2 * y - 2 * b.y - b.h + 1, d = dx * dx + dy * dy;
         if (d >= least) continue;
         const i32 lake = plan_.lakeAt(c);
         int8_t& f = fit[static_cast<size_t>(lake)];

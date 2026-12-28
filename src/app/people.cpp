@@ -36,8 +36,8 @@ void Game::tickCrew(size_t i) {
             if (u.work.job == Job::Build) {
                 if (const Building* b = sim_.findBuilding(u.work.building)) {
                     const glm::vec2 m = toMetres(b->pos), d = glm::normalize(v.cur - m + glm::vec2(1e-3f));
-                    const float half = float(sim_.typeOf(*b).size) * kCellSize / kMetre / 2 - 0.1f;
-                    at = m; to = m + d * (half / std::max(std::abs(d.x), std::abs(d.y))) + glm::vec2(-d.y, d.x) * spread * 3.f;
+                    const glm::vec2 half = halfOf(*b) - 0.1f;
+                    at = m; to = m + d * std::min(half.x / std::max(std::abs(d.x), 1e-4f), half.y / std::max(std::abs(d.y), 1e-4f)) + glm::vec2(-d.y, d.x) * spread * 3.f;
                 }
             } else if (const Deposit* d = sim_.findDeposit(u.work.deposit)) {
                 at = toMetres(d->pos);
@@ -160,13 +160,14 @@ void Game::drawLamps(Renderer& r) {
         const Colony& col = sim_.colony(b.owner);
         const BuildingType& t = sim_.typeOf(b);
         const glm::vec2 c = toMetres(b.pos);
-        const float half = float(t.size) * kCellSize / kMetre / 2;
-        if (!cam_.visible(sitePoint(b.pos), half * 3)) continue;
+        const glm::vec2 h = halfOf(b);
+        const float half = std::min(h.x, h.y);
+        if (!cam_.visible(sitePoint(b.pos), std::max(h.x, h.y) * 3)) continue;
         const bool on = b.done && b.running != Running::Cut && (!t.powerUse || (b.running == Running::Working && col.speed > 0));
         if (!on && b.done) continue;
         const glm::vec3 tone = modernOf(t) >= 0 ? warm : t.id == "greenhouse" ? glm::vec3(2.3f, 1.1f, 2.0f) : t.id == "lab" ? glm::vec3(1.0f, 1.8f, 2.6f) : t.id == "battery" || t.id == "atmosphere" ? glm::vec3(0.7f, 2.0f, 1.1f) : warm;
         r.lamps.push_back({{c.x, c.y, half * 2.5f, 0}, {tone * (b.done ? 0.8f : 0.4f), 0}});
-        for (int k = 0; b.done && k < 4; k++) r.lamps.push_back({{c.x + (k & 1 ? 1.f : -1.f) * half * 0.9f, c.y + (k & 2 ? 1.f : -1.f) * half * 0.9f, 6, 0}, {warm * 0.55f, 0}});
+        for (int k = 0; b.done && k < 4; k++) r.lamps.push_back({{c.x + (k & 1 ? 1.f : -1.f) * h.x * 0.9f, c.y + (k & 2 ? 1.f : -1.f) * h.y * 0.9f, 6, 0}, {warm * 0.55f, 0}});
     }
 }
 } // namespace rf
