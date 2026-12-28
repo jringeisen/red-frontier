@@ -6,10 +6,10 @@ from mathutils import Vector, Matrix
 sys.argv = sys.argv[:sys.argv.index("--") + 2] + ["library"] + sys.argv[sys.argv.index("--") + 2:]
 exec(compile(open(os.path.join(sys.argv[sys.argv.index("--") + 1], "tools/make_models.py")).read(), "make_models.py", "exec"))
 reset()
-MATS = [material("bark", (0.115, 0.072, 0.050), 0.95), material("birchbark", (0.52, 0.49, 0.44), 0.85),
-        material("needle", (0.040, 0.082, 0.034), 0.85), material("needle_tip", (0.078, 0.128, 0.044), 0.85),
-        material("leaf_dark", (0.080, 0.130, 0.030), 0.8), material("leaf_light", (0.165, 0.205, 0.050), 0.8),
-        material("willow", (0.120, 0.160, 0.075), 0.8), material("straw", (0.300, 0.235, 0.095), 0.9), material("bloom", (0.330, 0.120, 0.215), 0.8)]
+MATS = [material("bark", (0.098, 0.066, 0.046), 0.95), material("birchbark", (0.46, 0.44, 0.40), 0.85),
+        material("needle", (0.050, 0.082, 0.036), 0.85), material("needle_tip", (0.098, 0.132, 0.050), 0.85),
+        material("leaf_dark", (0.062, 0.092, 0.026), 0.8), material("leaf_light", (0.135, 0.158, 0.046), 0.8),
+        material("willow", (0.098, 0.122, 0.066), 0.8), material("straw", (0.300, 0.235, 0.095), 0.9), material("bloom", (0.290, 0.115, 0.195), 0.8)]
 BARK, BIRCH, NEEDLE, TIP, DARK, LIGHT, WILLOW, STRAW, BLOOM = range(9)
 
 class Plant:
@@ -55,54 +55,100 @@ def around(p, c, r, n, size, wide, mats, up=0.35, out=(0.72, 1.02), low=-0.45): 
         k = R.uniform(*out); light = 0.5 + 0.5 * d.z; m = mats[1] if R.random() < 0.10 + 0.45 * light else mats[0]
         p.leaf(c + Vector((d.x * r[0], d.y * r[1], d.z * r[2])) * k, d + ball(R) * 0.45 + Vector((0, 0, up)), size * R.uniform(0.75, 1.25), size * wide, c - Vector((0, 0, r[2] * 0.4)), 0.50 + 0.46 * light + 0.06 * (k - 0.8), m)
 
-# l: 0 near, 1 normal, 2 far. A solid dark inside with leaves round it; farther away fewer leaves, or none.
-def pine(l): # low mountain pine: bent trunk, needles in flat clouds
-    p = Plant(5); path = [Vector((0, 0, -0.3)), Vector((0.10, 0.02, 0.9)), Vector((0.34, 0.10, 1.9)), Vector((0.30, 0.24, 2.9)), Vector((0.44, 0.22, 3.7))]
-    p.stem(path if l < 2 else [path[0], path[2], path[4]], 0.17, 0.05, (7, 5, 3)[l], BARK)
-    clouds = [((-0.80, 0.55, 1.70), 0.74), ((1.20, -0.40, 1.95), 0.82), ((0.10, 1.05, 2.40), 0.74), ((-0.45, -0.65, 2.65), 0.78), ((1.00, 0.65, 3.00), 0.70), ((0.42, 0.18, 3.65), 0.80)]
+def spray(p, at, d, long, wide, n, sag, shade, mats, thin=0.30): # a branch of a conifer: twigs to both sides of a bough that hangs down and lifts its tip
+    R = p.R; d = d.normalized(); side = d.cross(Vector((0, 0, 1))).normalized(); on = lambda t: at + d * long * t + Vector((0, 0, sag * long * (0.55 * t ** 3 - t)))
+    for i in range(n):
+        t = (i + 0.75) / (n + 0.25); q = on(t); way = (on(min(1, t + 0.1)) - on(t - 0.1)).normalized(); k = wide * (1.05 - 0.68 * t)
+        for s in (1, -1):
+            m = mats[1] if R.random() < 0.22 + 0.50 * t else mats[0]; e = k * R.uniform(0.75, 1.2)
+            p.leaf(q, way * 0.75 + side * s * R.uniform(0.65, 0.95) + Vector((0, 0, R.uniform(-0.22, 0.06))), e, e * thin, Vector((0, 0, at.z - 0.9)), shade * (0.62 + 0.38 * t), m, 0.3)
+    p.leaf(on(0.80), (on(1) - on(0.80)), long * 0.34, wide * 0.34, Vector((0, 0, at.z - 0.9)), shade, mats[1], 0.3)
+def cluster(p, c, r, n, size, wide, mats, hang=0.0): # leaves all through a crown, darker towards its inside
+    R = p.R; c = Vector(c)
+    for i in range(n):
+        d = ball(R); k = R.random() ** 0.42 * R.uniform(0.92, 1.10); up = 0.5 + 0.5 * d.z; q = c + Vector((d.x * r[0], d.y * r[1], d.z * r[2])) * k
+        p.leaf(q, d * 0.8 + ball(R) * 0.8 - Vector((0, 0, hang)), size * R.uniform(0.7, 1.3), size * wide, c - Vector((0, 0, r[2] * 0.6)), (0.30 + 0.55 * k) * (0.62 + 0.42 * up), mats[1] if R.random() < 0.08 + 0.42 * up * k else mats[0])
+
+def core(p, rows, sides, mat, dark, light): # the dark inside of a conifer; rows: height, radius
+    pts, nor, sh, fa = [], [], [], []
+    for i, (z, r) in enumerate(rows):
+        for j in range(sides): an = 6.283 * (j + 0.5 * (i & 1)) / sides; d = Vector((math.cos(an), math.sin(an), 0)); pts.append(d * r * p.R.uniform(0.8, 1.2) + Vector((0, 0, z))); nor.append((d + Vector((0, 0, 0.35))).normalized()); sh.append(dark + (light - dark) * i / len(rows))
+    for i in range(len(rows) - 1):
+        for j in range(sides): q = (j + 1) % sides; fa.append((i * sides + j, i * sides + q, (i + 1) * sides + q, (i + 1) * sides + j))
+    p.add(pts, nor, sh, fa, mat)
+
+# l: 0 near, 1 normal, 2 far. Near: branches and single leaves. Farther away fewer, larger ones round a dark inside.
+def pine(l): # low mountain pine: bent trunk, needles in flat clouds at the ends of its branches
+    p = Plant(5); R = p.R; path = [Vector((0, 0, -0.3)), Vector((0.08, 0.02, 0.7)), Vector((0.30, 0.08, 1.6)), Vector((0.36, 0.22, 2.4)), Vector((0.24, 0.26, 3.2)), Vector((0.40, 0.20, 4.0))]
+    p.stem(path if l < 2 else path[::2] + path[-1:], 0.17, 0.035, (8, 5, 3)[l], BARK)
+    def on(z): i = max(1, next((i for i, q in enumerate(path) if q.z > z), 5)); a, b = path[i - 1], path[i]; return a + (b - a) * (z - a.z) / (b.z - a.z)
+    clouds = [((-0.95, 0.62, 1.75), 0.62), ((1.42, -0.45, 1.90), 0.70), ((0.05, 1.25, 2.30), 0.62), ((-0.55, -0.80, 2.55), 0.72), ((1.22, 0.80, 2.85), 0.64), ((-0.35, 0.50, 3.25), 0.58), ((0.95, -0.35, 3.35), 0.56), ((0.40, 0.18, 4.00), 0.66)]
     for (x, y, z), r in clouds:
-        c = Vector((x, y, z))
-        if l < 2: p.stem([path[2] + (path[3] - path[2]) * max(0, min(1, z - 2.2)) - Vector((0, 0, 0.45)), c - Vector((0, 0, 0.12))], 0.055, 0.03, (4, 3)[l], BARK)
-        blob(p, c, (r * (0.56, 0.68)[min(l, 1)], r * (0.56, 0.68)[min(l, 1)], r * 0.27) if l < 2 else (r * 1.02, r * 1.02, r * 0.5), (7, 6, 5)[l], (2, 2, 1)[l], NEEDLE, 0.42, 0.66 if l < 2 else 0.90, 0.18)
-        around(p, c, (r, r, r * 0.5), (110, 38, 3)[l], (0.24, 0.38, 0.55)[l], (0.40, 0.46, 0.42)[l], (NEEDLE, TIP), 0.45, (0.50, 1.02), -0.95)
-    return p
-def birch(l): # two thin pale stems, small light leaves
-    p = Plant(11); R = p.R
-    a = [Vector((0, 0, -0.3)), Vector((0.05, 0.02, 1.3)), Vector((-0.10, 0.10, 2.7)), Vector((-0.02, 0.12, 4.4))]; b = [Vector((0.10, 0, -0.3)), Vector((0.42, -0.10, 1.0)), Vector((0.72, -0.18, 2.2)), Vector((0.86, -0.22, 3.2))]
-    for s, r in ((a, 0.10), (b, 0.075)): p.stem(s if l < 2 else [s[0], s[3]], r, 0.02, (6, 4, 3)[l], BIRCH)
-    for c, r in (((-0.32, 0.22, 2.35), (0.66, 0.62, 0.62)), ((0.20, 0.42, 2.95), (0.62, 0.60, 0.60)), ((-0.18, -0.05, 3.60), (0.56, 0.54, 0.66)), ((-0.02, 0.12, 4.35), (0.34, 0.34, 0.60)), ((0.95, -0.35, 2.10), (0.56, 0.52, 0.50)), ((0.80, -0.15, 2.85), (0.48, 0.46, 0.62))):
-        k = 0.38 if l == 0 else 0.64 if l == 1 else 1.02
-        blob(p, c, [q * k for q in r], (7, 6, 5)[l], (2, 2, 1)[l], DARK, 0.42, 0.68 if l < 2 else 1.0, 0.2)
-        around(p, c, r, (92, 32, 3)[l], (0.17, 0.29, 0.46)[l], 0.62, (DARK, LIGHT), -0.35, (0.48, 1.12), -0.95)
-    return p
-def spruce(l): # narrow, ragged cone
-    p = Plant(23); R = p.R; H = 4.6; p.stem([Vector((0, 0, -0.3)), Vector((0.03, 0, H * 0.5)), Vector((0, 0.03, H))], 0.12, 0.012, (6, 4, 3)[l], BARK)
-    rows, n = (13, 9, 5)[l], (11, 8, 6)[l]
-    for i in range(rows): # skirts of branches, each with a torn edge
-        t = i / (rows - 1); z = 0.62 + (H - 0.95) * t; reach = (1.12 * (1 - t) ** 0.9 + 0.13) * R.uniform(0.88, 1.10); tall = (H / rows) * (1.35, 1.35, 1.5)[l]; drop = 0.16 + 0.20 * reach; pts, nor, sh, fa = [Vector((0, 0, z + tall * 0.55))], [Vector((0, 0, 1))], [0.45], []
-        for j in range(2 * n):
-            an = math.pi * (j + 0.5 * i) / n + R.uniform(-0.10, 0.10); far = reach * (R.uniform(0.88, 1.15) if j % 2 == 0 else R.uniform(0.50, 0.66)); d = Vector((math.cos(an), math.sin(an), 0))
-            pts.append(d * far + Vector((0, 0, z - drop * (1 if j % 2 == 0 else 0.35)))); nor.append((d * 0.85 + Vector((0, 0, 0.65))).normalized()); sh.append(1.0 if j % 2 == 0 else 0.46); fa.append((0, 1 + j, 1 + (j + 1) % (2 * n)))
-        p.add(pts, nor, sh, fa, NEEDLE if i % 3 else TIP)
+        c = Vector((x, y, z)); a = on(min(3.7, z - 0.55)); mid = (a + c) / 2 + Vector((0, 0, -0.10)); r *= R.uniform(0.94, 1.12)
+        if l < 2: p.stem([a, mid, c], 0.05, 0.018, (5, 3)[l], BARK)
         if l == 0:
-            for j in range(round(15 * (1 - 0.6 * t))): an = R.uniform(0, 6.283); d = Vector((math.cos(an), math.sin(an), 0)); m = reach * R.uniform(0.35, 0.92); p.leaf(d * m + Vector((0, 0, z + tall * 0.42 * (1 - m / reach) - drop * m / reach + 0.05)), d + Vector((R.uniform(-0.5, 0.5), R.uniform(-0.5, 0.5), 0.12)), 0.27 * R.uniform(0.7, 1.2), 0.12, Vector((0, 0, z - 0.6)), 0.55 + 0.45 * m / reach, TIP if R.random() < 0.5 else NEEDLE)
+            for i in range(9): # tufts, each a brush of needles
+                an = i * 2.4; m = r * 0.86 * math.sqrt((i + 0.4) / 9); q = c + Vector((math.cos(an) * m, math.sin(an) * m, 0.10 * (1 - m / r) + R.uniform(-0.06, 0.08)))
+                if i % 2 == 0: p.stem([mid + (c - mid) * 0.6, q], 0.014, 0.007, 3, BARK)
+                for k in range(20): d = ball(R); d.z = abs(d.z) * 0.9 - 0.12; e = R.uniform(0.17, 0.27); p.leaf(q, d + (q - c) * 0.7, e, 0.05, c - Vector((0, 0, 0.35)), 0.50 + 0.42 * max(0, d.z) + 0.10 * m / r, TIP if R.random() < 0.18 + 0.4 * max(0, d.z) else NEEDLE, 0.2)
+        blob(p, c - Vector((0, 0, 0.02)), (r * (0.62, 0.60, 0.98)[l], r * (0.62, 0.60, 0.98)[l], r * (0.13, 0.15, 0.40)[l]), (7, 6, 5)[l], (2, 2, 1)[l], NEEDLE, 0.24, (0.42, 0.60, 0.86)[l], 0.24)
+        if l: around(p, c, (r, r, r * 0.42), (0, 34, 3)[l], (0, 0.36, 0.50)[l], (0, 0.31, 0.42)[l], (NEEDLE, TIP), 0.45, (0.35, 1.10), -0.7)
+    return p
+def birch(l): # pale stems with dark scars; small light leaves on thin hanging twigs
+    p = Plant(11); R = p.R
+    a = [Vector((0, 0, -0.3)), Vector((0.05, 0.02, 0.9)), Vector((-0.02, 0.05, 1.9)), Vector((-0.10, 0.10, 2.9)), Vector((-0.02, 0.12, 4.6))]; b = [Vector((0.10, 0, -0.3)), Vector((0.34, -0.08, 0.8)), Vector((0.62, -0.16, 1.9)), Vector((0.80, -0.20, 2.6)), Vector((0.88, -0.24, 3.5))]
+    for s, r in ((a, 0.095), (b, 0.070)):
+        p.stem(s if l < 2 else [s[0], s[4]], r, 0.014, (8, 5, 3)[l], BIRCH)
+        for i in range((13, 5, 0)[l]): # scars where branches were
+            z = R.uniform(0.1, 2.6); k = next(i for i, q in enumerate(s) if q.z > z); c = s[k - 1] + (s[k] - s[k - 1]) * (z - s[k - 1].z) / (s[k].z - s[k - 1].z); an = R.uniform(0, 6.283); o = Vector((math.cos(an), math.sin(an), 0)); w = Vector((-o.y, o.x, 0)); q = r * (1 - 0.8 * (z + 0.3) / (s[4].z + 0.3)) + 0.006; h = R.uniform(0.02, 0.05)
+            p.add([c + o * q * 1.02 - w * q * 0.7, c + o * q * 1.12 - Vector((0, 0, h)), c + o * q * 1.02 + w * q * 0.7, c + o * q * 1.12 + Vector((0, 0, h))], [o] * 4, [0.30] * 4, [(0, 1, 2), (0, 2, 3)], BARK)
+    crowns = (((-0.50, 0.30, 2.25), (0.52, 0.48, 0.52)), ((0.30, 0.58, 2.70), (0.50, 0.48, 0.55)), ((-0.42, -0.28, 3.10), (0.52, 0.50, 0.58)), ((0.22, 0.20, 3.60), (0.48, 0.46, 0.60)), ((-0.06, 0.12, 4.35), (0.34, 0.34, 0.62)), ((1.12, -0.48, 2.15), (0.46, 0.44, 0.48)), ((0.62, -0.05, 2.75), (0.42, 0.42, 0.50)), ((0.90, -0.28, 3.25), (0.36, 0.36, 0.55)))
+    for i, (c, r) in enumerate(crowns):
+        v = Vector(c); s = b if i > 4 else a; k = max(1, next((n for n, q in enumerate(s) if q.z > c[2] - 0.7), 4)); at = s[k - 1] + (s[k] - s[k - 1]) * max(0, min(1, (c[2] - 0.7 - s[k - 1].z) / (s[k].z - s[k - 1].z)))
+        if l < 2: p.stem([at, (at + v) / 2 + Vector((0, 0, 0.10)), v], 0.028, 0.008, (4, 3)[l], BARK)
+        if l == 0:
+            for j in range(4): d = ball(R); d.z = abs(d.z) * 0.6; p.stem([v - Vector((0, 0, 0.15)), v + Vector((d.x * r[0], d.y * r[1], d.z * r[2])) * 0.9], 0.010, 0.004, 3, BARK)
+        if l: q = (0, 0.42, 1.0)[l]; blob(p, c, [q * e for e in r], (7, 6, 5)[l], (2, 2, 1)[l], DARK, 0.26, 0.55 if l < 2 else 0.95, 0.26)
+        cluster(p, c, r, (170, 40, 3)[l], (0.158, 0.290, 0.44)[l], 0.66, (DARK, LIGHT), 0.55)
+    return p
+def spruce(l): # a narrow cone of boughs in uneven whorls, each hanging and lifting its tip
+    p = Plant(23); R = p.R; H = 5.0; p.stem([Vector((0, 0, -0.3)), Vector((0.03, 0, H * 0.5)), Vector((0, 0.02, H))], 0.11, 0.010, (7, 4, 3)[l], BARK)
+    if l < 2:
+        rows, n = (17, 9)[l], (8, 7)[l]; core(p, [(0.55, 0.08), (0.75, 0.36), (1.7, 0.32), (3.0, 0.20), (4.3, 0.07), (4.9, 0.01)], (7, 5)[l], NEEDLE, 0.26, 0.46)
+        for i in range(rows):
+            t = i / (rows - 1); z = 0.50 + (H - 0.80) * t ** 0.94; reach = 1.18 * (1 - t) ** 0.82 + 0.12
+            for j in range(n if t < 0.8 else n - 2):
+                an = 6.283 * (j + 0.5 * (i & 1)) / n + R.uniform(-0.28, 0.28); far = reach * R.uniform(0.74, 1.14)
+                spray(p, Vector((0, 0, z + R.uniform(-0.09, 0.09))), Vector((math.cos(an), math.sin(an), 0.10 + 0.55 * t)), far, (0.38, 0.66)[l] * (0.50 + 0.50 * far), (5, 2)[l] if t < 0.6 else (3, 1)[l], 0.62 * (1 - 0.6 * t), 0.72 + 0.28 * t, (NEEDLE, TIP), (0.42, 0.54)[l])
+        p.leaf(Vector((0, 0, H - 0.15)), Vector((0.05, 0, 1)), 0.34, 0.07, Vector((0, 0, H - 1)), 1, TIP)
+        return p
+    rows, n = 6, 6
+    for i in range(rows): # far away: torn skirts
+        t = i / (rows - 1); z = 0.62 + (H - 0.95) * t; reach = (1.12 * (1 - t) ** 0.85 + 0.12) * R.uniform(0.86, 1.12); drop = 0.16 + 0.24 * reach; pts, nor, sh, fa = [Vector((0, 0, z + H / rows * 0.85))], [Vector((0, 0, 1))], [0.36], []
+        for j in range(2 * n):
+            an = math.pi * (j + 0.5 * i) / n + R.uniform(-0.12, 0.12); far = reach * (R.uniform(0.82, 1.18) if j % 2 == 0 else R.uniform(0.42, 0.62)); d = Vector((math.cos(an), math.sin(an), 0))
+            pts.append(d * far + Vector((0, 0, z - drop * (1 if j % 2 == 0 else 0.25)))); nor.append((d * 0.85 + Vector((0, 0, 0.65))).normalized()); sh.append(0.98 if j % 2 == 0 else 0.38); fa.append((0, 1 + j, 1 + (j + 1) % (2 * n)))
+        p.add(pts, nor, sh, fa, NEEDLE if i % 3 else TIP)
     return p
 def willow(l): # upright shoots from one root
     p = Plant(31); R = p.R
     for i in range((0, 3, 3)[l]):
-        an = i * 2.2; r = (0, 0.20, 0.40)[l]; blob(p, (math.cos(an) * 0.24, math.sin(an) * 0.24, 0.42 + 0.06 * i), (r, r, r * 1.05), (7, 6, 5)[l], (2, 2, 1)[l], WILLOW, 0.22, 0.55 if l < 2 else 0.85, 0.2)
-    for i in range((40, 18, 4)[l]):
-        an = i * 2.4; lean = R.uniform(0.10, 0.66); tip = Vector((math.cos(an) * lean, math.sin(an) * lean, R.uniform(0.78, 1.22) * (1.15 - lean * 0.55)))
-        if l == 0: p.stem([Vector((0, 0, -0.1)), tip * 0.5 + Vector((0, 0, 0.08)), tip], 0.018, 0.006, 3, BARK)
-        for j in range((9, 4, 2)[l]):
-            t = (0.25, 0.32, 0.45)[l] + (0.80, 0.73, 0.60)[l] * j / (9, 4, 2)[l]; a2 = R.uniform(0, 6.283); size = (0.17, 0.27, 0.42)[l]
-            p.leaf(tip * t, Vector((math.cos(a2), math.sin(a2), 0.75)) + tip * 0.35, size * R.uniform(0.8, 1.25), size * 0.42, Vector((0, 0, 0.25)), 0.40 + 0.58 * t, WILLOW if R.random() < 0.65 else LIGHT)
+        an = i * 2.2; r = (0, 0.20, 0.40)[l]; blob(p, (math.cos(an) * 0.24, math.sin(an) * 0.24, 0.42 + 0.06 * i), (r, r, r * 1.05), (7, 6, 5)[l], (2, 2, 1)[l], WILLOW, 0.18, 0.46 if l < 2 else 0.85, 0.24)
+    for i in range((46, 18, 4)[l]):
+        an = i * 2.4; lean = R.uniform(0.10, 0.72); tip = Vector((math.cos(an) * lean, math.sin(an) * lean, R.uniform(0.70, 1.28) * (1.15 - lean * 0.55)))
+        if l == 0: p.stem([Vector((0, 0, -0.1)), tip * 0.5 + Vector((0, 0, 0.08)), tip], 0.015, 0.005, 3, BARK)
+        for j in range((13, 4, 2)[l]):
+            t = (0.22, 0.32, 0.45)[l] + (0.84, 0.73, 0.60)[l] * j / (13, 4, 2)[l]; a2 = R.uniform(0, 6.283); size = (0.135, 0.27, 0.42)[l]
+            p.leaf(tip * t, Vector((math.cos(a2), math.sin(a2), 0.75)) + tip * 0.35, size * R.uniform(0.8, 1.25), size * 0.34, Vector((0, 0, 0.25)), 0.30 + 0.66 * t, WILLOW if R.random() < 0.65 else LIGHT)
     return p
-def juniper(l): # low and spreading
-    p = Plant(43)
+def juniper(l): # low and spreading: long boughs that rise a little from one root
+    p = Plant(43); R = p.R
     for i in range(5):
-        an = i * 1.2566; m = 0 if i == 4 else 0.46; r = 0.50 if i == 4 else 0.44; c = (math.cos(an * 1.25) * m * 1.15, math.sin(an * 1.25) * m, 0.20 if i == 4 else 0.10 + 0.03 * i)
-        blob(p, c, (r * (0.74, 0.80, 0.95)[l], r * (0.74, 0.80, 0.95)[l], (0.24, 0.27, 0.33)[l]), (8, 6, 5)[l], (3, 2, 1)[l], NEEDLE, 0.22, 0.55 if l < 2 else 0.85, 0.18); around(p, c, (r, r, 0.36), (62, 24, 2)[l], (0.19, 0.30, 0.42)[l], 0.42, (NEEDLE, TIP), 0.7, (0.75, 1.05), 0.0)
+        an = i * 1.2566; m = 0 if i == 4 else 0.44; r = 0.46 if i == 4 else 0.40; c = (math.cos(an * 1.25) * m * 1.15, math.sin(an * 1.25) * m, 0.16 if i == 4 else 0.08 + 0.03 * i)
+        blob(p, c, (r * (0.66, 0.74, 0.95)[l], r * (0.66, 0.74, 0.95)[l], (0.15, 0.20, 0.30)[l]), (8, 6, 5)[l], (3, 2, 1)[l], NEEDLE, 0.16, 0.40 if l < 2 else 0.85, 0.24)
+        if l: around(p, c, (r, r, 0.33), (0, 20, 2)[l], (0, 0.30, 0.42)[l], (0, 0.34, 0.42)[l], (NEEDLE, TIP), 0.7, (0.75, 1.12), 0.0)
+    if l == 0:
+        for i in range(44): an = i * 2.4; up = 0.12 + 0.75 * (1 - (i % 11) / 11) ** 2; spray(p, Vector((math.cos(an) * 0.14, math.sin(an) * 0.14, 0.08 + 0.10 * up)), Vector((math.cos(an), math.sin(an), up)), R.uniform(0.52, 0.98) * (1 - 0.35 * up), 0.19, 5, 0.12, 0.70 + 0.28 * up, (NEEDLE, TIP), 0.34)
     return p
 def heath(l): # a tuft of grass with a few flowers
     p = Plant(57); R = p.R

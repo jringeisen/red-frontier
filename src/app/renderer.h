@@ -161,7 +161,7 @@ private:
     struct Range { uint32_t first = 0, count = 0; };
     Range pebble_[Ground::kChunks * Ground::kChunks][5], boulder_[5];
     Dynamic dUnits_, dDecals_, dDust_, dUi_, dLamps_;
-    uint32_t unitCount_[2][3]{}, unitFirst_[2][3]{}, unitShadowCount_[2]{}, unitShadowFirst_[2]{}; // rovers, trucks
+    uint32_t unitCount_[2][3]{}, unitFirst_[2][3]{}, unitShadowCount_[2][3]{}, unitShadowFirst_[2][3]{}; // rovers, trucks
     std::vector<Model> models_;
     std::vector<Batch> solid_, clear_, cast_, crew_, crewCast_; // this frame's models: solid parts, see-through parts, shadows
     static constexpr uint32_t kTracks = 24000;

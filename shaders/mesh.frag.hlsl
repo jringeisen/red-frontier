@@ -7,9 +7,10 @@ Texture2D fog : register(t2, space2); SamplerState fogSmp : register(s2, space2)
 Texture2D contact : register(t3, space2); SamplerState contactSmp : register(s3, space2);
 Texture2DArray skinT : register(t4, space2); SamplerState skinS : register(s4, space2);     // colour, its average is 0.4
 Texture2DArray reliefT : register(t5, space2); SamplerState reliefS : register(s5, space2); // normal.xy, roughness, ao
+#endif
 
 // Surfaces a material can have; its name ends in @panel and so on (see assets.cpp). x: picture, y: metres it covers, z: depth of the relief, w: how much of the picture's colour is kept
-static const int kPanel = 1, kRibs = 2, kConcrete = 3, kBrick = 4, kStucco = 5, kSlate = 6, kPaving = 7, kRound = 8, kWindow = 9, kTurf = 10, kLeaves = 11, kSoil = 12, kCells = 13, kSand = 14, kFoil = 15, kScorch = 16;
+static const int kPanel = 1, kRibs = 2, kConcrete = 3, kBrick = 4, kStucco = 5, kSlate = 6, kPaving = 7, kRound = 8, kWindow = 9, kTurf = 10, kLeaves = 11, kSoil = 12, kCells = 13, kSand = 14, kFoil = 15, kScorch = 16, kWorn = 17, kCloth = 18;
 static const float4 kSkin[9] = {float4(0, 1, 0, 0), float4(0, 2.4, 0.8, 0.12), float4(1, 1.6, 1.3, 0.25), float4(2, 2.7, 1.0, 0.9), float4(3, 1.4, 1.3, 1.0), float4(4, 1.8, 1.0, 0.9), float4(5, 2.6, 1.3, 1.0), float4(6, 1.8, 1.0, 1.0), float4(0, 2.4, 0.8, 0.12)};
 
 // Where on the picture a point lies: every flat face is papered straight, upright walls with their tops up.
@@ -30,7 +31,6 @@ float3 relief(float3 n, float3 wp, float2 uv, float2 t) {
     float k = rsqrt(max(max(dot(T, T), dot(B, B)), 1e-20));
     return normalize(n + T * k * t.x - B * k * t.y);
 }
-#endif
 // color: rgb base, a ambient occlusion. mat: roughness, metal, glow / 8, surface + 128 for the colour of the colony
 float4 main(float4 sp : SV_Position, float3 wp : TEXCOORD0, float3 n : TEXCOORD1, float4 color : TEXCOORD2, float4 mat : TEXCOORD3, float3 tint : TEXCOORD4, float3 lp : TEXCOORD5, float3 ln : TEXCOORD6, float4 ex : TEXCOORD7) : SV_Target0 {
 #ifndef ROVER
@@ -60,11 +60,21 @@ float4 main(float4 sp : SV_Position, float3 wp : TEXCOORD0, float3 n : TEXCOORD1
     if (skin == kSand && ex.w < -0.5) discard; // a city sweeps its yards
     const bool scorch = skin == kScorch;
     if (scorch) skin = kConcrete;
+#endif
     if (skin > 0) {
         float3 g = normalize(cross(ddy(lp), ddx(lp)));
         g *= dot(g, ln) < 0.0 ? -1.0 : 1.0;
         float2 q = paper(lp, g, skin == kRound);
+#ifdef ROVER
+        const float2 wide = fwidth(q);
+        const bool fineOn = max(wide.x, wide.y) < 0.016; // smaller marks than a pixel are not worth working out
+        float broad = vnoise(q * 1.4 + 8.1), grain = 0.5;
+        if (skin == kFoil || skin == kSand || skin == kSoil) grain = vnoise(q * 9.0);
+#else
+        const bool fineOn = true;
         float broad = vnoise(q * 0.55 + 3.7) * 0.6 + vnoise(q * 1.9 + 8.1) * 0.4, grain = vnoise(q * 9.0);
+#endif
+#ifndef ROVER // rovers, trucks and people do without pictures
         if (skin <= kRound) {
             float4 k = kSkin[skin];
             float2 uv = q / k.y;
@@ -99,6 +109,24 @@ float4 main(float4 sp : SV_Position, float3 wp : TEXCOORD0, float3 n : TEXCOORD1
             base = lerp(base, base * float3(1.5, 1.12, 0.75), smoothstep(0.5, 0.85, broad) * 0.6);
         } else if (skin == kLeaves) {
             base *= 0.6 + 0.8 * hash21(floor(q * 5.0) + floor(lp.y * 5.0));
+        } else
+#endif
+        if (skin == kWorn) { // paint of a machine at work: faded, scratched, chipped down to the steel
+            float fine = 0.5, bare = 0.0;
+            if (fineOn) {
+                fine = vnoise(q * 31.0);
+                if (metal < 0.5) bare = 0.6 * saturate(smoothstep(0.76, 0.82, vnoise(q * 9.0 + 1.3) * 0.62 + fine * 0.38) * smoothstep(0.42, 0.70, broad) + 0.4 * smoothstep(0.80, 0.95, vnoise(float2(q.x * 2.3 + q.y * 1.1, q.y * 70.0))) * smoothstep(0.5, 0.75, broad));
+            }
+            base *= 0.84 + 0.22 * broad + 0.10 * (fine - 0.5);
+            if (metal > 0.5) base = lerp(base, float3(0.17, 0.095, 0.055), smoothstep(0.45, 0.75, broad) * 0.55); // bare steel rusts in patches
+            base = lerp(base, float3(0.13, 0.115, 0.105), bare); rough = saturate(rough + 0.25 * (broad - 0.4) + 0.2 * bare); metal = lerp(metal, 0.5, bare * 0.6);
+        } else if (skin == kCloth) { // folds
+            float2 f = q * float2(9.0, 15.0); float e = 0.3, h = vnoise(f);
+            if (fineOn) {
+                float hx = vnoise(f + float2(e, 0)), hy = vnoise(f + float2(0, e));
+                n = relief(n, wp, q, float2(hx - h, hy - h) * 1.5);
+            }
+            base *= 0.80 + 0.36 * h; ao *= 0.82 + 0.20 * h; d *= 0.6;
         } else if (skin == kFoil) { // blankets of thin gold foil: every crease catches the light differently
             float2 f = q * 2.4; float2 e = 0.35;
             float h = vnoise(f) + 0.5 * vnoise(f * 2.7 + 5.0), hx = vnoise(f + float2(e.x, 0)) + 0.5 * vnoise((f + float2(e.x, 0)) * 2.7 + 5.0), hy = vnoise(f + float2(0, e.y)) + 0.5 * vnoise((f + float2(0, e.y)) * 2.7 + 5.0);
@@ -113,7 +141,6 @@ float4 main(float4 sp : SV_Position, float3 wp : TEXCOORD0, float3 n : TEXCOORD1
         }
         d *= 0.55 + 0.75 * broad;
     }
-#endif
     base = lerp(base, float3(0.30, 0.143, 0.080), saturate(d) * 0.85);
     rough = lerp(rough, 0.95, saturate(d)); metal *= 1.0 - saturate(d);
     float s = shadowAt(shadowMap, shadowSmp, wp, n);

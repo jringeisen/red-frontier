@@ -328,7 +328,7 @@ void Renderer::drawRocks(SDL_GPURenderPass* rp, const Camera& cam, const Ground&
 }
 void Renderer::drawUnits(SDL_GPURenderPass* rp, bool sh) {
     for (int k = 0; k < 2; k++) for (int l = 0; l < 3; l++) {
-        const uint32_t n = sh ? (l == 1 ? unitShadowCount_[k] : 0) : unitCount_[k][l], first = sh ? unitShadowFirst_[k] : unitFirst_[k][l];
+        const uint32_t n = sh ? unitShadowCount_[k][l] : unitCount_[k][l], first = sh ? unitShadowFirst_[k][l] : unitFirst_[k][l];
         if (!n) continue;
         const Mesh& mesh = rover_[k][l];
         SDL_GPUBufferBinding b[2] = {{mesh.vb, 0}, {dUnits_.buf, 0}}, i{mesh.ib, 0};
@@ -375,19 +375,18 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
     fitShadow(cam, g, f);
 
     // Sort units into detail levels by size on screen; shadows need everything near the view.
-    std::vector<MeshInstance> inst, lod[2][3], shadowInst[2];
+    std::vector<MeshInstance> inst, lod[2][3], shadowInst[2][3];
     for (const UnitDraw& u : units) {
         const MeshInstance m{glm::vec4(u.pos, 1 + u.tip * 0.001f), u.rot, glm::vec4(u.color, u.wheel)}; // see mesh.vert: the raised bed travels in the size
         const glm::vec3 c = u.pos + glm::vec3(0, 1.4f, 0);
-        if (inLight(f.lightVP, c, 5)) shadowInst[u.truck].push_back(m);
-        if (!cam.visible(c, 3.6f)) continue;
         const float px = cam.pixelsPerMetre(c) * 5;
-        lod[u.truck][px > 170 ? 0 : px > 45 ? 1 : 2].push_back(m);
+        if (inLight(f.lightVP, c, 5)) shadowInst[u.truck][px > 260 ? 1 : 2].push_back(m); // a simpler shape will do for shadows
+        if (!cam.visible(c, 3.6f)) continue;
+        lod[u.truck][px > 330 ? 0 : px > 60 ? 1 : 2].push_back(m);
     }
     for (int k = 0; k < 2; k++) {
         for (int l = 0; l < 3; l++) { const auto& v = lod[k][l]; unitFirst_[k][l] = uint32_t(inst.size()); unitCount_[k][l] = uint32_t(v.size()); inst.insert(inst.end(), v.begin(), v.end()); stats_.unitsDrawn += unitCount_[k][l]; }
-        unitShadowFirst_[k] = uint32_t(inst.size()); unitShadowCount_[k] = uint32_t(shadowInst[k].size());
-        inst.insert(inst.end(), shadowInst[k].begin(), shadowInst[k].end());
+        for (int l = 0; l < 3; l++) { const auto& v = shadowInst[k][l]; unitShadowFirst_[k][l] = uint32_t(inst.size()); unitShadowCount_[k][l] = uint32_t(v.size()); inst.insert(inst.end(), v.begin(), v.end()); }
     }
     // People: left out where they would be a speck
     crew_.clear(); crewCast_.clear();

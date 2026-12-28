@@ -54,7 +54,7 @@ static void append(MeshData& out, const cgltf_node& node, float joint) {
             const size_t cut = name.find('@');
             team = name.substr(0, cut) == "team";
             if (cut != std::string::npos) {
-                static const char* const skins[] = {"panel", "ribs", "concrete", "brick", "stucco", "slate", "paving", "round", "window", "turf", "leaves", "soil", "cells", "sand", "foil", "scorch"}; // from 1, as in mesh.frag
+                static const char* const skins[] = {"panel", "ribs", "concrete", "brick", "stucco", "slate", "paving", "round", "window", "turf", "leaves", "soil", "cells", "sand", "foil", "scorch", "worn", "cloth"}; // from 1, as in mesh.frag
                 for (size_t k = 0; k < std::size(skins); k++) if (name.substr(cut + 1) == skins[k]) skin = static_cast<uint8_t>(k + 1);
                 if (!skin) fatal("Unknown surface: " + name);
             }
@@ -90,30 +90,17 @@ void Renderer::loadModels(const std::string& dir) {
         return Mesh{gpu.buffer(SDL_GPU_BUFFERUSAGE_VERTEX, m.v.data(), m.v.size() * sizeof(MeshVertex)),
                     gpu.buffer(SDL_GPU_BUFFERUSAGE_INDEX, m.i.data(), m.i.size() * 4), static_cast<uint32_t>(m.i.size())};
     };
-    for (int k = 0; k < 2; k++) {
-    cgltf_data* rover = open(k ? "truck.glb" : "rover.glb");
-    for (int l = 0; l < 3; l++) {
+    cgltf_data* living = open("living.glb"); // rovers, trucks and people: parts that move are nodes of their own
+    const auto moving = [&](const std::string& who, std::initializer_list<std::pair<const char*, float>> parts) {
         MeshData m;
-        for (size_t n = 0; n < rover->nodes_count; n++) {
-            const auto& node = rover->nodes[n];
-            if (node.mesh && node.name && std::string(node.name).starts_with("lod" + std::to_string(l))) append(m, node, std::strstr(node.name, "wheel") ? 1.f : std::strstr(node.name, "bed") ? 7.f : 0.f);
-        }
-        rover_[k][l] = upload(m);
-    }
-    cgltf_free(rover);
-    }
-    cgltf_data* suit = open("suit.glb");
-    cgltf_data* folk = open("people.glb");
-    for (int look = 0; look < 3; look++) for (int l = 0; l < 2; l++) {
-        const cgltf_data* from = look ? folk : suit;
-        const std::string who = (look ? look == 1 ? "a_lod" : "b_lod" : "lod") + std::to_string(l);
-        MeshData m;
-        static const std::pair<const char*, float> parts[] = {{"_body", 0.f}, {"_legL", 2.f}, {"_legR", 3.f}, {"_armL", 4.f}, {"_armR", 5.f}, {"_tool", 6.f}};
-        for (const auto& [part, joint] : parts) for (size_t n = 0; n < from->nodes_count; n++)
-            if (from->nodes[n].mesh && from->nodes[n].name && who + part == from->nodes[n].name) append(m, from->nodes[n], joint);
-        person_[look][l] = upload(m);
-    }
-    cgltf_free(suit); cgltf_free(folk);
+        for (const auto& [part, joint] : parts) for (size_t n = 0; n < living->nodes_count; n++)
+            if (living->nodes[n].mesh && living->nodes[n].name && std::string(living->nodes[n].name).starts_with(who + part)) append(m, living->nodes[n], joint);
+        return upload(m);
+    };
+    for (int k = 0; k < 2; k++) for (int l = 0; l < 3; l++) rover_[k][l] = moving((k ? "truck_lod" : "rover_lod") + std::to_string(l), {{"_body", 0.f}, {"_wheel", 1.f}, {"_bed", 7.f}});
+    static const char* const looks[] = {"suit_lod", "a_lod", "b_lod"};
+    for (int k = 0; k < 3; k++) for (int l = 0; l < 2; l++) person_[k][l] = moving(looks[k] + std::to_string(l), {{"_body", 0.f}, {"_legL", 2.f}, {"_legR", 3.f}, {"_armL", 4.f}, {"_armR", 5.f}, {"_tool", 6.f}});
+    cgltf_free(living);
     cgltf_data* rocks = open("rocks.glb");
     for (int v = 0; v < 5; v++) for (int l = 0; l < 3; l++) {
         MeshData m;
