@@ -276,13 +276,14 @@ int main(int argc, char** argv) {
             code = makeIcons(r, findDir("assets"), o.icons);
         } else if (o.bench) code = bench(r, o);
         else if (!o.shot.empty() && !(o.base && o.seconds > 0)) {
-            Game g(findDir("data"), o.seed, o.units, o.base ? Game::Mode::Sandbox : o.rivals >= 0 ? Game::Mode::Match : Game::Mode::Colony, {}, {std::max(0, o.rivals), o.level < 0 ? 1 : o.level, false, o.grow > 0});
+            Game g(findDir("data"), o.seed, o.units, o.base ? Game::Mode::Sandbox : o.rivals >= 0 || !o.load.empty() ? Game::Mode::Match : Game::Mode::Colony, {}, {std::max(0, o.rivals), o.level < 0 ? 1 : o.level, false, o.grow > 0});
             if (o.time >= 0 || o.storm) g.setSky(o.time >= 0 ? o.time : 0.6f, o.storm);
             r.init(nullptr, o.debug, findDir("assets"), g.ground());
             g.resize(o.w ? o.w : 1920, o.h ? o.h : 1200, 2); g.settings.low = o.low;
             g.edgePan = false; g.showHelp = r.showUi = o.hud;
             if (o.dist > 0) g.camera().lookAt(o.cx < 0 ? toMetres(g.sim().terrain().start()) : glm::vec2(o.cx, o.cz), o.dist, o.yaw);
             g.start(r);
+            if (!o.load.empty()) { if (!g.loadGame(o.load)) { std::fprintf(stderr, "%s\n", g.note().c_str()); code = 1; } g.guideOn = true; g.showHelp = false; for (int i = 0; i < 180; i++) g.update(1.f / 60); }
             if (o.base) { g.demoBase(o.base); for (int i = 0; i < 60; i++) g.update(1.f / 60); }
             if (o.grow) { g.skip(o.grow * 60); for (int i = 0; i < 20; i++) g.update(1.f / 60); }
             if (o.green >= 1000) { g.showCity(); g.skip(30); } // until people are about
@@ -329,7 +330,7 @@ int main(int argc, char** argv) {
             if (o.mute) g.setVolume(0);
             g.escMenu = true;
             g.landingOn = o.seconds <= 0 && !demo;
-            g.guideOn = o.seconds <= 0 && !demo; g.showHelp = false; // the first steps say where the list of controls is
+            g.guideOn = o.seconds <= 0 && !demo; g.showHelp = false; // the goals say where the list of controls is
             if (g.settings.fullscreen) SDL_SetWindowFullscreen(win, true);
             const auto fit = [&] { int w = 0, h = 0; SDL_GetWindowSizeInPixels(win, &w, &h); g.resize(uint32_t(std::max(w, 16)), uint32_t(std::max(h, 16)), std::max(0.5f, SDL_GetWindowPixelDensity(win))); };
             fit();

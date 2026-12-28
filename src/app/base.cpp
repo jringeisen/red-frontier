@@ -170,6 +170,8 @@ void Game::press(int action) {
     }
     if (action == Tray) { settings.tray = !trayOpen(); if (!settings.tray) placing_ = 0, keys2_ = false; keepSettings(); return; }
     if (action == MapSize) { settings.map = (settings.map + 1) % 3; mapDrag_ = false; keepSettings(); return; }
+    if (action == GoalList) { goalList_ = !goalList_; return; }
+    if (action == CardClose) { card_ = {}; return; }
     if (action == GuideOff || action == GuideOn) { settings.guide = action == GuideOn; keepSettings(); return; }
     if (action == Begin) { begin(); if (landingOn) startBeginning(); return; }
     if (action >= LandingSkip && action <= VoyageSkip) { if (voyage_) pressVoyage(action); else if (action == LandingPause) pauseLanding(); else pressLanding(action); return; }
@@ -258,7 +260,7 @@ void Game::readEvents() {
         case EventType::Arrived: say("New people have arrived"); break;
         case EventType::Lost: { static const char* const why[kNeeds] = {"no oxygen", "no water", "no food", "the cold"}; say(std::string("One of your people has died: ") + why[e.detail % kNeeds], true); break; }
         case EventType::Lacking: { static const char* const what[kNeeds] = {"Oxygen has run out", "There is no water: bring in ice", "Food has run out", "Homes are freezing: too little power"}; say(what[e.detail % kNeeds], true); break; }
-        case EventType::AgeReached: say("Welcome to the " + sim_.data().ages[e.detail].name + " age"); break;
+        case EventType::AgeReached: say("Welcome to the " + sim_.data().ages[e.detail].name + " age"); chapterBegins(e.detail); break;
         case EventType::TechDone: say(sim_.data().techs[e.object].name + ": " + sim_.data().techs[e.object].about); break;
         case EventType::RoverBuilt: say(sim_.data().units[e.detail].flies ? "A new drone is ready" : "A new rover is ready"); break;
         case EventType::PlaneCame: if (b && e.detail) say(num(e.detail) + (e.detail == 1 ? " new person has" : " new people have") + " arrived by plane"); break;
@@ -660,7 +662,7 @@ void Game::buildBaseUi(UiCanvas& ui) {
     }
     for (size_t p = 0; p < sim_.players(); p++) if (const i32 held = sim_.colony(u8(p)).holding; held && sim_.result().how == Win::None) {
         const std::string left = clockText(std::max(0, sim_.data().match.holdTicks - held + kTicksPerSecond - 1) / kTicksPerSecond);
-        note(p == me_ ? "You hold every key site and win in " + left : colonyName(u8(p)) + " holds every key site and wins in " + left + ". Break its hold: send more rovers than it has to one of them", p == me_ ? kAccent : kBad, 1);
+        note(p == me_ ? "You hold every key site" + std::string(sim_.players() > 1 ? " and win in " : ". Hold on for ") + left : colonyName(u8(p)) + " holds every key site and wins in " + left + ". Break its hold: send more rovers than it has to one of them", p == me_ ? kAccent : kBad, 1);
     }
     for (const Message& m : messages_) note(m.times > 1 ? m.text + " (" + num(m.times) + ")" : m.text, m.warn ? kWarn : kEdge, std::clamp(m.life() - m.age, 0.f, 1.f));
 
@@ -687,7 +689,7 @@ void Game::buildBaseUi(UiCanvas& ui) {
     for (float side : {-1.f, 1.f}) ui.line(tip + glm::vec2(4.5f * side, open ? -2.5f : 2.5f) * s, tip + glm::vec2(0, open ? 2.5f : -2.5f) * s, 2 * s, mark);
     const u8 wanted = guideBuilding();
     if (!open) {
-        if (wanted) ui.frame(flap.x, flap.y, flap.w, flap.h, 2 * s, rgba(0x7dffd0, 0.55f + 0.45f * std::sin(time_ * 4))); // the first steps ask for one of them
+        if (wanted) ui.frame(flap.x, flap.y, flap.w, flap.h, 2 * s, rgba(0x7dffd0, 0.55f + 0.45f * std::sin(time_ * 4))); // the next goal asks for one of them
         ui.text(flap.x + 20 * s, flap.y + 5.5f * s, 14 * s, kText, "Build");
         ui.rect(flap.x + 61 * s, flap.y + 6 * s, 15 * s, 15 * s, rgba(0xffffff, 0.14f));
         ui.text(flap.x + 65 * s, flap.y + 7 * s, 11.5f * s, kDim, "B");

@@ -541,12 +541,6 @@ void Game::buildUi(UiCanvas& ui, const RenderStats& st) {
         ui.panel(x, y, pw, ph, s, 0.97f, edge); // it may lie over the build menu, whose buttons then rest
         panels_.push_back({x, y, pw, ph}); buttons_.push_back({{x, y, pw, ph}, 0});
         ui.text(x + pad, y + 13 * s, 16 * s, text, "Controls");
-        if (guideOn && !settings.guide && sim_.hasColony()) {
-            const Rect q{x + pw - 122 * s, y + 9 * s, 106 * s, 22 * s};
-            ui.button(q.x, q.y, q.w, q.h, s, rgba(0x1f7a62, 0.95f), false);
-            ui.text(q.x + (q.w - ui.textWidth(13 * s, "Show first steps")) / 2, q.y + 4 * s, 13 * s, text, "Show first steps");
-            buttons_.push_back({q, GuideOn});
-        }
         float yy = y + 40 * s;
         for (const auto& [k, d] : rows) { ui.text(x + pad, yy, 13.5f * s, accent, k); ui.text(x + 196 * s, yy, 13.5f * s, dim, d); yy += line; }
     }

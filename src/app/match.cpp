@@ -265,7 +265,7 @@ void Game::drawScores(UiCanvas& ui) {
     }
     }
     if (over >= 0) {
-        const std::string t = over == 0 ? "First to " + num(m.people) + " people wins" : over == 1 ? "First to make its full share of the air wins: run atmosphere plants" : "Hold all key sites for " + minutes(m.holdTicks) + " to win";
+        const std::string t = sim_.players() == 1 ? std::string(over == 0 ? "People in your colony" : over == 1 ? "How far the air is" : "Key sites you hold") + ", on the way to a milestone" : over == 0 ? "First to " + num(m.people) + " people wins" : over == 1 ? "First to make its full share of the air wins: run atmosphere plants" : "Hold all key sites for " + minutes(m.holdTicks) + " to win";
         const float tw = ui.textWidth(14 * s, t) + 20 * s, tx = std::min(x, size_.x - 16 * s - tw), ty = mapWide() ? y - 32 * s : y + h + 5 * s;
         ui.panel(tx, ty, tw, 27 * s, s, 0.97f);
         ui.text(tx + 10 * s, ty + 5 * s, 14 * s, kText, t);
@@ -282,9 +282,11 @@ void Game::matchEvent(const Event& e) {
     case EventType::AgeReached: if (!me) say(who + " has reached the " + sim_.data().ages[e.detail].name + " age"); break;
     case EventType::ColonyOut:
         if (!me) say(who + " has been lost");
-        else if (sim_.result().how == Win::None) screen_ = Screen::End;
+        else if (sim_.result().how == Win::None || sim_.players() == 1) screen_ = Screen::End;
         break;
-    case EventType::GameOver: screen_ = Screen::End; placing_ = planting_ = 0; stroke_ = false; leftDown_ = dragging_ = mapDrag_ = false; break;
+    case EventType::GameOver:
+        if (sim_.players() == 1) { milestone(sim_.result().how); break; } // nobody to beat: the story goes on
+        screen_ = Screen::End; placing_ = planting_ = 0; stroke_ = false; leftDown_ = dragging_ = mapDrag_ = false; break;
     default: break;
     }
     // Somebody is close to winning
@@ -323,7 +325,7 @@ void Game::drawScreen(UiCanvas& ui) {
         ui.panel(x, y, w, h, s, 0.97f, rgba(0xe08a50));
         ui.text(x + in, y + 20 * s, 32 * s, kText, "Red Frontier");
         drawSpeaker(ui, x + w - in - 10 * s, y + 38 * s, s);
-        ui.text(x + in, y + 64 * s, 15 * s, kDim, "Build a colony on Mars. The first to reach one of these goals wins:");
+        ui.text(x + in, y + 64 * s, 15 * s, kDim, setup_.rivals ? "Build a colony on Mars. The first to reach one of these goals wins:" : "Build a colony on Mars, chapter by chapter. Milestones on the way:");
         goals(x + in, y + 92 * s);
         ui.text(x + in, y + 190 * s, 15 * s, kDim, "Map");
         button(x + in + 60 * s, y + 182 * s, 36 * s, 34 * s, "-", MapLess, false, 18 * s);
@@ -336,7 +338,7 @@ void Game::drawScreen(UiCanvas& ui) {
         for (int i = 0; i < 4; i++) button(x + in + float(i) * (r4 + gap), y + 263 * s, r4, 36 * s, i ? num(i) : "None", Rivals + i, setup_.rivals == i, 16 * s);
         ui.text(x + in, y + 316 * s, 15 * s, setup_.rivals ? kDim : rgba(0xcdb9ab, 0.4f), "Difficulty");
         for (int i = 0; i < int(m.levels.size()) && i < 3; i++) button(x + in + float(i) * (r3 + gap), y + 339 * s, r3, 36 * s, m.levels[size_t(i)].name, Level + i, setup_.level == i && setup_.rivals, 16 * s);
-        ui.text(x + in, y + 383 * s, 13.5f * s, kDim, setup_.rivals ? m.levels[size_t(setup_.level)].about + ". Rivals follow the same rules as you." : "No rivals: reach a goal in your own time.");
+        ui.text(x + in, y + 383 * s, 13.5f * s, kDim, setup_.rivals ? m.levels[size_t(setup_.level)].about + ". Rivals follow the same rules as you." : "No rivals: the story of your colony, in your own time. Nobody wins, nobody ends it.");
         if (landingOn) {
             ui.text(x + in, y + 424 * s, 15 * s, kDim, "Begin");
             static const char* const from[] = {"On Earth", "At the landing", "On Mars"}; // the first match tells the whole story
@@ -347,7 +349,7 @@ void Game::drawScreen(UiCanvas& ui) {
         return;
     }
     const Result& res = sim_.result();
-    const bool won = res.winner == me_, over = res.how != Win::None;
+    const bool won = res.winner == me_ && sim_.players() > 1, over = res.how != Win::None && sim_.players() > 1;
     const float h = (230 + 27 * float(sim_.players())) * s, x = (size_.x - w) / 2, y = (size_.y - h) / 2;
     const std::string who = over && res.winner < 4 ? colonyName(res.winner) : "";
     std::string why = "Everyone in your colony has died, and no more help can come.";

@@ -6,6 +6,7 @@
 #include "client/selection.h"
 #include "client/field.h"
 #include "client/roads.h"
+#include "client/story.h"
 #include "client/walks.h"
 #include <chrono>
 #include <map>
@@ -218,6 +219,29 @@ int main(int argc, char** argv) {
             CHECK(m.playing() == Mixer::kVoices);
             m.mix(b.data(), second); for (float v : b) CHECK(std::abs(v) <= 1);
             m.master(0); m.mix(b.data(), second); m.mix(b.data(), second); CHECK(loud(0) < 1e-6);
+        }},
+        {"the story: from the first click to the city there is always a next goal", [] {
+            const GameData d = GameData::load(RF_SOURCE_DIR "/data");
+            Sim s(d, {1, 0, true, false, true, 0, 2, true}); // the computer plays, alone
+            CHECK(yearOf(s) == kFirstYear && chapterOf(s, 0) == 0);
+            CHECK(nextGoal(goalsOf(s, 0, {false, false})) == 0); CHECK(nextGoal(goalsOf(s, 0, {true, false})) == 1); CHECK(nextGoal(goalsOf(s, 0, {true, true})) == 2);
+            int chapter = 0, year = kFirstYear; std::set<int> seen;
+            for (int half = 0; half < 180 && !(chapter == 4 && nextGoal(goalsOf(s, 0)) < 0); half++) {
+                for (int i = 0; i < 30 * kTicksPerSecond; i++) s.step();
+                (void)s.takeEvents();
+                const u64 before = s.hash();
+                const auto g = goalsOf(s, 0);
+                CHECK(s.hash() == before);
+                CHECK(chapterOf(s, 0) >= chapter && yearOf(s) >= year); chapter = chapterOf(s, 0); year = yearOf(s);
+                seen.insert(chapter);
+                const int n = nextGoal(g);
+                CHECK(n >= 0 || chapter == 4);
+                for (const Goal& x : g) { CHECK(!x.text.empty() && !x.why.empty()); CHECK(x.have >= 0 && x.have <= x.want && x.want > 0); }
+                if (n >= 0) { CHECK(!g[size_t(n)].done() && g[size_t(n)].open); }
+                if (n >= 0 && !g[size_t(n)].building.empty()) CHECK(std::any_of(d.buildings.begin(), d.buildings.end(), [&](const BuildingType& t) { return t.id == g[size_t(n)].building && t.age <= chapter; }));
+            }
+            CHECK(chapter == 4 && seen.size() == 5); CHECK(year >= kFirstYear + 100 && year < kFirstYear + 130); // about a century until the air is made
+            for (int c = 0; c < kChapters; c++) CHECK(*chapterText(c).name && *chapterText(c).won && *chapterText(c).next && *chapterText(c).question);
         }},
         {"zoom and pan stay inside limits", [] {
             World& w = world(); w.cam.lookAt({512, 512}, 90, 0);

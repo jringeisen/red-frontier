@@ -87,7 +87,7 @@ void Settings::load(const std::string& path) {
         else if (k == "fullscreen") fullscreen = on;
         else if (k == "large") large = on;
         else if (k == "low_graphics") low = on;
-        else if (k == "guide") guide = on;
+        else if (k == "goals") guide = on;
         else if (k == "tray") tray = on;
         else if (k == "map" && v.size() == 1 && v[0] >= '0' && v[0] <= '2') map = v[0] - '0';
         else if (k == "beginning" && v.size() == 1 && v[0] >= '0' && v[0] <= '2') beginning = v[0] - '0';
@@ -97,7 +97,7 @@ void Settings::load(const std::string& path) {
 }
 bool Settings::save(const std::string& path) const {
     std::ostringstream o;
-    o << "volume=" << volume << "\nedge_scroll=" << edgeScroll << "\nfullscreen=" << fullscreen << "\nlarge=" << large << "\nlow_graphics=" << low << "\nguide=" << guide << "\ntray=" << tray << "\nmap=" << map << "\nbeginning=" << beginning << "\nname=" << name << "\naddress=" << address << "\n";
+    o << "volume=" << volume << "\nedge_scroll=" << edgeScroll << "\nfullscreen=" << fullscreen << "\nlarge=" << large << "\nlow_graphics=" << low << "\ngoals=" << guide << "\ntray=" << tray << "\nmap=" << map << "\nbeginning=" << beginning << "\nname=" << name << "\naddress=" << address << "\n";
     return putFile(path, o.str().data(), o.str().size());
 }
 } // namespace rf

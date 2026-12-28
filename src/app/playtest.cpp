@@ -61,7 +61,7 @@ double covered(Renderer& r, uint32_t w, uint32_t h) {
     return double(n) * 100 / double(hit.size());
 }
 struct ScreenSize { uint32_t w, h; };
-constexpr double kMost[2][3][3] = {{{9, 11, 10}, {15, 19, 17}, {19, 25, 22}}, {{16, 18, 17}, {29, 33, 31}, {41, 47, 44}}}; // percent; once it was 13 to 55
+constexpr double kMost[2][3][3] = {{{9, 11, 10}, {15, 19, 17}, {19, 25, 22}}, {{16, 18, 17}, {29, 33, 31}, {45, 51, 48}}}; // percent, with the next goal on screen; once it was 13 to 55
 constexpr ScreenSize kScreens[] = {{2880, 1800}, {1920, 1200}, {1500, 940}};
 
 // The share of the screen left for the scene: a new colony and a late match, at three window sizes.
@@ -73,7 +73,7 @@ void spacePart(Player& first, const std::string& data, u64 seed) {
             if (late) { d.colony.start = {900, 900, 900}; for (BuildingType& t : d.buildings) t.age = 0; d.buildings[0].terraform = 40; }
         }, {late ? 3 : 0, 0});
         g.edgePan = false; g.showHelp = false;
-        g.resize(kScreens[0].w, kScreens[0].h, 2); g.start(first.r);
+        g.resize(kScreens[0].w, kScreens[0].h, 2); g.guideOn = true; g.start(first.r);
         Player p{&g, first.r, first.dir};
         if (late) for (int i = 0; i < 900 && !g.sim().stage(STrees); i++) g.skip(1);
         const Vec2i home = g.sim().buildings()[0].pos;
@@ -722,20 +722,24 @@ void marsPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint
         Player p{&g, first.r, first.dir};
         const Sim& sim = g.sim();
         p.frames(10); p.tap(SDL_SCANCODE_H); p.frames(6);
-        p.check(g.firstStep() == 0, "a new player is told where to begin");
+        p.check(g.goal() == 0, "a new player is told where to begin");
         p.shot("55_first_steps");
         p.tap(SDL_SCANCODE_A, SDL_KMOD_LCTRL); p.frames(4);
-        p.check(g.firstStep() == 1, "with rovers selected comes the next step");
+        p.check(g.goal() == 1, "with rovers selected comes the next step");
         const Deposit* near = nullptr;
         for (const Deposit& d : sim.deposits()) if (d.kind == Metals && (!near || dist2(d.pos, sim.buildings()[0].pos) < dist2(near->pos, sim.buildings()[0].pos))) near = &d;
         g.camera().lookAt(toMetres(near->pos), 60, 0.55f); p.frames(12);
         p.click(g.screenPoint(g.sitePoint(near->pos)), SDL_BUTTON_RIGHT); p.frames(10);
-        p.check(g.firstStep() == 2, "once they dig, building comes next");
+        p.check(g.goal() == 2, "once they dig, building comes next");
         p.shot("56_first_steps_build");
         p.click(g.buttonPoint(139)); p.frames(3);
-        p.check(g.firstStep() < 0 && !g.settings.guide, "a click on the cross puts the steps away");
-        p.tap(SDL_SCANCODE_H); p.frames(3); p.click(g.buttonPoint(140)); p.frames(3);
-        p.check(g.firstStep() == 2, "and the list of controls brings them back");
+        p.check(!g.settings.guide && g.buttonPoint(140).x > 0 && g.buttonPoint(139).x < 0, "a click on its corner folds the goal away");
+        p.shot("56b_goal_folded");
+        p.click(g.buttonPoint(140)); p.frames(3);
+        p.check(g.settings.guide && g.goal() == 2, "and a click on what is left brings it back");
+        p.click(g.buttonPoint(141)); p.frames(3); p.shot("56c_goal_list");
+        p.check(g.panelsApart(), "all goals of the chapter fit beside everything else");
+        p.click(g.buttonPoint(141)); p.frames(3);
         finish(p);
     }
     { // the computer plays for us, with quick ages
@@ -773,7 +777,7 @@ void gardenPart(Player& first, const std::string& data, u64 seed, uint32_t w, ui
     };
     Game g(data, seed, 0, Game::Mode::Match, change, {0, 1});
     g.folder = first.dir + "/garden_home"; std::filesystem::remove_all(g.folder);
-    g.resize(w, h, density); g.edgePan = false; g.showHelp = false; g.start(first.r); g.audio = &Player::ears(); g.setVolume(2);
+    g.resize(w, h, density); g.edgePan = false; g.showHelp = false; g.guideOn = true; g.start(first.r); g.audio = &Player::ears(); g.setVolume(2);
     Player p{&g, first.r, first.dir};
     const Sim& sim = g.sim();
     const Vec2i home = sim.buildings()[0].pos;
@@ -792,7 +796,7 @@ void gardenPart(Player& first, const std::string& data, u64 seed, uint32_t w, ui
     // An area of free ground: a rectangle between two corners
     glm::vec2 a(-1), b(-1);
     for (float y = view.y * 0.2f; y < view.y * 0.6f && a.x < 0; y += 12) for (float x = view.x * 0.25f; x < view.x * 0.7f && a.x < 0; x += 12) {
-        bool good = true; for (int i = 0; i <= 8; i++) for (int k = 0; k <= 4; k++) good = good && spot({x + float(i) * 18, y + float(k) * 18}) == Placing::Ok;
+        bool good = !g.onInterface({x, y}) && !g.onInterface({x + 144, y + 72}); for (int i = 0; i <= 8; i++) for (int k = 0; k <= 4; k++) good = good && spot({x + float(i) * 18, y + float(k) * 18}) == Placing::Ok;
         if (good) { a = {x, y}; b = {x + 144, y + 72}; }
     }
     p.check(a.x > 0, "there is room for plants near the lander");
@@ -814,7 +818,7 @@ void gardenPart(Player& first, const std::string& data, u64 seed, uint32_t w, ui
     // A big area, around the lander
     p.tap(SDL_SCANCODE_V); g.camera().lookAt(toMetres(home), 120, 0.55f); p.frames(12);
     const i32 left = sim.colony(0).whole(Ice), each = sim.data().climate.plants[Moss].cost[Ice];
-    p.drag({view.x * 0.22f, view.y * 0.2f}, {view.x * 0.8f, view.y * 0.6f}, "60_planting_much");
+    p.drag({view.x * 0.22f, view.y * 0.3f}, {view.x * 0.8f, view.y * 0.6f}, "60_planting_much");
     p.check(count(Moss) < planted + 25, "a big area is ordered bit by bit"); p.frames(60);
     const int more = count(Moss) - planted, spent = left - sim.colony(0).whole(Ice);
     std::printf("          %d squares more for %d ice\n", more, spent);
@@ -827,13 +831,13 @@ void gardenPart(Player& first, const std::string& data, u64 seed, uint32_t w, ui
     p.check(first.r.stats().plants > 0 && count(Moss) >= planted, "what was planted can be seen growing");
     p.check(std::any_of(g.grassShown().begin(), g.grassShown().end(), [](u8 n) { return n > 0; }), "grass comes up by itself as the air thickens");
     p.shot("62_green_ground");
-    for (int i = 0; i < 40 && g.screen() == S::None; i++) g.skip(20);
-    p.check(g.screen() == S::End && sim.result().winner == 0 && sim.result().how == Win::Terraform, "a full share of the air wins");
-    p.frames(4); p.shot("63_won_by_air");
-    p.click(g.buttonPoint(131)); p.frames(4);
+    for (int i = 0; i < 40 && sim.result().how == Win::None; i++) g.skip(20);
+    p.check(g.screen() == S::None && sim.result().winner == 0 && sim.result().how == Win::Terraform && !g.chapterCard().empty(), "alone, a full share of the air is a milestone, and the game goes on");
+    p.frames(4); p.shot("63_milestone_air");
+    p.click(g.buttonPoint(151)); p.frames(4); p.check(g.chapterCard().empty(), "its card closes with a click");
     const i64 water = sim.waterFallen(); const u32 won = sim.result().tick;
     g.skip(120); p.frames(4);
-    p.check(g.screen() == S::None && sim.waterFallen() > water && sim.result().tick == won, "Keep playing: Mars goes on changing, and the result stands");
+    p.check(g.screen() == S::None && sim.waterFallen() > water && sim.result().tick == won, "Mars goes on changing, and the result stands");
     p.check(g.saveGame(SaveKind::Own) && g.loadGame(listSaves(g.folder + "/saves")[0].file) && (p.frames(4), g.screen() == S::None), "loading such a game does not bring the end screen back");
     std::filesystem::remove_all(g.folder);
     first.failures += p.failures; first.checks += p.checks;
@@ -875,13 +879,11 @@ void cityPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint
     const Vec2i pile = dig();
     p.check(p.wait(50, [&] { return g.peopleOut() >= 2; }) && g.suitsOut() == g.peopleOut(), "whoever goes out wears a space suit");
     g.camera().lookAt(toMetres(home), 75, 0.55f); p.frames(12); p.shot("63a_domes");
-    for (int i = 0; i < 200 && g.screen() == S::None; i++) g.skip(1);
-    p.check(g.screen() == S::End && sim.air() == 1000 && g.city().open() && g.told("can be breathed"), "the air can be breathed, and the game says so");
-    p.frames(30);
-    p.check(!g.homesShown(), "nothing changes behind the end screen");
-    p.check(!g.trucksShown() && !g.modernShown(), "and rovers still drive");
+    for (int i = 0; i < 200 && sim.result().how == Win::None; i++) g.skip(1);
+    p.check(g.screen() == S::None && sim.air() == 1000 && g.city().open() && g.told("can be breathed"), "the air can be breathed, and the game says so");
+    p.check(!g.homesShown() && !g.trucksShown() && !g.modernShown(), "nothing changes all at once");
     const i32 tanks = sim.colony(0).wholeOxygen();
-    p.click(g.buttonPoint(131)); p.frames(4);
+    p.frames(4);
     const int out = g.suitsOut(); int before = out; bool fewer = true;
     p.check(g.screen() == S::None, "the match goes on");
     p.check(p.wait(City::kSpread + City::kDown + City::kUp + 2, [&] { fewer = fewer && g.suitsOut() <= before; before = g.suitsOut(); return g.homesShown() == 2; }) && done() == 2, "houses replace both domes");
@@ -940,8 +942,8 @@ void cityWorks(Player& first, const std::string& data, u64 seed, uint32_t w, uin
     const auto stands = [&](const char* kind) { for (const Building& b : sim.buildings()) if (b.type == typeId(g, kind) && b.done) return &b; return static_cast<const Building*>(nullptr); };
     bool every = true; for (const char* k : kinds) every = every && stands(k);
     p.check(every && !g.city().open() && !g.modernShown() && !g.trucksShown() && g.cardText(300 + typeId(g, "garage")).find("Rover garage") == 0, "a whole base stands, with its old names");
-    for (int i = 0; i < 400 && g.screen() == Game::Screen::None; i++) g.skip(1);
-    p.frames(30); p.click(g.buttonPoint(131)); p.frames(4);
+    for (int i = 0; i < 400 && sim.result().how == Win::None; i++) g.skip(1);
+    p.frames(34);
     g.skip(int(City::kSpread + City::kDown + City::kUp) + 2); p.frames(4);
     p.check(g.modernShown() == 7 && g.homesShown() == 1 && g.trucksShown() == int(all.size()), "town hall, farm, warehouse, substation, factory, depot and university have replaced it");
     // No card may speak of what is gone, nor lose its text or run over the edge
@@ -991,7 +993,7 @@ void cityAge(Player& first, const std::string& data, u64 seed, uint32_t w, uint3
         for (TechType& t : d.techs) t.ticks = 60;
     };
     Game g(data, seed, 0, Game::Mode::Match, change, {0, 1});
-    g.resize(w, h, density); g.edgePan = false; g.showHelp = false; g.start(first.r);
+    g.resize(w, h, density); g.edgePan = false; g.showHelp = false; g.guideOn = true; g.start(first.r);
     Player p{&g, first.r, first.dir};
     const Sim& sim = g.sim();
     const Vec2i home = sim.buildings()[0].pos;
@@ -1018,8 +1020,8 @@ void cityAge(Player& first, const std::string& data, u64 seed, uint32_t w, uint3
     p.tap(SDL_SCANCODE_T); p.frames(2);
     p.check(g.buttonPoint(typeId(g, "atmosphere")).x > 0, "and on offer in the bar");
     const int crew = sim.colony(0).crew;
-    for (int i = 0; i < 500 && g.screen() == Game::Screen::None; i++) g.skip(1);
-    p.frames(30); p.shot("66b_won"); p.check(g.screen() == Game::Screen::End && g.endFits(), "the words of the victory stay inside their panel"); p.click(g.buttonPoint(131)); p.frames(4);
+    for (int i = 0; i < 500 && sim.result().how == Win::None; i++) g.skip(1);
+    p.frames(30); p.shot("66b_breathable"); p.check(g.screen() == Game::Screen::None && !g.chapterCard().empty() && g.panelsApart(), "a card tells that the air can be breathed, clear of everything else"); p.click(g.buttonPoint(151)); p.frames(4);
     p.check(g.told("shuts down") && sim.findBuilding(plantId)->running == Running::Resting && sim.colony(0).crew < crew, "at 100% the plant shuts down, and the game says so");
     p.check(g.buttonPoint(typeId(g, "atmosphere")).x < 0 && g.buttonPoint(typeId(g, "dome")).x > 0, "nobody can order another one");
     g.skip(int(City::kSpread + City::kDown + City::kUp) + 2); p.frames(4);
@@ -1039,6 +1041,11 @@ void cityAge(Player& first, const std::string& data, u64 seed, uint32_t w, uint3
     p.check(p.wait(15, [&] { return sim.colony(0).has(size_t(id("tall"))); }), "tall houses are studied"); p.frames(4);
     p.check(sim.colony(0).housing > homes, "and give more homes"); p.shot("66e_city_age");
     p.tap(SDL_SCANCODE_T);
+    p.frames(4); p.shot("66f_chapter_city");
+    p.check(g.chapterCard().find("City") != std::string::npos && g.panelsApart(), "a card opens the chapter of the city");
+    p.click(g.buttonPoint(151)); p.frames(3);
+    p.check(g.chapterCard().empty() && g.goal() == 0 && g.goalText().find("120") != std::string::npos, "and in the city there is something to do: homes for 120 people");
+    p.click(g.buttonPoint(141)); p.frames(3); p.shot("66g_city_goals"); p.check(g.panelsApart(), "with all its goals in a list");
     first.failures += p.failures; first.checks += p.checks;
 }
 
@@ -1060,8 +1067,8 @@ void airportPart(Player& first, const std::string& data, u64 seed, uint32_t w, u
     const auto leave = [&] { first.failures += p.failures; first.checks += p.checks; };
     const u8 airport = typeId(g, "airport"), pad = typeId(g, "pad");
     const Vec2i home = sim.buildings()[0].pos;
-    for (int i = 0; i < 60 && g.screen() == Game::Screen::None; i++) g.skip(1);
-    p.frames(30); p.click(g.buttonPoint(131)); p.frames(4);
+    for (int i = 0; i < 60 && sim.result().how == Win::None; i++) g.skip(1);
+    p.frames(34);
     for (int i = 0; i < 300 && !sim.breathable(); i++) g.skip(1);
     g.skip(80); // the domes have turned into houses
     const auto find = [&](u8 type, i32 turn, Placing want, i32 from) {
@@ -1147,8 +1154,8 @@ void marinaPart(Player& first, const std::string& data, u64 seed, uint32_t w, ui
     const auto never = [] { return false; };
     const u8 marina = typeId(g, "marina");
     const Vec2i home = sim.buildings()[0].pos;
-    for (int i = 0; i < 60 && g.screen() == Game::Screen::None; i++) g.skip(1);
-    p.frames(30); p.click(g.buttonPoint(131)); p.frames(4);
+    for (int i = 0; i < 60 && sim.result().how == Win::None; i++) g.skip(1);
+    p.frames(34);
     const auto rises = [&] { int n = 0; for (u8 v : sim.waterNow().lake) n += v; return n; };
     for (int i = 0; i < 900 && rises() < int(sim.waterPlan().lakes().size()) * sim.waterPlan().steps(); i++) g.skip(1);
     for (int i = 0; i < 200 && (sim.raining() || sim.shower().from - sim.tick() < 60 * 20); i++) g.skip(1);
@@ -1275,8 +1282,8 @@ void cityWeather(Player& first, const std::string& data, u64 seed, uint32_t w, u
             if (const Vec2i q = sim.snap(c.building, {home.x + x * 4 * kMetre, home.y + y * 4 * kMetre}); sim.canPlace(0, c.building, q) == Placing::Ok) { c.target = q; break; }
         g.issue(c); p.frames(6); g.skip(20);
     }
-    for (int i = 0; i < 60 && g.screen() == Game::Screen::None; i++) g.skip(1);
-    p.frames(30); p.click(g.buttonPoint(131)); p.frames(4);
+    for (int i = 0; i < 60 && sim.result().how == Win::None; i++) g.skip(1);
+    p.frames(34);
     g.skip(int(City::kSpread) + 40);
     p.check(g.homesShown() == 6 && sim.breathable(), "a small city stands");
     // How many are out, second by second
@@ -1435,7 +1442,7 @@ void matchPart(Player& first, const std::string& data, u64 seed, uint32_t w, uin
             p.check(p.wait(200, [&] { return sim.colony(0).holding > 20; }), "every key site is held");
             p.shot("25_holding");
             p.check(p.wait(20, [&] { return g.screen() == S::End; }) && sim.result().winner == 0, "holding them long enough wins");
-            p.shot("26_victory");
+            p.shot("26_victory"); p.check(g.endFits(), "the words of the victory stay inside their panel");
             p.check(p.heard(Sound::Win) == 1, "with a fanfare");
             const u32 t = sim.tick();
             p.frames(30);

@@ -235,51 +235,108 @@ void Game::drawMeteorLabel(UiCanvas& ui) {
     ui.text(q.x - w / 2 + 34 * s, q.y - 25 * s, 17 * s, kWarn, t);
 }
 
-// ---- the first steps --------------------------------------------------------------------
-struct Step { const char* text; const char* done; };
-static const Step kSteps[] = {
-    {"Drag a box around your rovers to select them", ""},
-    {"Right-click the dark rocks or the brown heap: the crews get out and dig", ""},
-    {"Solar field: click its picture below, then open ground near the lander", "solar"},
-    {"Greenhouse: makes oxygen and food from ice. Your air runs out without it", "greenhouse"},
-    {"Ice extractor: place it on blue ice. Too far? Build a storage on the way first", "extractor"},
-    {"Battery: homes need power at night, when the solar fields stop", "battery"},
-    {"Press T to see what the next age needs. H lists all controls", ""}};
-constexpr int kStepCount = int(std::size(kSteps));
-int Game::guideStep() const {
-    if (!guideOn || !settings.guide || !playing_ || !sim_.hasColony() || sim_.colony(me_).age) return -1;
-    const auto has = [&](const char* id) { for (const Building& b : sim_.buildings()) if (b.owner == me_ && sim_.typeOf(b).id == id) return true; return false; };
-    bool town = false, busy = false;
-    for (const Building& b : sim_.buildings()) town = town || (b.owner == me_ && b.type != 0);
-    for (const Unit& u : sim_.units()) busy = busy || (u.owner == me_ && u.work.job != Job::None);
-    for (int i = 0; i < kStepCount; i++) {
-        if (i == 0 ? sel_.ids().empty() && !busy && !town : i == 1 ? !busy && !town : i == kStepCount - 1 ? !seenAges_ : !has(kSteps[i].done)) return i;
-    }
-    return -1;
+// ---- the story: what to do next, and a card for every chapter ------------------------------
+std::vector<Goal> Game::goals() const {
+    if (!storyOn()) return {};
+    Told told{!sel_.ids().empty(), false};
+    for (const Unit& u : sim_.units()) told.digging = told.digging || (u.owner == me_ && u.work.job != Job::None);
+    return goalsOf(sim_, me_, told);
 }
-u8 Game::guideBuilding() const { // the building the first steps ask for; 0: none
-    const int step = guideStep();
-    if (step >= 0 && *kSteps[step].done) for (size_t i = 1; i < sim_.data().buildings.size(); i++) if (sim_.data().buildings[i].id == kSteps[step].done) return u8(i);
+u8 Game::guideBuilding() const { // the building the next goal asks for; 0: none
+    if (!settings.guide) return 0;
+    const auto all = goals();
+    const int i = nextGoal(all);
+    if (i >= 0 && !all[size_t(i)].building.empty()) for (const u8 t : onOffer()) if (sim_.data().buildings[t].id == all[size_t(i)].building) return t;
     return 0;
 }
+void Game::chapterBegins(int chapter) {
+    if (!storyOn()) return;
+    const ChapterText& t = chapterText(chapter);
+    card_ = {"Chapter " + std::to_string(chapter + 1) + ": " + t.name, t.won, t.next};
+    goalList_ = false; goalsLeft_ = -1;
+}
+void Game::milestone(Win how) {
+    if (!storyOn()) return;
+    const std::string people = std::to_string(sim_.data().match.people);
+    card_ = {how == Win::Terraform ? sim_.breathable() ? "Mars can breathe" : "The air is made" : how == Win::People ? people + " people on Mars" : "All of the old masts are yours",
+        how == Win::Terraform ? "Nobody will ever need a suit outdoors again. Four people began this." : how == Win::People ? "Your colony began with four. It is a town now." : "The relay masts speak again, and all of them for you.",
+        "", 0};
+    const auto all = goals(); // the story goes on
+    if (const int i = nextGoal(all); i >= 0) card_.next = "Next: " + all[size_t(i)].text;
+    goalList_ = false;
+}
+float Game::drawCard(UiCanvas& ui, float y) {
+    const float s = uiScale(), pad = 16 * s, in = 16 * s, room = size_.x - 2 * pad - (mapWide() ? 0 : 190 * s), w = std::min(560 * s, room), h = 101 * s, x = mapWide() ? (size_.x - w) / 2 : pad; // a narrow window has the goals at the right and the map below
+    const auto line = [&](float dy, float z, uint32_t colour, const std::string& t) { ui.text(x + in, y + dy * s, std::min(z * s, z * s * (w - 2 * in) / std::max(1.f, ui.textWidth(z * s, t))), colour, t); };
+    ui.panel(x, y, w, h, s, 0.96f, kAccent);
+    panels_.push_back({x, y, w, h});
+    line(10, 12.5f, kAccent, "The year " + std::to_string(yearOf(sim_)));
+    line(25, 22, kText, card_.title);
+    line(55, 15, kText, word(card_.text));
+    line(75, 14, kDim, word(card_.next));
+    const Rect q{x + w - in - 92 * s, y + 12 * s, 92 * s, 24 * s};
+    const bool over = mouse_.x >= q.x && mouse_.x < q.x + q.w && mouse_.y >= q.y && mouse_.y < q.y + q.h;
+    ui.button(q.x, q.y, q.w, q.h, s, rgba(0x1f7a62, 0.96f), over);
+    ui.text(q.x + (q.w - ui.textWidth(14 * s, "Go on")) / 2, q.y + 3.5f * s, 14 * s, kText, "Go on");
+    buttons_.push_back({q, CardClose});
+    return h + 8 * s;
+}
 float Game::drawGuide(UiCanvas& ui, float y) {
-    if (progress_) seenAges_ = true;
-    const int step = guideStep();
-    if (step < 0) return 0;
-    const float s = uiScale(), pad = 16 * s, h = 48 * s;
-    const float room = size_.x - 2 * pad - (mapWide() || !sim_.isMatch() ? 0 : 190 * s);
-    std::string text = word(kSteps[step].text);
-    float z = 16 * s;
-    if (const float w = ui.textWidth(z, text); w > room - 52 * s) z *= (room - 52 * s) / w;
-    const float w = ui.textWidth(z, text) + 52 * s;
-    ui.panel(pad, y, w, h, s, 0.90f, kAccent, true);
-    panels_.push_back({pad, y, w, h});
-    ui.text(pad + 13 * s, y + 6 * s, 12.5f * s, kAccent, "First steps, " + std::to_string(step + 1) + " of " + std::to_string(kStepCount));
-    ui.text(pad + 13 * s, y + 22 * s, z, kText, text);
-    const glm::vec2 c(pad + w - 17 * s, y + 16 * s);
-    const bool over = glm::length(mouse_ - c) < 13 * s;
-    for (float k : {-1.f, 1.f}) ui.line(c + glm::vec2(-5, -5 * k) * s, c + glm::vec2(5, 5 * k) * s, 1.8f * s, over ? kAccent : kDim);
-    buttons_.push_back({{c.x - 13 * s, c.y - 13 * s, 26 * s, 26 * s}, GuideOff});
+    if (!storyOn() || progress_) return 0; // the panel of ages takes the room, and says what is needed
+    const auto all = goals();
+    const int at = nextGoal(all);
+    int left = 0;
+    for (const Goal& g : all) left += !g.done();
+    const int chapter = chapterOf(sim_, me_);
+    if (!left && goalsLeft_ > 0 && chapter + 1 == kChapters) card_ = {"The city stands", "Everything this chapter asked for is there.", "Build on as you like: Mars is yours to shape."};
+    goalsLeft_ = left;
+    if (!card_.title.empty()) return drawCard(ui, y);
+    const float s = uiScale(), pad = 16 * s;
+    const float room = size_.x - 2 * pad - (mapWide() ? 0 : 190 * s);
+    const auto inside = [&](const Rect& q) { return mouse_.x >= q.x && mouse_.x < q.x + q.w && mouse_.y >= q.y && mouse_.y < q.y + q.h; };
+    const auto arrow = [&](glm::vec2 c, bool up, bool over) { for (float d : {-1.f, 1.f}) ui.line(c + glm::vec2(5 * d, up ? 2.5f : -2.5f) * s, c + glm::vec2(0, up ? -2.5f : 2.5f) * s, 1.8f * s, over ? kAccent : kDim); };
+    const std::string head = "Chapter " + std::to_string(chapter + 1) + ": " + chapterText(chapter).name, year = std::to_string(yearOf(sim_));
+    if (!settings.guide) { // folded: only where we are
+        const std::string t = head + "  ·  " + year;
+        const Rect q{pad, y, ui.textWidth(12.5f * s, t) + 40 * s, 24 * s};
+        ui.panel(q.x, q.y, q.w, q.h, s, 0.86f, kAccent, true);
+        panels_.push_back(q);
+        ui.text(q.x + 12 * s, q.y + 4.5f * s, 12.5f * s, kAccent, t);
+        arrow({q.x + q.w - 14 * s, q.y + q.h / 2}, false, inside(q));
+        buttons_.push_back({q, GuideOn});
+        return q.h + 6 * s;
+    }
+    std::string text = "Everything here is done. Build on as you like", why = "Mars is yours to shape";
+    if (at >= 0) {
+        const Goal& g = all[size_t(at)];
+        text = word(g.text); why = word(g.why);
+        if (g.want > 1) text += g.percent ? ": " + std::to_string(g.have) + "%" : "  (" + std::to_string(g.have) + " / " + std::to_string(g.want) + ")";
+    }
+    const std::string top = head + "  ·  " + year + "  ·  " + std::to_string(int(all.size()) - left) + " of " + std::to_string(all.size()) + " done";
+    float w = std::max({ui.textWidth(16 * s, text), ui.textWidth(13 * s, why), ui.textWidth(12.5f * s, top) + 26 * s});
+    if (goalList_) for (const Goal& g : all) w = std::max(w, ui.textWidth(13.5f * s, word(g.text)) + 22 * s);
+    const float h = (64 + (goalList_ ? 6 + 20 * float(all.size()) : 0)) * s;
+    const Rect map = mapFrame(); // in a narrow window it is on this side: step round it
+    const float x = map.w > 0 && !mapWide() && y + h > map.y ? map.x + map.w + 10 * s : pad;
+    w = std::min(w + 26 * s, room + pad - x);
+        const auto line = [&](float lx, float ly, float z, uint32_t colour, const std::string& t) { const float most = x + w - 12 * s - lx; ui.text(lx, ly, std::min(z, z * most / std::max(1.f, ui.textWidth(z, t))), colour, t); };
+    const Rect q{x, y, w, h};
+    ui.panel(q.x, q.y, q.w, q.h, s, 0.90f, kAccent, true);
+    panels_.push_back(q);
+    line(x + 13 * s, y + 6 * s, 12.5f * s, kAccent, top);
+    line(x + 13 * s, y + 21 * s, 16 * s, kText, text);
+    line(x + 13 * s, y + 42 * s, 13 * s, kDim, why);
+    if (goalList_) for (size_t i = 0; i < all.size(); i++) { // a tick for what is done
+        const float gy = y + (67 + 20 * float(i)) * s;
+        const glm::vec2 c(x + 19 * s, gy + 9 * s);
+        if (all[i].done()) { ui.line(c + glm::vec2(-4, 0) * s, c + glm::vec2(-1, 3.5f) * s, 2 * s, kAccent); ui.line(c + glm::vec2(-1, 3.5f) * s, c + glm::vec2(5, -4) * s, 2 * s, kAccent); }
+        else ui.box(c.x - 2.5f * s, c.y - 2.5f * s, 5 * s, 5 * s, 2.5f * s, int(i) == at ? kAccent : kDim, int(i) == at ? kAccent : kDim);
+        line(x + 34 * s, gy, 13.5f * s, all[i].done() ? kDim : kText, word(all[i].text));
+    }
+    buttons_.push_back({q, GoalList});
+    const Rect fold{x + w - 26 * s, y + 2 * s, 24 * s, 20 * s};
+    arrow({fold.x + fold.w / 2, fold.y + fold.h / 2}, true, inside(fold));
+    buttons_.push_back({fold, GuideOff});
     return h + 6 * s;
 }
 } // namespace rf

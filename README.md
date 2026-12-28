@@ -81,8 +81,13 @@ The colony always stands at the middle of the circle, wherever in it you came do
 
 ### The colony
 
-In a new game a line at the top left leads you through the **first steps**. The cross puts it away; the list of
-controls (H) brings it back.
+A line at the top left always shows the **next goal** and why it matters. Click it for all goals of the chapter, with a tick
+for what is done; the arrow in its corner folds it down to the chapter and the year.
+
+The story has a chapter for every age: Landing (2091), Outpost, Colony, Terraforming and City. A card tells when a new one
+begins. The calendar moves on a year with every day, and faster while the air thickens: about a century passes until it can be
+breathed. Goals are worked out from the state of the game, so older saved games find their place by themselves. Two more
+parts are planned: a city whose people need more, and a ship of your own to a new world.
 
 1. Your 4 people have oxygen for 10 minutes. Send rovers to gather: select some, right-click the
    brown regolith heap or the dark metal rocks. Two people in suits get out, dig, carry the pieces
@@ -101,7 +106,7 @@ controls (H) brings it back.
 | Landing | Solar field, battery, ice extractor, greenhouse, storage | Buildings on bare ground |
 | Outpost | Refinery, habitat dome, rover garage, research lab, drone pad, water pump | Trodden yards, lamps along the pipes |
 | Colony | Landing pad (new people come twice as fast), nuclear reactor (150 kW by day, night and storm), four more things to study | Paved streets, a mast with your flag |
-| Terraforming | Atmosphere plant: run it to win | The air of the planet thickens fastest now |
+| Terraforming | Atmosphere plant | The air of the planet thickens fastest now |
 | City (only once the air is at 100%) | Marina, airport; five more things to study: farms grow 50% more, trucks load 50% more, trucks and drones go 20% faster, homes hold 50% more people, new people come 50% faster | Houses, streets and trucks, as described below |
 
 6. A **habitat dome** brings new people, one every 45 seconds, while there is oxygen to spare.
@@ -177,7 +182,7 @@ to what you build on them.
 
 ### Rivals and winning
 
-"New game" asks for a map, 0 to 3 computer rivals and a difficulty. The same map number always gives the same map. The first colony to do one of these wins:
+"New game" asks for a map, 0 to 3 computer rivals and a difficulty. The same map number always gives the same map. Against rivals, the first colony to do one of these wins. Without rivals nobody wins: they are milestones, and the story goes on:
 
 - have **80 people**;
 - make a full share of the air: as much as one **atmosphere plant** at full power in 30 minutes (two need half the time).
@@ -335,7 +340,7 @@ camera and selection, a graphics check, sound files and mixing, fog, key sites, 
 16 maps, whole matches between computer colonies at each difficulty, the air, planting, plants that spread, wild grass, dust and rain, lakes and rivers on 60 maps and in whole matches (nobody may drown or be cut off), pumps, fords, marinas and boats (which may not sail over land), airports, flights and cargo (planes may not fly through the ground), playing on after a win, saving and going on
 exactly alike, damaged files, shared matches with delays, slow computers, people leaving and nonsense from strangers, a whole opening of 29 minutes on three maps played by commands
 (nobody may be lost), and a playtest that plays by itself with simulated clicks and keys (from landing
-to a small colony with research, then a night and a storm, then meteors, a repair, the reactor, the first steps and all ages, planting and the first rain, lakes, a pump and a ford, then matches with a win, a defeat and a lost colony, then every menu, saving,
+to a small colony with research, then a night and a storm, then meteors, a repair, the reactor, the goals, the chapters and all ages, planting and the first rain, lakes, a pump and a ford, then matches with a win, a defeat and a lost colony, then every menu, saving,
 loading and deleting, then the way from Earth: the story, a lost rocket, the launch, the trip and every way to skip; the landing: crashed, tried again, flown cleanly and skipped; then a match shared by two games) and saves pictures in `build/playtest`.
 
 A crowd passes if every rover stops and at least 98% are within 25 m of their own place.
@@ -497,7 +502,7 @@ models sooner. The rules of the game stay the same. The heaviest scene, 500 truc
   in `data/climate.ini` were set with matches between computer colonies. The same goes for grass, lakes, pumps and the worth of drones.
 - How long the battery lasts now. The game holds 60 frames/s on battery power and 15 while another window is in front; neither the
   real running time nor the limit for the window behind has been measured.
-- How often meteors should fall, and whether the first steps are clear to somebody who has never played: only a person can tell.
+- How often meteors should fall, and whether the goals are clear to somebody who has never played: only a person can tell.
 - How the balance feels to a person, above all whether Easy is easy enough.
 - Windows (the new shaders have not been compiled for Direct3D 12 either), any M1 or Intel Mac, and any other graphics chip.
 - A shared match between two real computers, over Wi-Fi or the internet. It was tested with two copies on one Mac and with

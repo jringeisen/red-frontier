@@ -13,6 +13,7 @@
 #include "client/walks.h"
 #include "client/savefile.h"
 #include "client/selection.h"
+#include "client/story.h"
 #include "net/session.h"
 #include <glm/gtc/quaternion.hpp>
 #include <functional>
@@ -31,7 +32,7 @@ inline const char* const kColony[4] = {"Blue colony", "Red colony", "Yellow colo
 inline glm::vec2 halfOf(const BuildingType& t, int turn) { const Vec2i c = t.cells(turn); return glm::vec2(c.x, c.y) * (float(kCellSize) / float(kMetre) / 2); }
 class Game {
 public:
-    enum Action { TakeDown = 100, IdleRovers = 101, Progress = 102, Advance = 103, Train = 104, Rivals = 110, Level = 120, Begin = 130, KeepPlaying = 131, Again = 132, Leave = 133, Volume = 134, Back = 135, MapLess = 136, MapMore = 137, MapRandom = 138, GuideOff = 139, GuideOn = 140, Tray = 154, MapSize = 155, LandingSkip = 142, LandingRetry, LandingGo, LandingPause, FromEarth, FromLanding, FromMars, VoyagePage, VoyageSkip, PlantKind0 = 160, Cargo0 = 170, Study = 200,
+    enum Action { TakeDown = 100, IdleRovers = 101, Progress = 102, Advance = 103, Train = 104, Rivals = 110, Level = 120, Begin = 130, KeepPlaying = 131, Again = 132, Leave = 133, Volume = 134, Back = 135, MapLess = 136, MapMore = 137, MapRandom = 138, GuideOff = 139, GuideOn = 140, GoalList = 141, CardClose = 151, Tray = 154, MapSize = 155, LandingSkip = 142, LandingRetry, LandingGo, LandingPause, FromEarth, FromLanding, FromMars, VoyagePage, VoyageSkip, PlantKind0 = 160, Cargo0 = 170, Study = 200,
         InfoBuilding = 300, InfoTech = 340, InfoIce = 380, InfoRegolith, InfoMetals, InfoPower, InfoOxygen, InfoFood, InfoPeople, InfoSky, InfoRover, InfoSite, InfoAir, InfoMoss, InfoBushes, InfoTrees, InfoDrone, CloseInfo = 399,
         OpenMenu = 500, NewGame, Continue, SharedGame, LoadList, OpenSettings, Resume, SaveNow, QuickSave, ToMain, HostGame, JoinGame, TypeName, TypeAddress, StartShared, PageBack, PageOn, ScrollEdge, FullScreen, DeleteNo, CheckUpdates, AutoUpdates,
         SetVolume = 530, SetLarge = 535, SetLow = 537, Computers = 540, Slot = 550, SlotDelete = 560, SlotDeleteYes = 570, FoundGame = 580 }; // 1..n: choose that building type
@@ -89,7 +90,9 @@ public:
     u32 selectedBuilding() const { return building_; }
     bool told(const std::string& part) const { for (const Message& m : messages_) if (m.text.find(part) != std::string::npos) return true; return false; }
     float greenShare() const;                 // 0 to 1: how alive the planet looks
-    int firstStep() const { return guideStep(); }
+    int goal() const { return nextGoal(goals()); } // of the chapter; -1: none left
+    std::string goalText() const { const auto all = goals(); const int i = nextGoal(all); return i < 0 ? "" : all[size_t(i)].text; }
+    const std::string& chapterCard() const { return card_.title; } // empty: none is open
     float jettyBuried() const;                    // how far the ground comes through the deck of a jetty, at worst; below 0: nowhere
     size_t painted(int what) const { size_t n = 0; for (size_t i = size_t(what); i < town_.size(); i += 4) n += town_[i] > 128; return n; } // square metres: 0 trodden, 1 paved, 2 green, 3 burnt
     bool endFits() const { return endFits_; }
@@ -141,7 +144,7 @@ public:
     u8 me() const { return me_; }
     bool playing() const { return playing_; }
     bool escMenu = false;                     // Escape opens the menu when there is nothing left to cancel
-    bool guideOn = false;                     // the first steps may be shown
+    bool guideOn = false;                     // goals and chapters may be shown
     // The landing before a solo match (flight.cpp)
     bool landingOn = false;                   // the way to Mars may be offered
     bool autoFly = false;                     // tests and pictures: the computer steers
@@ -363,8 +366,15 @@ private:
     void updateMeteors(float dt);
     void drawMeteors(Renderer& r);
     void drawMeteorLabel(UiCanvas& ui);
-    int guideStep() const;                    // of the first steps; -1 when there are none left
-    float drawGuide(UiCanvas& ui, float y);   // returns the height used
+    bool storyOn() const { return guideOn && playing_ && sim_.isMatch() && !sim_.colony(me_).out; }
+    std::vector<Goal> goals() const;          // of the chapter; none when there is no story
+    void chapterBegins(int chapter);
+    void milestone(Win how);                  // alone, what would win a match is a step on the way
+    float drawGuide(UiCanvas& ui, float y);   // the next goal, or the card of a chapter; returns the height used
+    float drawCard(UiCanvas& ui, float y);
+    struct { std::string title, text, next; float age = 0; } card_;
+    bool goalList_ = false;                   // all goals of the chapter are shown
+    int goalsLeft_ = -1;                      // when last drawn; -1: not known yet
     // garden.cpp: planting, the air meter, news of the climate
     void startPlanting(u8 kind);
     void nextPlant();
@@ -503,12 +513,11 @@ private:
     u64 townFor_ = 0;
     Marker burst_{{}, 99};                    // the last strike
     bool endFits_ = true;                     // the words on the end screen stay inside it
-    bool seenAges_ = false;                   // the panel of ages has been opened
     struct Bit { glm::vec3 pos, vel; glm::vec4 rot; float age, size; };
     std::vector<Bit> bits_;                   // stones thrown up by a meteor
     std::vector<glm::vec2> scorches_;
     float smokeDebt_ = 0;
-    void clearMars() { townFor_ = 0; townAge_.clear(); bits_.clear(); scorches_.clear(); burst_.age = 99; falling_ = seenAges_ = false; greenShown_ = 0; plantsSeen_.clear(); grass_ = {}; turf_.clear(); grassAir_ = -1; greenFor_ = livingFor_ = 0; wetSent_ = brooksFound_ = false; brooks_.clear(); planting_ = 0; stroke_ = false; seeds_.clear(); sownOut_ = 0; cam_.shake = {}; }
+    void clearMars() { townFor_ = 0; townAge_.clear(); bits_.clear(); scorches_.clear(); burst_.age = 99; falling_ = goalList_ = false; card_ = {}; goalsLeft_ = -1; greenShown_ = 0; plantsSeen_.clear(); grass_ = {}; turf_.clear(); grassAir_ = -1; greenFor_ = livingFor_ = 0; wetSent_ = brooksFound_ = false; brooks_.clear(); planting_ = 0; stroke_ = false; seeds_.clear(); sownOut_ = 0; cam_.shake = {}; }
     bool falling_ = false;                    // its sound has begun
     u64 pipesFor_ = 0;
     u8 placing_ = 0, turn_ = 0;               // building type being placed; 0 none
