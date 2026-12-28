@@ -8,7 +8,7 @@
 
 namespace rf {
 struct Door { glm::vec2 door, gate; };            // where one goes in, and where the path to it meets the pavement
-Door doorOf(glm::vec2 home, int turn, int style, u32 pick); // as the homes in tools/make_city.py stand
+Door doorOf(glm::vec2 home, int turn, int style, u32 pick); // as the homes in tools/make_city.py and make_real.py stand
 
 class Streets {
 public:

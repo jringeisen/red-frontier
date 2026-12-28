@@ -90,6 +90,8 @@ float3 shade(float3 wp, float3 n, float3 albedo, float rough, float metal, float
     float3 Fa = f0 + (max(1.0 - rough, f0) - f0) * pow(1.0 - nv, 5.0);
     return direct + (albedo * (1.0 - metal) * amb + env * Fa) * ao;
 }
+// Soft shade where things meet, worked out beforehand (contact.frag)
+float contactAt(Texture2D t, SamplerState s, float4 sp) { return t.SampleLevel(s, sp.xy * misc.yz, 0).r; }
 // Lamps at night: light that falls on the ground here, from a map drawn from above
 float3 lampLight(Texture2D lamps, SamplerState smp, float3 wp, float3 n) {
     if (lightArea.w <= 0.0) return 0.0;

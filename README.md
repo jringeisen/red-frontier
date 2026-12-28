@@ -509,6 +509,7 @@ notice stays with it. That covers everything made for this game: code, models, s
 | ENet 1.3.18 | https://github.com/lsalzman/enet | MIT |
 | Sparkle 2.11.1 (only in the Mac app) | https://github.com/sparkle-project/Sparkle | MIT, parts BSD and zlib |
 | Ground and rock textures: `gravelly_sand`, `sandy_gravel_02`, `red_laterite_soil_stones`, `cliff_side` | https://polyhaven.com/textures | CC0 |
+| Building textures: `blue_metal_plate`, `box_profile_metal_sheet`, `concrete_wall_008`, `red_brick`, `white_stucco`, `roof_slates_03`, `concrete_pavement` | https://polyhaven.com/textures | CC0 |
 | Interface font image, made from Inter | https://rsms.me/inter, copy shipped with Blender | SIL Open Font License 1.1, text in `assets/ui/OFL-1.1.txt`. Copyright The Inter Project Authors |
 | App icon and install window | Made for this game (text in Inter), `tools/make_icon.py`, `tools/make_dmg_background.swift` | - |
 | All sounds | Made for this game, `tools/make_sounds.py` | - |
@@ -519,6 +520,8 @@ notice stays with it. That covers everything made for this game: code, models, s
 | Water pump and its menu picture | Made for this game, `tools/make_pump.py` (after `make_buildings.py`) | - |
 | Dump truck, town hall, farm, factory and the other city buildings, street lamps, and their menu pictures | Made for this game, `tools/make_modern.py` (after `make_city.py`) | - |
 | Marina, jetty, fishing boat and the menu picture | Made for this game, `tools/make_marina.py` (after `make_modern.py`) | - |
+| Habitat dome, storage and town houses with real-looking surfaces | Made for this game, `tools/make_real.py` (takes the place of the older models with the same names) | - |
+| All other buildings of the Mars base with real-looking surfaces | Made for this game, `tools/make_base.py` (reuses the parts of `make_real.py`) | - |
 | Airport, planes and the menu picture | Made for this game, `tools/make_airport.py` (after `make_marina.py`) | - |
 | Houses, people in everyday clothes, and the menu picture of the homes | Made for this game, `tools/make_city.py` (after `make_buildings.py`) | - |
 | Moss, bushes and trees outdoors | Made for this game, `tools/make_plants.py` | - |

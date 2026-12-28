@@ -9,7 +9,7 @@ static float square(glm::vec2 d) { return std::max(std::abs(d.x), std::abs(d.y))
 Door doorOf(glm::vec2 home, int turn, int style, u32 pick) {
     glm::vec2 at(2.9f, 0);                        // apartments: one door for all. The front is +X
     if (style == 0) at = {1.0f, pick % 2 ? 3.5f : -3.5f};
-    if (style == 1) { const int k = int(pick % 5); at = {k % 2 ? 1.9f : 1.65f, 5.62f - 2.5f * float(k)}; }
+    if (style == 1) { at = {2.9f, 5.75f - 4.5f * float(pick % 3)}; }
     const auto turned = [&](glm::vec2 v) { for (int i = 0; i < (turn & 3); i++) v = {v.y, -v.x}; return home + v; };
     return {turned(at), turned({7, at.y})};
 }

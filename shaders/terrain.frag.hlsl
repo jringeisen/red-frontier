@@ -7,8 +7,11 @@ Texture2D lamps : register(t3, space2); SamplerState lampSmp : register(s3, spac
 Texture2D fog : register(t4, space2); SamplerState fogSmp : register(s4, space2);
 Texture2D town : register(t5, space2); SamplerState townSmp : register(s5, space2); // what people did to the ground: trodden, paved, green, burnt
 #ifdef LIVING
+Texture2D contact : register(t8, space2); SamplerState contactSmp : register(s8, space2);
 Texture2D deep : register(t6, space2); SamplerState deepSmp : register(s6, space2);   // metres of water over the ground, below 0 on the shore
 Texture2D cover : register(t7, space2); SamplerState coverSmp : register(s7, space2); // green, shade under plants
+#else
+Texture2D contact : register(t6, space2); SamplerState contactSmp : register(s6, space2);
 #endif
 
 struct Layer { float3 c; float3 n; float rough; float ao; };
@@ -122,7 +125,8 @@ float4 main(float4 sp : SV_Position, float3 wp : TEXCOORD0, float4 nao : TEXCOOR
 #endif
     float s = shadowAt(shadowMap, shadowSmp, wp, n);
     float ao = nao.w * lerp(1.0, g.ao, 0.8);
-    float3 col = shade(wp, gn, g.c, clamp(g.rough, smoothest, 1.0), 0.0, ao, s * lerp(0.6, 1.0, nao.w));
+    float close = contactAt(contact, contactSmp, sp);
+    float3 col = shade(wp, gn, g.c, clamp(g.rough, smoothest, 1.0), 0.0, ao * close, s * lerp(0.6, 1.0, nao.w) * lerp(0.72, 1.0, close));
     col += g.c * lampLight(lamps, lampSmp, wp, gn) * ao;
     if (ambient.w > 0.0) { // storm: sheets of dust racing over the ground
         float2 w = float2(0.91, 0.41), q = float2(dot(xz, w), dot(xz, float2(-w.y, w.x)));

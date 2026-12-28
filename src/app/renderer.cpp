@@ -11,6 +11,7 @@ static constexpr auto kMsaa = SDL_GPU_SAMPLECOUNT_4;
 static constexpr uint32_t kShadowSize = 4096;
 static constexpr uint32_t kLampSize = 1024;
 static constexpr int kBloomLevels = 5;
+static constexpr auto kSeen = SDL_GPU_TEXTUREFORMAT_R32_FLOAT, kShade = SDL_GPU_TEXTUREFORMAT_R8_UNORM;
 struct MeshInstance { glm::vec4 pos, rot, tint; };
 
 void Renderer::init(SDL_Window* window, bool debug, const std::string& dir, const Ground& g) {
@@ -26,6 +27,9 @@ void Renderer::init(SDL_Window* window, bool debug, const std::string& dir, cons
     si.max_lod = 16;
     si.address_mode_u = si.address_mode_v = si.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
     sLinear_ = SDL_CreateGPUSampler(gpu.dev, &si);
+    SDL_GPUSamplerCreateInfo near = si;
+    near.min_filter = near.mag_filter = SDL_GPU_FILTER_NEAREST;
+    sPoint_ = SDL_CreateGPUSampler(gpu.dev, &near);
     SDL_GPUSamplerCreateInfo sh = si;
     sh.enable_compare = true;
     sh.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
@@ -44,6 +48,7 @@ void Renderer::init(SDL_Window* window, bool debug, const std::string& dir, cons
     fog_ = gpu.texture2D(SDL_GPU_TEXTUREFORMAT_R8G8_UNORM, kFogSide, kFogSide, {white.data()}, 2, false);
     map_ = gpu.texture2D(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, kMapSide, kMapSide, {white.data()}, 4, false);
     town_ = gpu.texture2D(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, kTownSide, kTownSide, {std::vector<uint8_t>(size_t(kTownSide) * kTownSide * 4, 0).data()}, 4, false);
+    open_ = gpu.texture2D(SDL_GPU_TEXTUREFORMAT_R8_UNORM, 4, 4, {white.data()}, 1, false);
     if (!lampMap_ || !sLinear_ || !sShadow_ || !sAniso_ || !shadow_) fatal("Shadow map");
     makePipelines();
 
@@ -105,7 +110,7 @@ void Renderer::makePipelines() {
         const char *vs, *fs; ShaderCounts vc, fc;
         std::vector<SDL_GPUVertexBufferDescription> buffers; std::vector<A> attrs;
         SDL_GPUTextureFormat color; bool msaa, depthTest, depthWrite, blend; bool shadow = false; bool cull = false;
-        SDL_GPUPrimitiveType prim = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST; bool add = false;
+        SDL_GPUPrimitiveType prim = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST; bool add = false; bool depth = false; // depth: tested against distance without 4x smoothing
     };
     const auto make = [&](const Desc& d) {
         SDL_GPUGraphicsPipelineCreateInfo pi{};
@@ -129,7 +134,7 @@ void Renderer::makePipelines() {
             if (d.add) b.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
         }
         if (!d.shadow) { pi.target_info.color_target_descriptions = &ct; pi.target_info.num_color_targets = 1; }
-        if (d.shadow || d.msaa) {
+        if (d.shadow || d.msaa || d.depth) {
             pi.target_info.has_depth_stencil_target = true;
             pi.target_info.depth_stencil_format = kDepth;
             pi.depth_stencil_state.enable_depth_test = d.depthTest;
@@ -146,13 +151,18 @@ void Renderer::makePipelines() {
     const std::vector<A> ta{{0, 0, F3, 0}, {1, 0, F4, 12}};
     const std::vector<SDL_GPUVertexBufferDescription> mb{{0, 48, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0}, {1, sizeof(MeshInstance), SDL_GPU_VERTEXINPUTRATE_INSTANCE, 0}};
     const std::vector<A> ma{{0, 0, F3, 0}, {1, 0, F3, 12}, {2, 0, U4, 24}, {3, 0, U4, 28}, {4, 0, F4, 32}, {5, 1, F4, 0}, {6, 1, F4, 16}, {7, 1, F4, 32}};
-    pTerrain_ = make({"terrain.vert", "terrain.frag", {0, 1}, {6, 1}, tb, ta, kHdr, true, true, true, false});
+    pTerrain_ = make({"terrain.vert", "terrain.frag", {0, 1}, {7, 1}, tb, ta, kHdr, true, true, true, false});
     pTerrainSh_ = make({"terrain.vert", "empty.frag", {0, 1}, {}, tb, ta, kHdr, false, true, true, false, true});
-    pLand_ = make({"terrain.vert", "terrainlive.frag", {0, 1}, {8, 1}, tb, ta, kHdr, true, true, true, false});
-    pMesh_ = make({"mesh.vert", "mesh.frag", {0, 1}, {3, 1}, mb, ma, kHdr, true, true, true, false, false, true});
+    pLand_ = make({"terrain.vert", "terrainlive.frag", {0, 1}, {9, 1}, tb, ta, kHdr, true, true, true, false});
+    pMesh_ = make({"mesh.vert", "mesh.frag", {0, 1}, {6, 1}, mb, ma, kHdr, true, true, true, false, false, true});
     pMeshSh_ = make({"mesh.vert", "empty.frag", {0, 1}, {}, mb, ma, kHdr, false, true, true, false, true});
     pRover_ = make({"mesh.vert", "rover.frag", {0, 1}, {2, 1}, mb, ma, kHdr, true, true, true, false, false, true});
     pModelSh_ = make({"mesh.vert", "modelshadow.frag", {0, 1}, {}, mb, ma, kHdr, false, true, true, false, true});
+    const auto TL = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+    pSeen_ = make({"mesh.vert", "depthout.frag", {0, 1}, {}, mb, ma, kSeen, false, true, true, false, false, true, TL, false, true});
+    pSeenGround_ = make({"terrain.vert", "depthground.frag", {0, 1}, {}, tb, ta, kSeen, false, true, true, false, false, false, TL, false, true});
+    pContact_ = make({"fullscreen.vert", "contact.frag", {}, {1, 1}, {}, {}, kShade, false, false, false, false});
+    pContactBlur_ = make({"fullscreen.vert", "contactblur.frag", {}, {2, 1}, {}, {}, kShade, false, false, false, false});
     pGlass_ = make({"mesh.vert", "glass.frag", {0, 1}, {1, 1}, mb, ma, kHdr, true, true, false, true});
     pRock_ = make({"mesh.vert", "rock.frag", {0, 1}, {5, 1}, mb, ma, kHdr, true, true, true, false, false, true});
     pSky_ = make({"fullscreen.vert", "sky.frag", {}, {0, 2}, {}, {}, kHdr, true, true, false, false});
@@ -176,7 +186,7 @@ void Renderer::makeTargets(uint32_t w, uint32_t h) {
     const uint32_t rw = std::max(16u, uint32_t(float(w) * renderScale + .5f)), rh = std::max(16u, uint32_t(float(h) * renderScale + .5f));
     if (w == w_ && h == h_ && rw == rw_ && rh == rh_) return;
     SDL_WaitForGPUIdle(gpu.dev);
-    for (SDL_GPUTexture* t : {msColor_, msDepth_, hdr_, final_}) if (t) SDL_ReleaseGPUTexture(gpu.dev, t);
+    for (SDL_GPUTexture* t : {msColor_, msDepth_, hdr_, final_, seen_, seenDepth_, contact_, contactRaw_}) if (t) SDL_ReleaseGPUTexture(gpu.dev, t);
     for (SDL_GPUTexture* t : bloom_) SDL_ReleaseGPUTexture(gpu.dev, t);
     bloom_.clear(); bloomSize_.clear();
     w_ = w; h_ = h; rw_ = rw; rh_ = rh;
@@ -192,6 +202,10 @@ void Renderer::makeTargets(uint32_t w, uint32_t h) {
     msDepth_ = make(kDepth, SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET, rw, rh, kMsaa);
     hdr_ = make(kHdr, CT | SM, rw, rh, SDL_GPU_SAMPLECOUNT_1);
     final_ = make(kFinal, CT | SM, w, h, SDL_GPU_SAMPLECOUNT_1);
+    const uint32_t sw = (rw + 1) / 2, sh = (rh + 1) / 2;
+    seen_ = make(kSeen, CT | SM, sw, sh, SDL_GPU_SAMPLECOUNT_1);
+    seenDepth_ = make(kDepth, SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET, sw, sh, SDL_GPU_SAMPLECOUNT_1);
+    contact_ = make(kShade, CT | SM, sw, sh, SDL_GPU_SAMPLECOUNT_1); contactRaw_ = make(kShade, CT | SM, sw, sh, SDL_GPU_SAMPLECOUNT_1);
     for (int i = 0; i < kBloomLevels; i++) {
         const glm::uvec2 s(std::max(1u, rw >> (i + 1)), std::max(1u, rh >> (i + 1)));
         bloomSize_.push_back(s);
@@ -494,6 +508,37 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
         SDL_DrawGPUPrimitives(rp, 4, uint32_t(lamps.size()), 0, 0); stats_.draws++;
         SDL_EndGPURenderPass(rp);
     }
+    const bool shady = contactShade && back.kind <= 0;
+    if (shady) { // What the camera sees, at half size, and from it the soft shade where things meet
+        SDL_GPUColorTargetInfo ct{};
+        ct.texture = seen_; ct.load_op = SDL_GPU_LOADOP_CLEAR; ct.store_op = SDL_GPU_STOREOP_STORE; ct.cycle = true;
+        SDL_GPUDepthStencilTargetInfo dt{};
+        dt.texture = seenDepth_; dt.clear_depth = 0; dt.load_op = SDL_GPU_LOADOP_CLEAR; dt.store_op = SDL_GPU_STOREOP_DONT_CARE; dt.cycle = true;
+        dt.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE; dt.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+        SDL_PushGPUVertexUniformData(cb, 0, &f, sizeof f);
+        SDL_GPURenderPass* rp = SDL_BeginGPURenderPass(cb, &ct, 1, &dt);
+        SDL_BindGPUGraphicsPipeline(rp, pSeen_);
+        drawUnits(rp, false); drawBatches(rp, crew_); drawBatches(rp, solid_); drawRocks(rp, cam, g, nullptr);
+        SDL_BindGPUGraphicsPipeline(rp, pSeenGround_);
+        drawTerrain(cb, rp, cam, g, nullptr);
+        SDL_EndGPURenderPass(rp);
+        const auto pass = [&](SDL_GPUGraphicsPipeline* p, SDL_GPUTexture* dst, std::initializer_list<SDL_GPUTexture*> src, const void* u, size_t bytes) {
+            SDL_GPUColorTargetInfo to{};
+            to.texture = dst; to.load_op = SDL_GPU_LOADOP_DONT_CARE; to.store_op = SDL_GPU_STOREOP_STORE; to.cycle = true;
+            SDL_PushGPUFragmentUniformData(cb, 0, u, uint32_t(bytes));
+            SDL_GPURenderPass* q = SDL_BeginGPURenderPass(cb, &to, 1, nullptr);
+            SDL_BindGPUGraphicsPipeline(q, p);
+            std::vector<SDL_GPUTextureSamplerBinding> b;
+            for (SDL_GPUTexture* t : src) b.push_back({t, sPoint_});
+            SDL_BindGPUFragmentSamplers(q, 0, b.data(), uint32_t(b.size()));
+            SDL_DrawGPUPrimitives(q, 3, 1, 0, 0);
+            SDL_EndGPURenderPass(q);
+        };
+        const float sw = float((rw_ + 1) / 2), sh = float((rh_ + 1) / 2);
+        const struct { glm::mat4 inv; glm::vec4 eye, px; } u{glm::inverse(cam.viewProj), glm::vec4(cam.eye, sh / (2 * std::tan(Camera::kFov / 2))), {1 / sw, 1 / sh, sw, sh}};
+        pass(pContact_, contactRaw_, {seen_}, &u, sizeof u);
+        pass(pContactBlur_, contact_, {contactRaw_, seen_}, &u.px, sizeof u.px);
+    }
     { // World
         SDL_GPUColorTargetInfo ct{};
         ct.texture = msColor_; ct.load_op = SDL_GPU_LOADOP_DONT_CARE; ct.store_op = SDL_GPU_STOREOP_RESOLVE; ct.resolve_texture = hdr_; ct.cycle = true; ct.cycle_resolve_texture = true;
@@ -503,13 +548,13 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
         SDL_PushGPUVertexUniformData(cb, 0, &f, sizeof f);
         SDL_PushGPUFragmentUniformData(cb, 0, &f, sizeof f);
         SDL_GPURenderPass* rp = SDL_BeginGPURenderPass(cb, &ct, 1, &dt);
-        const SDL_GPUTextureSamplerBinding tex[8] = {{shadow_, sShadow_}, {albedo_, sAniso_}, {detail_, sAniso_}, {lampMap_, sLinear_}, {fog_, sLinear_}, {town_, sLinear_}, {deepMap_, sLinear_}, {coverMap_, sLinear_}}, few[3] = {tex[0], tex[3], tex[4]};
+        const SDL_GPUTextureSamplerBinding tex[8] = {{shadow_, sShadow_}, {albedo_, sAniso_}, {detail_, sAniso_}, {lampMap_, sLinear_}, {fog_, sLinear_}, {town_, sLinear_}, {deepMap_, sLinear_}, {coverMap_, sLinear_}}, few[6] = {tex[0], tex[3], tex[4], {shady ? contact_ : open_, sLinear_}, {skin_, sAniso_}, {relief_, sAniso_}};
         SDL_BindGPUGraphicsPipeline(rp, pRover_);
         SDL_BindGPUFragmentSamplers(rp, 0, few, 2);
         drawUnits(rp, false);
         drawBatches(rp, crew_);
         SDL_BindGPUGraphicsPipeline(rp, pMesh_);
-        SDL_BindGPUFragmentSamplers(rp, 0, few, 3);
+        SDL_BindGPUFragmentSamplers(rp, 0, few, 6);
         drawBatches(rp, solid_);
         const bool mars = back.kind <= 0;
         if (mars) {
@@ -520,6 +565,7 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
         const bool land = !cells_.empty() || !deep_.empty() || wet_ > 0.004f; // the plain ground otherwise
         SDL_BindGPUGraphicsPipeline(rp, land ? pLand_ : pTerrain_);
         SDL_BindGPUFragmentSamplers(rp, 0, tex, land ? 8 : 6);
+        SDL_BindGPUFragmentSamplers(rp, land ? 8 : 6, &few[3], 1);
         drawTerrain(cb, rp, cam, g, nullptr);
         }
         SDL_BindGPUGraphicsPipeline(rp, mars ? pSky_ : pEarth_);

@@ -36,7 +36,7 @@ cp assets/ui/OFL-1.1.txt "$RES/Licences/Inter-font.txt"
 sed -n '/^ \* Copyright (c) .*Kuhlmann/,/^ \*\/$/p' third_party/cgltf/cgltf.h | sed -E 's/^ \*\/?( |$)//' > "$RES/Licences/cgltf.txt"
 sed -n '/Copyright (c) 2010 Serge/,/SOFTWARE/p' third_party/cgltf/cgltf.h | sed -E 's/^ \*\/?( |$)//' > "$RES/Licences/jsmn.txt"
 sed -n '/^ALTERNATIVE A - MIT License/,/^ALTERNATIVE B/p' third_party/stb/stb_image.h | sed '1d;$d' | sed '/^-----/d' > "$RES/Licences/stb.txt"
-print "Ground and rock textures: Poly Haven (polyhaven.com), CC0.\nModels, sounds and pictures: made for this game." > "$RES/Licences/Textures-and-the-rest.txt"
+print "Ground, rock and building textures: Poly Haven (polyhaven.com), CC0.\nModels, sounds and pictures: made for this game." > "$RES/Licences/Textures-and-the-rest.txt"
 for f in "$RES"/Licences/*; do [[ $(wc -c < "$f") -gt 80 ]] || { print "Empty licence: $f"; exit 1; }; done
 find "$APP" -name .DS_Store -delete
 xattr -cr "$APP"

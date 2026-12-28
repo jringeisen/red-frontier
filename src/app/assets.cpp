@@ -2,6 +2,7 @@
 #include "app/renderer.h"
 #include "stb_image.h"
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <map>
 #include <thread>
@@ -43,12 +44,20 @@ static void append(MeshData& out, const cgltf_node& node, float joint) {
         glm::vec3 base(0.6f), glow(0);
         float rough = 0.8f, metal = 0, strength = 1;
         bool team = false;
+        uint8_t skin = 0;                         // what the surface is like, see mesh.frag
         if (const cgltf_material* mt = prim.material) {
             base = glm::make_vec3(mt->pbr_metallic_roughness.base_color_factor);
             rough = mt->pbr_metallic_roughness.roughness_factor; metal = mt->pbr_metallic_roughness.metallic_factor;
             glow = glm::make_vec3(mt->emissive_factor);
             if (mt->has_emissive_strength) strength = mt->emissive_strength.emissive_strength;
-            team = mt->name && std::strcmp(mt->name, "team") == 0;
+            const std::string name = mt->name ? mt->name : "";
+            const size_t cut = name.find('@');
+            team = name.substr(0, cut) == "team";
+            if (cut != std::string::npos) {
+                static const char* const skins[] = {"panel", "ribs", "concrete", "brick", "stucco", "slate", "paving", "round", "window", "turf", "leaves", "soil", "cells", "sand", "foil", "scorch"}; // from 1, as in mesh.frag
+                for (size_t k = 0; k < std::size(skins); k++) if (name.substr(cut + 1) == skins[k]) skin = static_cast<uint8_t>(k + 1);
+                if (!skin) fatal("Unknown surface: " + name);
+            }
         }
         const auto first = static_cast<uint32_t>(out.v.size());
         for (size_t k = 0; k < pos->count; k++) {
@@ -60,7 +69,7 @@ static void append(MeshData& out, const cgltf_node& node, float joint) {
             if (col) cgltf_accessor_read_float(col, k, t, 4);
             for (int c = 0; c < 3; c++) v.color[c] = u8n(std::sqrt(base[c]));
             v.color[3] = u8n(t[0]);
-            v.mat[0] = u8n(rough); v.mat[1] = u8n(metal); v.mat[2] = u8n(std::max({glow.x, glow.y, glow.z}) * strength / 8.f); v.mat[3] = team ? 255 : 0;
+            v.mat[0] = u8n(rough); v.mat[1] = u8n(metal); v.mat[2] = u8n(std::max({glow.x, glow.y, glow.z}) * strength / 8.f); v.mat[3] = static_cast<uint8_t>(skin + (team ? 128 : 0));
             v.pivot = pivot;
             out.v.push_back(v);
         }
@@ -122,7 +131,7 @@ void Renderer::loadModels(const std::string& dir) {
         plant_[v][l] = upload(m);
     }
     cgltf_free(plants);
-    for (const char* file : {"buildings.glb", "earth.glb", "drone.glb", "pump.glb", "city.glb", "modern.glb", "marina.glb", "airport.glb"}) {
+    for (const char* file : {"real.glb", "base.glb", "buildings.glb", "earth.glb", "drone.glb", "pump.glb", "city.glb", "modern.glb", "marina.glb", "airport.glb"}) {
     cgltf_data* base = open(file);
     for (size_t n = 0; n < base->nodes_count; n++) {
         const std::string name = base->nodes[n].name ? base->nodes[n].name : "";
@@ -142,37 +151,49 @@ void Renderer::loadModels(const std::string& dir) {
     }
 }
 
-void Renderer::loadTextures(const std::string& dir) {
-    static const char* names[4] = {"gravelly_sand", "sandy_gravel_02", "red_laterite_soil_stones", "cliff_side"};
-    std::array<std::vector<uint8_t>, 4> albedo, detail;
-    std::array<bool, 4> ok{};
-    int size = 0;
+// Sets of pictures as layers of two textures: colour, and normal.xy with roughness and shade. even: colours are scaled so that their average is 0.4
+static void loadSets(const Gpu& gpu, const std::string& dir, const std::vector<std::string>& names, const std::string& res, bool even, SDL_GPUTexture*& colours, SDL_GPUTexture*& reliefs) {
+    std::vector<std::vector<uint8_t>> albedo(names.size()), detail(names.size());
+    std::vector<int> sizes(names.size(), 0);
     std::vector<std::thread> jobs;
-    std::array<int, 4> sizes{};
-    for (size_t i = 0; i < 4; i++) jobs.emplace_back([&, i] {
+    for (size_t i = 0; i < names.size(); i++) jobs.emplace_back([&, i] {
         int w = 0, h = 0, n = 0, w2 = 0, h2 = 0, w3 = 0, h3 = 0;
         const std::string base = dir + "/textures/" + names[i];
-        stbi_uc* d = stbi_load((base + "_diff_2k.jpg").c_str(), &w, &h, &n, 4);
-        stbi_uc* nr = stbi_load((base + "_nor_gl_2k.jpg").c_str(), &w2, &h2, &n, 3);
-        stbi_uc* arm = stbi_load((base + "_arm_2k.jpg").c_str(), &w3, &h3, &n, 3);
+        stbi_uc* d = stbi_load((base + "_diff_" + res + ".jpg").c_str(), &w, &h, &n, 4);
+        stbi_uc* nr = stbi_load((base + "_nor_gl_" + res + ".jpg").c_str(), &w2, &h2, &n, 3);
+        stbi_uc* arm = stbi_load((base + "_arm_" + res + ".jpg").c_str(), &w3, &h3, &n, 3);
         if (d && nr && arm && w == h && w2 == w && h2 == h && w3 == w && h3 == h) {
             const size_t px = size_t(w) * size_t(h);
             albedo[i].assign(d, d + px * 4);
+            if (even) for (size_t c = 0; c < 3; c++) {
+                double sum = 0;
+                for (size_t k = 0; k < px; k++) sum += std::pow(d[k * 4 + c] / 255.0, 2.2);
+                const double gain = 0.4 * double(px) / std::max(sum, 1e-6);
+                uint8_t to[256];
+                for (int v = 0; v < 256; v++) to[v] = u8n(float(std::pow(std::min(1.0, std::pow(v / 255.0, 2.2) * gain), 1 / 2.2)));
+                for (size_t k = 0; k < px; k++) albedo[i][k * 4 + c] = to[d[k * 4 + c]];
+            }
             detail[i].resize(px * 4);
             for (size_t k = 0; k < px; k++) {
                 detail[i][k * 4] = nr[k * 3]; detail[i][k * 4 + 1] = nr[k * 3 + 1];
                 detail[i][k * 4 + 2] = arm[k * 3 + 1]; detail[i][k * 4 + 3] = arm[k * 3];
             }
-            sizes[i] = w; ok[i] = true;
+            sizes[i] = w;
         }
         stbi_image_free(d); stbi_image_free(nr); stbi_image_free(arm);
     });
     for (auto& j : jobs) j.join();
-    for (size_t i = 0; i < 4; i++) if (!ok[i] || sizes[i] != sizes[0]) fatal(std::string("Cannot use textures for ") + names[i]);
-    size = sizes[0];
     std::vector<const void*> a, d;
-    for (size_t i = 0; i < 4; i++) { a.push_back(albedo[i].data()); d.push_back(detail[i].data()); }
-    albedo_ = gpu.texture2D(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB, uint32_t(size), uint32_t(size), a, 4, true);
-    detail_ = gpu.texture2D(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, uint32_t(size), uint32_t(size), d, 4, true);
+    for (size_t i = 0; i < names.size(); i++) {
+        if (!sizes[i] || sizes[i] != sizes[0]) fatal("Cannot use textures for " + names[i]);
+        a.push_back(albedo[i].data()); d.push_back(detail[i].data());
+    }
+    const uint32_t size = uint32_t(sizes[0]);
+    colours = gpu.texture2D(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB, size, size, a, 4, true);
+    reliefs = gpu.texture2D(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, size, size, d, 4, true);
+}
+void Renderer::loadTextures(const std::string& dir) {
+    loadSets(gpu, dir, {"gravelly_sand", "sandy_gravel_02", "red_laterite_soil_stones", "cliff_side"}, "2k", false, albedo_, detail_);
+    loadSets(gpu, dir, {"blue_metal_plate", "box_profile_metal_sheet", "concrete_wall_008", "red_brick", "white_stucco", "roof_slates_03", "concrete_pavement"}, "1k", true, skin_, relief_);
 }
 } // namespace rf

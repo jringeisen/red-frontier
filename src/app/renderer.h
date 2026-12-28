@@ -76,6 +76,7 @@ public:
     void setVsync(bool on);
     void setGround(const Ground& g);  // another map; draws must be given the ground set last
     u64 groundMade() const { return groundMade_; }
+    bool contactShade = true;             // soft shade where things meet
     float renderScale = 1; // size of the 3D picture relative to the window; the interface stays full size
 
     // Per frame
@@ -149,9 +150,9 @@ private:
     void uploadPebbles(const Ground& g);
     void drawPlants(SDL_GPURenderPass* rp, const Camera& cam, const Ground& g, const glm::mat4* lightVP);
 
-    SDL_GPUGraphicsPipeline *pTerrain_{}, *pTerrainSh_{}, *pMesh_{}, *pRover_{}, *pMeshSh_{}, *pModelSh_{}, *pGlass_{}, *pRock_{}, *pSky_{}, *pEarth_{}, *pDecal_{}, *pDust_{}, *pDown_{}, *pUp_{}, *pPost_{}, *pUi_{}, *pLamp_{}, *pLand_{}, *pPlant_{}, *pPlantSh_{}, *pWater_{}, *pRain_{};
-    SDL_GPUSampler *sShadow_{}, *sAniso_{}, *sLinear_{};
-    SDL_GPUTexture *shadow_{}, *lampMap_{}, *fog_{}, *town_{}, *map_{}, *albedo_{}, *detail_{}, *font_{}, *msColor_{}, *msDepth_{}, *hdr_{}, *final_{}, *deepMap_{}, *coverMap_{}, *ripple_{};
+    SDL_GPUGraphicsPipeline *pSeen_{}, *pSeenGround_{}, *pContact_{}, *pContactBlur_{}, *pTerrain_{}, *pTerrainSh_{}, *pMesh_{}, *pRover_{}, *pMeshSh_{}, *pModelSh_{}, *pGlass_{}, *pRock_{}, *pSky_{}, *pEarth_{}, *pDecal_{}, *pDust_{}, *pDown_{}, *pUp_{}, *pPost_{}, *pUi_{}, *pLamp_{}, *pLand_{}, *pPlant_{}, *pPlantSh_{}, *pWater_{}, *pRain_{};
+    SDL_GPUSampler *sShadow_{}, *sAniso_{}, *sLinear_{}, *sPoint_{};
+    SDL_GPUTexture *shadow_{}, *lampMap_{}, *fog_{}, *town_{}, *map_{}, *albedo_{}, *detail_{}, *font_{}, *msColor_{}, *msDepth_{}, *hdr_{}, *final_{}, *deepMap_{}, *coverMap_{}, *ripple_{}, *skin_{}, *relief_{}, *seen_{}, *seenDepth_{}, *contact_{}, *contactRaw_{}, *open_{};
     std::vector<SDL_GPUTexture*> bloom_;
     std::vector<glm::uvec2> bloomSize_;
     uint32_t w_ = 0, h_ = 0, rw_ = 0, rh_ = 0; // window and 3D picture size
