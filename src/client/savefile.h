@@ -25,7 +25,7 @@ std::string savePath(const std::string& dir, SaveKind kind, i64 now); // where t
 
 struct Settings {
     int volume = 2;           // 0 off, 1 low, 2 full
-    bool edgeScroll = true, fullscreen = false, large = false, guide = true; // large: bigger interface. guide: show the first steps
+    bool edgeScroll = true, fullscreen = false, large = false, low = false, guide = true; // large: bigger interface. low: simpler graphics. guide: show the first steps
     bool tray = true;                         // the row of buildings is open
     int map = 1;                              // the small map: 0 folded away, 1 small, 2 large
     int beginning = 2;                        // of a solo match: 2 on Earth, 1 at the landing, 0 on Mars

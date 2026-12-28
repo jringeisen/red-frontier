@@ -435,6 +435,7 @@ void Game::ring(std::vector<DecalVertex>& out, glm::vec3 c, float radius, float 
 void Game::start(Renderer& r) { initBase(r); fogDirty_ = mapDirty_ = fogSnap_ = true; updateFog(0); cam_.update(0.001f, ground_, size_); render(r, false); }
 
 void Game::render(Renderer& r, bool present) {
+    r.setLow(settings.low);
     r.units.clear(); r.decals.clear(); r.dust.clear(); r.models.clear(); r.people.clear(); r.lamps.clear();
     r.air = air_; r.back = {}; r.streets = city_.buried(double(sim_.tick()) + double(acc_ * kTicksPerSecond));
     if (r.groundMade() != ground_.made) { r.setGround(ground_); livingFor_ = 0; }

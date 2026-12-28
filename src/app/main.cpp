@@ -20,7 +20,7 @@ using Clock = std::chrono::steady_clock;
 static double msSince(Clock::time_point a) { return std::chrono::duration<double, std::milli>(Clock::now() - a).count(); }
 
 struct Options {
-    u64 seed = 1; int units = 0; uint32_t w = 0, h = 0; std::string playtest, shot, icons; bool bench = false, debug = false, hud = true;
+    u64 seed = 1; int units = 0; uint32_t w = 0, h = 0; std::string playtest, shot, icons; bool bench = false, low = false, debug = false, hud = true;
     float cx = -1, cz = -1, dist = 0, yaw = 0.55f; float run = 0, seconds = 0; int part = -1; bool mute = false, host = false; std::string load, join, home; bool noVsync = false, windowTest = false, storm = false, crews = false; float time = -1, meteor = -99; int base = 0; float scale = 0; /* 0: automatic */ int rivals = -1, level = -1, grow = 0, green = 0; float rain = 0;
 };
 static void usage() {
@@ -42,6 +42,7 @@ static void usage() {
               "  --host  --join ADDRESS   open or join a shared game at once\n"
               "  --home DIR          keep saved games and settings there\n"
               "  --size WxH  --gpu-debug\n"
+              "  --low               simpler graphics, for --shot, --bench and speed runs (players choose it in the settings)\n"
               "  --scale 0.5..1      fix the 3D resolution (normally chosen automatically to hold 60 frames/s)\n"
               "  --seconds N         close the window after N seconds and print its frame rate (--no-vsync for no cap)\n"
               "  --window-test       resize, go full screen and back, change the 3D resolution, then quit");
@@ -98,7 +99,7 @@ static int benchMatch(Renderer& r, const Options& o) {
     Game g(findDir("data"), o.seed, 0, Game::Mode::Match, [](GameData& d) { d.match.people = 1000; }, {std::max(0, o.rivals), o.level < 0 ? 1 : o.level, false, true});
     if (o.time >= 0 || o.storm) g.setSky(o.time >= 0 ? o.time : 0.6f, o.storm);
     r.init(nullptr, false, findDir("assets"), g.ground());
-    g.resize(w, h, 2);
+    g.resize(w, h, 2); g.settings.low = o.low;
     g.edgePan = false; g.showHelp = false;
     g.start(r);
     g.skip(o.grow * 60);
@@ -130,7 +131,7 @@ static int benchFlight(Renderer& r, const Options& o) {
     const uint32_t w = o.w ? o.w : 3456, h = o.h ? o.h : 2234;
     Game g(findDir("data"), o.seed, 0, Game::Mode::Match, {}, {1, 1, false, false, true});
     r.init(nullptr, false, findDir("assets"), g.ground());
-    g.resize(w, h, 2); g.edgePan = false; g.start(r); g.flyNow(o.part); g.autoFly = true;
+    g.resize(w, h, 2); g.settings.low = o.low; g.edgePan = false; g.start(r); g.flyNow(o.part); g.autoFly = true;
     std::vector<double> t; double sum = 0;
     while (g.voyagePart() == o.part) {
         const auto a = Clock::now();
@@ -152,12 +153,12 @@ static int bench(Renderer& r, const Options& o) {
     Game g(findDir("data"), o.seed, o.units ? o.units : 500, o.base ? Game::Mode::Sandbox : Game::Mode::DrivingOnly, [&](GameData& d) { d.sky.dayTicks = 0; if (o.crews) d.buildings[0].store = 100000, d.colony.nearAmount = 30000; });
     if (o.time >= 0 || o.storm) g.setSky(o.time >= 0 ? o.time : 0.6f, o.storm);
     r.init(nullptr, false, findDir("assets"), g.ground());
-    g.resize(w, h, 2);
+    g.resize(w, h, 2); g.settings.low = o.low;
     g.edgePan = false;
     g.start(r);
     if (o.base) { g.demoBase(o.base); std::printf("%zu buildings\n", g.sim().buildings().size()); }
     makeGreen(r, g, o);
-    std::printf("Speed test: %zu rovers, %ux%u, 3D at %.0f%%, 4x anti-aliasing, all driving%s\n", g.sim().units().size(), w, h, double(r.renderScale * 100), o.base ? " through a base" : "");
+    std::printf("Speed test: %zu rovers, %ux%u, 3D at %.0f%%, %s graphics, all driving%s\n", g.sim().units().size(), w, h, double(r.renderScale * 100), o.low ? "low" : "high", o.base ? " through a base" : "");
     std::printf("%-22s %10s %10s %10s %9s %9s %8s %7s\n", "view", "avg frame", "slowest 1%", "frames/s", "CPU", "sim step", "in view", "M tris");
     for (const auto& [name, dist] : {std::pair{"close (25 m)", 25.f}, {"normal (90 m)", 90.f}, {"crowd (160 m)", 160.f}, {"whole area (340 m)", 340.f}}) {
         if (o.base && o.crews) {
@@ -235,6 +236,7 @@ int main(int argc, char** argv) {
         else if (a == "--window-test") { o.windowTest = true; o.seconds = 9; }
         else if (a == "--scale") o.scale = std::clamp(float(std::atof(next())), 0.5f, 1.f);
         else if (a == "--base") o.base = std::clamp(std::atoi(next()), 0, 200);
+        else if (a == "--low") o.low = true;
         else if (a == "--time") o.time = std::clamp(float(std::atof(next())), 0.f, 2.f);
         else if (a == "--storm") o.storm = true;
         else if (a == "--meteor") o.meteor = std::max(-9.f, float(std::atof(next())));
@@ -265,7 +267,7 @@ int main(int argc, char** argv) {
     int code = 0;
     try {
         Renderer r;
-        if (o.scale > 0) r.renderScale = o.scale;
+        if (o.scale > 0) r.renderScale = o.scale; else if (o.low) r.renderScale = AutoScale::kLow;
         if (!o.playtest.empty()) {
             std::filesystem::create_directories(o.playtest);
             code = runPlaytest(r, o.seed, o.playtest, findDir("assets"), findDir("data"), o.w ? o.w : 1920, o.h ? o.h : 1200, o.part >= 0);
@@ -277,7 +279,7 @@ int main(int argc, char** argv) {
             Game g(findDir("data"), o.seed, o.units, o.base ? Game::Mode::Sandbox : o.rivals >= 0 ? Game::Mode::Match : Game::Mode::Colony, {}, {std::max(0, o.rivals), o.level < 0 ? 1 : o.level, false, o.grow > 0});
             if (o.time >= 0 || o.storm) g.setSky(o.time >= 0 ? o.time : 0.6f, o.storm);
             r.init(nullptr, o.debug, findDir("assets"), g.ground());
-            g.resize(o.w ? o.w : 1920, o.h ? o.h : 1200, 2);
+            g.resize(o.w ? o.w : 1920, o.h ? o.h : 1200, 2); g.settings.low = o.low;
             g.edgePan = false; g.showHelp = r.showUi = o.hud;
             if (o.dist > 0) g.camera().lookAt(o.cx < 0 ? toMetres(g.sim().terrain().start()) : glm::vec2(o.cx, o.cz), o.dist, o.yaw);
             g.start(r);
@@ -323,6 +325,7 @@ int main(int argc, char** argv) {
                 if (!o.home.empty() && (o.home.back() == '/' || o.home.back() == '\\')) o.home.pop_back();
             }
             if (!o.home.empty()) g.useHome(o.home); else g.setVolume(2);
+            if (o.low) g.settings.low = true;
             if (o.mute) g.setVolume(0);
             g.escMenu = true;
             g.landingOn = o.seconds <= 0 && !demo;
@@ -384,7 +387,7 @@ int main(int argc, char** argv) {
                 last = now;
                 if (o.host && o.seconds > 0 && g.net() && g.net()->phase() == Session::Phase::Lobby && g.net()->people().size() > 1) g.startShared(); // the automatic check with two copies
                 if (o.seconds > 0) { if (msSince(began) > 1000) times.push_back(dt * 1000); if (msSince(began) > o.seconds * 1000) g.quit = true; }
-                if (o.scale <= 0) { quality.update(std::max(dt - slept, 1e-4f)); r.renderScale = quality.scale; } // judge drawing cost by work, not by time slept
+                if (o.scale <= 0) { quality.most = g.settings.low ? AutoScale::kLow : 1.f; quality.update(std::max(dt - slept, 1e-4f)); r.renderScale = quality.scale; } // judge drawing cost by work, not by time slept
                 g.update(dt);
                 if (updates) updates->atMenu(!g.playing() && g.voyagePart() < 0 && g.screen() == Game::Screen::Main);
                 g.gpuFps += (1 / std::max(dt, 1e-4f) - g.gpuFps) * 0.05f;

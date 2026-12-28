@@ -130,6 +130,10 @@ int main(int argc, char** argv) {
             CHECK(hopeless.scale == AutoScale::kMin);
             fast.update(3); // laptop was asleep
             CHECK(fast.scale == 1);
+            fast.most = AutoScale::kLow; play(fast, 8, 20); // graphics set to low, and back
+            CHECK(fast.scale == AutoScale::kLow);
+            fast.most = 1; play(fast, 8, 60);
+            CHECK(fast.scale == 1);
         }},
         {"sounds: every file loads, is loud enough, clean, and loops without a click", [] {
             Mixer m; m.load(RF_SOURCE_DIR "/assets/sounds");

@@ -362,7 +362,7 @@ void Renderer::drawPlants(SDL_GPURenderPass* rp, const Camera& cam, const Ground
         const glm::vec3 c(m.x, h + 2, m.y);
         const float r = kPatch * 0.7072f + 5, d = std::max(1.f, glm::length(c - cam.eye) - r);
         const size_t i = size_t(z * kPatches + x);
-        int l = d < 24 ? 0 : d < 120 ? 1 : 2;
+        int l = d < (low_ ? 8 : 24) ? 0 : d < (low_ ? 45 : 120) ? 1 : 2;
         if (light) {
             // Something behind the camera can still throw a shadow into the picture
             l = d > 650 || !cam.visible(c, r + 10) || light == nullptr ? -1 : std::min(2, l + (d < 60 ? 0 : 1));

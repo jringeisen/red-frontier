@@ -189,11 +189,11 @@ int main(int argc, char** argv) {
             for (size_t n = 0; n < all.size(); n += 7) { attempt(all.substr(0, n)); std::string x = all; x[n] = char(x[n] ^ 0x40); attempt(x); }
             CHECK(refusedFiles == tried && tried > 100);
             CHECK(listSaves(d).size() == 3);
-            Settings s; s.volume = 1; s.large = true; s.beginning = 0; s.name = "Ann"; s.address = "10.0.0.2"; s.tray = false; s.map = 2;
+            Settings s; s.volume = 1; s.large = s.low = true; s.beginning = 0; s.name = "Ann"; s.address = "10.0.0.2"; s.tray = false; s.map = 2;
             CHECK(s.save(d + "/settings.ini"));
-            Settings k; k.load(d + "/settings.ini"); CHECK(k.volume == 1 && k.large && k.beginning == 0 && k.edgeScroll && k.name == "Ann" && k.address == "10.0.0.2" && !k.tray && k.map == 2);
+            Settings k; k.load(d + "/settings.ini"); CHECK(k.volume == 1 && k.large && k.low && k.beginning == 0 && k.edgeScroll && k.name == "Ann" && k.address == "10.0.0.2" && !k.tray && k.map == 2);
             { std::ofstream o(dir / "settings.ini", std::ios::trunc); o << "volume=9\nmap=7\nname=\n=\nnonsense\nlarge=1\r\n"; }
-            Settings o; o.load(d + "/settings.ini"); CHECK(o.volume == 2 && o.name == "Player" && o.large && o.beginning == 2 && o.tray && o.map == 1); // an old file knows nothing of the last two
+            Settings o; o.load(d + "/settings.ini"); CHECK(o.volume == 2 && o.name == "Player" && o.large && !o.low && o.beginning == 2 && o.tray && o.map == 1); // an old file knows nothing of the newer ones
             fs::remove_all(dir);
         }},
         {"drones in the air and grounded: loading goes on exactly the same", [] {

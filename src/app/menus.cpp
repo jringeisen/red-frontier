@@ -118,10 +118,11 @@ void Game::pressMenu(int a) {
     if (a >= SlotDelete && a < SlotDelete + 10) { asked_ = page_ * 6 + a - SlotDelete; return; }
     if (a >= SetVolume && a < SetVolume + 3) { setVolume(a - SetVolume); settings.volume = volume_; keepSettings(); return; }
     if (a == SetLarge || a == SetLarge + 1) { settings.large = a != SetLarge; keepSettings(); return; }
+    if (a == SetLow || a == SetLow + 1) { settings.low = a != SetLow; keepSettings(); return; }
     if (a >= Computers && a < Computers + 4 && net_) { MatchSetup s = net_->setup(); s.computers = u8(a - Computers); net_->change(s); return; }
     if (a >= FoundGame && finder_ && size_t(a - FoundGame) < finder_->games().size()) { join(finder_->games()[size_t(a - FoundGame)].address); return; }
     switch (a) {
-    case OpenMenu: if (sim_.isMatch() && screen_ == Screen::None) open(Screen::Pause); break;
+    case OpenMenu: if ((sim_.isMatch() || escMenu) && screen_ == Screen::None) open(Screen::Pause); break;
     case Resume: screen_ = Screen::None; behind_.clear(); break;
     case NewGame: open(Screen::Start); break;
     case Continue: if (saves_.empty()) saves_ = folder.empty() ? saves_ : listSaves(folder + "/saves"); if (!saves_.empty()) (void)loadGame(saves_[0].file); break;
@@ -240,14 +241,14 @@ void Game::textField(UiCanvas& ui, Rect r, const std::string& t, int action, boo
     buttons_.push_back({r, action});
 }
 void Game::drawMenuButton(UiCanvas& ui, float x, float y, float s) { // three bars; x, y: middle
-    if (!sim_.isMatch()) return;
+    if (!sim_.isMatch() && !escMenu) return;
     const bool over = std::abs(mouse_.x - x) < 17 * s && std::abs(mouse_.y - y) < 22 * s;
     for (int i = -1; i <= 1; i++) ui.rect(x - 9 * s, y + float(i) * 6.5f * s - 1.4f * s, 18 * s, 2.8f * s, rgba(over ? 0x7dffd0 : 0xf6ece4));
     buttons_.push_back({{x - 17 * s, y - 22 * s, 34 * s, 44 * s}, OpenMenu});
 }
 void Game::drawMenu(UiCanvas& ui) {
     const bool list = screen_ == Screen::Load, set = screen_ == Screen::Settings, small = screen_ == Screen::Main || screen_ == Screen::Pause;
-    const float hh = small ? 430.f : list ? 440.f : set ? (updates ? 446.f : 390.f) : 450.f, ww = small ? 380.f : 620.f;
+    const float hh = small ? 430.f : list ? 440.f : set ? (updates ? 502.f : 446.f) : 450.f, ww = small ? 380.f : 620.f;
     const float s = std::min(uiScale(), std::min(size_.x / (ww + 30), size_.y / (hh + 20))), w = ww * s, h = hh * s, in = 26 * s;
     const float x = screen_ == Screen::Main ? std::min(size_.x * 0.08f, size_.x - w - 10 * s) : (size_.x - w) / 2, y = (size_.y - h) / 2;
     buttons_.clear(); infoRect_ = {};
@@ -270,11 +271,13 @@ void Game::drawMenu(UiCanvas& ui) {
             if (updates) menuButton(ui, {x + in + full - 150 * s, y + 394 * s, 150 * s, 27 * s}, "Check for updates", CheckUpdates, false, 13.5f * s);
         }
     } else if (screen_ == Screen::Pause) {
+        const bool match = sim_.isMatch(); // otherwise a ready-made base, which cannot be saved
         title(net_ ? "Menu" : "Paused");
         label(56, net_ ? "The match goes on while this is open" : "Map " + num(i64(sim_.seed())) + ", " + num(sim_.tick() / (60 * kTicksPerSecond)) + " min played");
         const struct { const char* t; int a; } rows[] = {{"Go on playing", Resume}, {net_ ? "Save a copy to play alone" : "Save game", SaveNow}, {"Load game", LoadList}, {"Settings", OpenSettings}, {net_ ? "Leave the match" : "Main menu", ToMain}, {"Quit", Leave}};
-        for (int i = 0; i < 6; i++) menuButton(ui, {x + in, y + (88 + float(i) * 48) * s, full, 40 * s}, rows[i].t, rows[i].a, i == 0, 17 * s, i == 1 ? !folder.empty() : i != 2 || !net_);
-        ui.text(x + in, y + 388 * s, 13.5f * s, note_.empty() ? kDim : note_ == "Saved" ? kAccent : kWarn, note_.empty() ? folder.empty() ? "" : "A copy is kept every 5 minutes and when you leave" : note_);
+        for (int i = 0; i < 6; i++) menuButton(ui, {x + in, y + (88 + float(i) * 48) * s, full, 40 * s}, rows[i].t, rows[i].a, i == 0, 17 * s, i == 1 ? match && !folder.empty() : i == 2 ? match && !net_ : i != 4 || match);
+        if (!match) ui.text(x + in, y + 388 * s, 13.5f * s, kDim, "A base to look around in: nothing is kept");
+        else ui.text(x + in, y + 388 * s, 13.5f * s, note_.empty() ? kDim : note_ == "Saved" ? kAccent : kWarn, note_.empty() ? folder.empty() ? "" : "A copy is kept every 5 minutes and when you leave" : note_);
     } else if (list) {
         title("Load game");
         if (saves_.empty()) label(90, "Nothing saved yet. During a match: the menu, or F5");
@@ -316,13 +319,15 @@ void Game::drawMenu(UiCanvas& ui) {
         for (int i = 0; i < 3; i++) menuButton(ui, {half + float(i) * (room + g) / 3, y + 78 * s, (room + g) / 3 - g, 38 * s}, loud[i], SetVolume + i, volume_ == i, 16 * s);
         label(144, "Size of the interface");
         for (int i = 0; i < 2; i++) menuButton(ui, {half + float(i) * (room + g) / 2, y + 134 * s, (room + g) / 2 - g, 38 * s}, i ? "Large" : "Normal", SetLarge + i, settings.large == (i == 1), 16 * s);
-        label(200, "Full screen (F)");
-        menuButton(ui, {half, y + 190 * s, (room + g) / 2 - g, 38 * s}, settings.fullscreen ? "On" : "Off", FullScreen, settings.fullscreen, 16 * s);
-        label(256, "Move at the screen's edge");
-        menuButton(ui, {half, y + 246 * s, (room + g) / 2 - g, 38 * s}, edgePan ? "On" : "Off", ScrollEdge, edgePan, 16 * s);
+        label(200, "Graphics");
+        for (int i = 0; i < 2; i++) menuButton(ui, {half + float(i) * (room + g) / 2, y + 190 * s, (room + g) / 2 - g, 38 * s}, i ? "Low, faster" : "High", SetLow + i, settings.low == (i == 1), 16 * s);
+        label(256, "Full screen (F)");
+        menuButton(ui, {half, y + 246 * s, (room + g) / 2 - g, 38 * s}, settings.fullscreen ? "On" : "Off", FullScreen, settings.fullscreen, 16 * s);
+        label(312, "Move at the screen's edge");
+        menuButton(ui, {half, y + 302 * s, (room + g) / 2 - g, 38 * s}, edgePan ? "On" : "Off", ScrollEdge, edgePan, 16 * s);
         if (updates) {
-            label(312, "Look for new versions");
-            menuButton(ui, {half, y + 302 * s, (room + g) / 2 - g, 38 * s}, updates->automatic() ? "On" : "Off", AutoUpdates, updates->automatic(), 16 * s);
+            label(368, "Look for new versions");
+            menuButton(ui, {half, y + 358 * s, (room + g) / 2 - g, 38 * s}, updates->automatic() ? "On" : "Off", AutoUpdates, updates->automatic(), 16 * s);
         }
         menuButton(ui, {x + in, y + h - 58 * s, 130 * s, 38 * s}, "Back", Back, true, 16 * s);
         if (settings.large && uiScale() < std::max(density_, size_.y / 1080.f) * 1.24f) ui.text(x + in + 146 * s, y + h - 48 * s, 13.5f * s, kDim, "Limited by the size of this window");

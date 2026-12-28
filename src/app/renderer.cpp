@@ -7,7 +7,6 @@ namespace rf {
 static constexpr auto kHdr = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
 static constexpr auto kDepth = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
 static constexpr auto kFinal = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
-static constexpr auto kMsaa = SDL_GPU_SAMPLECOUNT_4;
 static constexpr uint32_t kShadowSize = 4096;
 static constexpr uint32_t kLampSize = 1024;
 static constexpr int kBloomLevels = 5;
@@ -103,6 +102,16 @@ void Renderer::setVsync(bool on) {
     SDL_SetGPUSwapchainParameters(gpu.dev, gpu.win, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, mode);
 }
 
+void Renderer::setLow(bool on) {
+    if (on == low_) return;
+    low_ = on;
+    if (!gpu.dev || made_.empty()) return;
+    SDL_WaitForGPUIdle(gpu.dev);
+    for (SDL_GPUGraphicsPipeline* p : made_) SDL_ReleaseGPUGraphicsPipeline(gpu.dev, p);
+    made_.clear();
+    makePipelines();
+    rw_ = 0; // the picture is made anew too
+}
 void Renderer::makePipelines() {
     using A = SDL_GPUVertexAttribute;
     const auto F3 = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, F4 = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, F2 = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, U4 = SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM;
@@ -122,7 +131,7 @@ void Renderer::makePipelines() {
         pi.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
         pi.rasterizer_state.enable_depth_clip = true;
         if (d.shadow) { pi.rasterizer_state.enable_depth_bias = true; pi.rasterizer_state.depth_bias_slope_factor = 1.6f; pi.rasterizer_state.depth_bias_constant_factor = 1.f; }
-        pi.multisample_state.sample_count = d.msaa ? kMsaa : SDL_GPU_SAMPLECOUNT_1;
+        pi.multisample_state.sample_count = d.msaa ? smoothing() : SDL_GPU_SAMPLECOUNT_1;
         SDL_GPUColorTargetDescription ct{};
         ct.format = d.color;
         if (d.blend) {
@@ -145,6 +154,7 @@ void Renderer::makePipelines() {
         if (!p) fatal(std::string("Pipeline ") + d.vs + " / " + d.fs);
         SDL_ReleaseGPUShader(gpu.dev, pi.vertex_shader);
         SDL_ReleaseGPUShader(gpu.dev, pi.fragment_shader);
+        made_.push_back(p);
         return p;
     };
     const std::vector<SDL_GPUVertexBufferDescription> tb{{0, sizeof(GroundVertex), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0}};
@@ -198,8 +208,8 @@ void Renderer::makeTargets(uint32_t w, uint32_t h) {
         return t;
     };
     const auto CT = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET, SM = SDL_GPU_TEXTUREUSAGE_SAMPLER;
-    msColor_ = make(kHdr, CT, rw, rh, kMsaa);
-    msDepth_ = make(kDepth, SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET, rw, rh, kMsaa);
+    msColor_ = make(kHdr, CT, rw, rh, smoothing());
+    msDepth_ = make(kDepth, SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET, rw, rh, smoothing());
     hdr_ = make(kHdr, CT | SM, rw, rh, SDL_GPU_SAMPLECOUNT_1);
     final_ = make(kFinal, CT | SM, w, h, SDL_GPU_SAMPLECOUNT_1);
     const uint32_t sw = (rw + 1) / 2, sh = (rh + 1) / 2;
@@ -374,12 +384,13 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
     if (alive) { f.life = {now_.cloud, now_.rain, wet_, flash_}; f.life2 = {5.6f, 2.4f, now_.air, 0}; } // wind in m/s
     fitShadow(cam, g, f);
 
+    const float sooner = low_ ? 0.36f : 1.f; // simpler vehicles at a third of the distance; buildings show it more, so theirs come later
     // Sort units into detail levels by size on screen; shadows need everything near the view.
     std::vector<MeshInstance> inst, lod[2][3], shadowInst[2][3];
     for (const UnitDraw& u : units) {
         const MeshInstance m{glm::vec4(u.pos, 1 + u.tip * 0.001f), u.rot, glm::vec4(u.color, u.wheel)}; // see mesh.vert: the raised bed travels in the size
         const glm::vec3 c = u.pos + glm::vec3(0, 1.4f, 0);
-        const float px = cam.pixelsPerMetre(c) * 5;
+        const float px = cam.pixelsPerMetre(c) * 5 * sooner;
         if (inLight(f.lightVP, c, 5)) shadowInst[u.truck][px > 260 ? 1 : 2].push_back(m); // a simpler shape will do for shadows
         if (!cam.visible(c, 3.6f)) continue;
         lod[u.truck][px > 330 ? 0 : px > 60 ? 1 : 2].push_back(m);
@@ -420,7 +431,7 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
         if (!d.plan && inLight(f.lightVP, c, r)) a[4].push_back(mi);
         if (!cam.visible(c, r)) continue;
         if (d.plan) { a[3].push_back(mi); continue; }
-        a[cam.pixelsPerMetre(c) * r > 130 ? 0 : 1].push_back(mi);
+        a[cam.pixelsPerMetre(c) * r * (low_ ? 0.6f : 1.f) > 130 ? 0 : 1].push_back(mi);
         if (m.glass.indices) a[2].push_back(mi);
     }
     for (size_t k = 0; k < models_.size(); k++) for (size_t j = 0; j < 5; j++) {
@@ -507,7 +518,7 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
         SDL_DrawGPUPrimitives(rp, 4, uint32_t(lamps.size()), 0, 0); stats_.draws++;
         SDL_EndGPURenderPass(rp);
     }
-    const bool shady = contactShade && back.kind <= 0;
+    const bool shady = contactShade && !low_ && back.kind <= 0;
     if (shady) { // What the camera sees, at half size, and from it the soft shade where things meet
         SDL_GPUColorTargetInfo ct{};
         ct.texture = seen_; ct.load_op = SDL_GPU_LOADOP_CLEAR; ct.store_op = SDL_GPU_STOREOP_STORE; ct.cycle = true;

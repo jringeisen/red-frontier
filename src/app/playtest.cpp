@@ -1467,6 +1467,30 @@ struct FakeUpdates final : Updates { // the real ones exist only in the app for 
 void menuPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
     std::printf("Menus and saved games\n");
     using S = Game::Screen;
+    { // a ready-made base to look around in (--base) has the menu too
+        Game g(data, seed, 0, Game::Mode::Sandbox);
+        g.resize(w, h, density); g.edgePan = false; g.start(first.r); g.escMenu = true; g.showHelp = false; g.demoBase(12);
+        Player p{&g, first.r, first.dir};
+        p.frames(10);
+        p.click(g.buttonPoint(500)); p.frames(2);
+        const bool bars = g.screen() == S::Pause;
+        p.shot("30_base_menu");
+        p.tap(SDL_SCANCODE_F10); p.frames(2);
+        const bool shut = g.screen() == S::None;
+        p.tap(SDL_SCANCODE_F10); p.frames(2);
+        const bool f10 = g.screen() == S::Pause;
+        p.check(bars && shut && f10, "the three bars and F10 open the menu in a ready-made base");
+        p.check(g.buttonPoint(507).x < 0 && g.buttonPoint(504).x < 0 && g.buttonPoint(509).x < 0, "which cannot be saved");
+        const u32 tick = g.sim().tick(); p.frames(20);
+        p.check(g.sim().tick() == tick, "and it waits meanwhile");
+        p.click(g.buttonPoint(505)); p.frames(2); p.click(g.buttonPoint(538)); p.frames(2);
+        p.check(g.screen() == S::Settings && g.settings.low, "the graphics can be changed there");
+        p.click(g.buttonPoint(537)); p.click(g.buttonPoint(135)); p.frames(2); p.click(g.buttonPoint(506)); p.frames(2);
+        p.check(g.playing() && g.screen() == S::None, "and the base goes on");
+        p.tap(SDL_SCANCODE_ESCAPE); p.frames(2);
+        p.check(g.screen() == S::Pause, "Escape opens it as well");
+        first.checks += p.checks; first.failures += p.failures;
+    }
     const std::string folder = first.dir + "/saved";
     std::filesystem::remove_all(folder); // from the last playtest
     Game g(data, seed, 0, Game::Mode::Match, {}, {1, 1, false, false, true});
@@ -1498,7 +1522,16 @@ void menuPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint
     p.check(g.settings.large, "the interface can be made larger");
     Settings kept; kept.load(folder + "/settings.ini");
     p.check(kept.volume == 1 && kept.large && kept.edgeScroll, "settings are kept on disk");
-    p.click(g.buttonPoint(535)); p.click(g.buttonPoint(517)); p.click(g.buttonPoint(135)); p.frames(2);
+    p.click(g.buttonPoint(535)); p.frames(2);
+    const auto changed = std::chrono::steady_clock::now();
+    p.click(g.buttonPoint(538)); p.frames(1);
+    std::printf("  the graphics change in %.0f ms\n", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - changed).count());
+    p.frames(2); p.shot("31b_settings_low");
+    kept.load(folder + "/settings.ini");
+    p.check(g.settings.low && kept.low, "the graphics can be set to low");
+    p.click(g.buttonPoint(537)); p.frames(2); kept.load(folder + "/settings.ini");
+    p.check(!g.settings.low && !kept.low, "and back to high");
+    p.click(g.buttonPoint(517)); p.click(g.buttonPoint(135)); p.frames(2);
     p.check(g.screen() == S::Main, "Back returns to the main menu");
     p.click(g.buttonPoint(501)); p.frames(2);
     p.click(g.buttonPoint(137)); p.click(g.buttonPoint(137)); p.click(g.buttonPoint(136)); p.frames(2);

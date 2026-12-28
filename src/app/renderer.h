@@ -77,6 +77,7 @@ public:
     void setGround(const Ground& g);  // another map; draws must be given the ground set last
     u64 groundMade() const { return groundMade_; }
     bool contactShade = true;             // soft shade where things meet
+    void setLow(bool on);                 // less work for a slower computer: 2x smoothing, no soft shade, simpler models sooner. Goes well with AutoScale::kLow
     float studio = 0;                     // above 0: nothing behind the models but black (1) or white (2), for icons.cpp
     float renderScale = 1; // size of the 3D picture relative to the window; the interface stays full size
 
@@ -129,6 +130,9 @@ private:
     struct Mesh { SDL_GPUBuffer *vb = nullptr, *ib = nullptr; uint32_t indices = 0; };
     struct Dynamic { SDL_GPUBuffer* buf = nullptr; SDL_GPUTransferBuffer* tb = nullptr; uint32_t cap = 0; SDL_GPUBufferUsageFlags usage = SDL_GPU_BUFFERUSAGE_VERTEX; };
     struct FrameU { glm::mat4 viewProj, lightVP; glm::vec4 camPos, sunDir, sunColor, misc, skyLow, skyHigh, ambient, place, lightArea, life, life2; };
+    bool low_ = false;
+    std::vector<SDL_GPUGraphicsPipeline*> made_; // all of them
+    SDL_GPUSampleCount smoothing() const { return low_ ? SDL_GPU_SAMPLECOUNT_2 : SDL_GPU_SAMPLECOUNT_4; }
     void makePipelines();
     void makeTargets(uint32_t w, uint32_t h);
     void loadModels(const std::string& dir);

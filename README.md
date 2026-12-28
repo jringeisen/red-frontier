@@ -300,7 +300,7 @@ Every sound is computed by `tools/make_sounds.py`, which needs only Python; noth
 | Q and E, or drag with the middle button | Turn the camera |
 | Ctrl, Cmd or Option + number | Save the selection as a group |
 | Number (twice) | Select a group (and go to it) |
-| F10, the three bars at the top right, or Esc with nothing selected | Menu |
+| F10 (fn+F10 on most Mac laptops), the three bars at the top right, or Esc with nothing selected | Menu |
 | F5 | Quick save |
 | Space or W, A and D | On the way to Mars: engines, turn or lean |
 | Space / X / Esc | Center on selection / stop / clear selection |
@@ -413,6 +413,18 @@ Placing a building while 500 rovers drive takes one step of up to 18 ms, and the
 The game lowers the resolution of the 3D picture by itself (to 50% at the least) when it cannot
 hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not been tested.
 
+For slower computers, Settings has "Graphics: Low, faster" (`--low` for speed tests and pictures). It draws the 3D picture at
+70% resolution at most, smooths edges 2 times instead of 4, leaves out the soft shade where things meet, and changes to simpler
+models sooner. The rules of the game stay the same. The heaviest scene, 500 trucks in a forest (`--bench --units 500 --green 1000`),
+3456x2234 on the M2 Max, average time for a frame:
+
+| View | High | Low |
+| --- | --- | --- |
+| Close (25 m) | 16.54 ms (60 frames/s) | 7.72 ms (130 frames/s) |
+| Normal (90 m) | 12.39 ms (81 frames/s) | 6.20 ms (161 frames/s) |
+| Crowd (160 m) | 10.68 ms (94 frames/s) | 5.20 ms (192 frames/s) |
+| Whole area (340 m) | 7.24 ms (138 frames/s) | 4.21 ms (238 frames/s) |
+
 ## Known limits
 
 - The launch is a game, not a simulation: real rockets take about nine minutes to orbit, and nothing here is to scale in time.
@@ -471,7 +483,7 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 - Starting the signed app on somebody else's Mac. Versions 0.2.0 to 0.6.0 are signed and passed Apple's check, and macOS accepts
   a copy marked as downloaded on the Mac that made it.
 - An installed 0.5.0 replacing itself with 0.6.0. From 0.4.0 to 0.5.0 it worked on one Mac. The files online are checked: signed, and the same as here.
-- Automatic resolution on a machine slow enough to need it. The switching itself is tested.
+- Automatic resolution and the low graphics on a machine slow enough to need them. The switching itself is tested.
 - The playtest with clicks builds its colony under a calm afternoon sky; it sees night and a storm on a
   ready-made base with a shortened day. The real day and storms were played by commands only.
 - A meteor during a live shared match (repeatability and saving across a strike are tested), and that one on unseen ground stays hidden.
