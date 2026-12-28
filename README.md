@@ -329,7 +329,7 @@ macOS may reserve Ctrl+number for switching desktops; Option+number does the sam
 ctest --test-dir build -j 4
 ```
 
-169 tests, two to five minutes on mains power (macOS can slow them several times over on battery): the launch (30 flights by the computer, 400 by imitation players) and the trip, the landing (flown by the computer on 20 maps, and by 400 clumsy imitation players), rules and repeatability, 500 rovers through a gap, 500 rovers across
+168 tests, two to five minutes on mains power (macOS can slow them several times over on battery): the launch (30 flights by the computer, 400 by imitation players) and the trip, the landing (flown by the computer on 20 maps, and by 400 clumsy imitation players), rules and repeatability, 500 rovers through a gap, 500 rovers across
 30 random maps, crews, gathering, placing, building, power, batteries, needs, weather, meteors and repairs, ages, research, drones,
 camera and selection, a graphics check, sound files and mixing, fog, key sites, every way to win and to lose, fair landings on
 16 maps, whole matches between computer colonies at each difficulty, the air, planting, plants that spread, wild grass, dust and rain, lakes and rivers on 60 maps and in whole matches (nobody may drown or be cut off), pumps, fords, marinas and boats (which may not sail over land), airports, flights and cargo (planes may not fly through the ground), playing on after a win, saving and going on

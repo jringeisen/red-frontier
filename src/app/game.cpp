@@ -478,7 +478,7 @@ void Game::render(Renderer& r, bool present) {
 
 void Game::buildUi(UiCanvas& ui, const RenderStats& st) {
     const float s = uiScale(), pad = 16 * s;
-    const uint32_t panel = rgba(0x120d0b, 0.78f), edge = rgba(0xe08a50, 0.55f), text = rgba(0xf6ece4), dim = rgba(0xdacabf), accent = rgba(0x7dffd0);
+    const uint32_t edge = rgba(0xe08a50, 0.55f), text = rgba(0xf6ece4), dim = rgba(0xdacabf), accent = rgba(0x7dffd0);
     panels_.clear(); buttons_.clear(); trayTop_ = size_.y;
     if (voyage_) { drawVoyageUi(ui); return; }
     if (flight_) { drawLanding(ui); return; }
