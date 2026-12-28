@@ -11,11 +11,11 @@ A real-time strategy game about settling Mars, written in C++20 without a game e
 You need a Mac with an Apple chip (M1 or newer) and macOS 13 or newer. The app is signed and checked by Apple. There is no
 Windows version yet.
 
-**Current state: version 0.6.0 is the one to download. New in it: once the air can be breathed the base becomes a city, with houses,
-residents, dump trucks, roads, a marina and an airport, and slimmer panels leave more room for the scene.** A playable way from Earth to Mars, Mars terrain, camera, rovers, crews in space suits, gathering,
+**Current state: version 0.7.0 is the one to download. New in it: more realistic models for almost everything, rivers that begin as
+brooks and flow naturally, a cleaner interface, and a Low graphics setting for slower computers.** A playable way from Earth to Mars, Mars terrain, camera, rovers, crews in space suits, gathering,
 building, power (solar and nuclear), the needs of people, ages that change how a colony looks, research, day and night, dust storms, meteors, computer rivals,
 fog of war, key sites, winning and losing, a small map, information cards, sound effects, menus, saved games
-and matches for 2 to 4 people over a network. There is no music. The Mac app of version 0.6.0 is signed and checked by Apple.
+and matches for 2 to 4 people over a network. There is no music. The Mac app of version 0.7.0 is signed and checked by Apple.
 
 ![The main menu](screenshots/menu.png)
 
@@ -202,7 +202,7 @@ rovers they aim for and how hard they go for key sites. All of this is in `data/
 tools/make_app.sh
 ```
 
-makes `build-app/Red-Frontier-<version>-mac.dmg` (59 MB). Players open it and drag the rover onto Applications. It holds
+makes `build-app/Red-Frontier-<version>-mac.dmg` (91 MB). Players open it and drag the rover onto Applications. It holds
 everything the game needs, and runs on Macs with an Apple chip and macOS 13 or newer. The script stops if the app would
 need a library others do not have, or names a folder of this computer. Nothing is uploaded.
 
@@ -361,6 +361,9 @@ Eight were won by air, two by people. Nobody died in any of them. Moss could be 
 
 ### Speed
 
+Version 0.7.0 against version 0.6.0, measured in turn on an M2 Max at 2880x1800: the more detailed models make a frame take 9 to 35% longer.
+500 driving rovers run at 88 to 225 frames/s from near to far, a base of 14 buildings with crews at 144 to 203, and 500 trucks in a forest at 81 to 175.
+
 Version 0.5.0 against version 0.4.0, measured in turn on an M2 Max: 500 driving rovers at 2880x1800 the same within 2% (93 to 246 frames/s from near
 to far); a base of 14 buildings with 500 rovers at work 0 to 15% slower a frame; a match of 3 colonies after 55 minutes, with plants, grass and lakes,
 3 to 13% slower (134 to 176 frames/s). A made-up Mars that is green all over, in heavy rain, takes 6.5 ms a frame from 340 m against 5.1 ms for a
@@ -435,7 +438,7 @@ models sooner. The rules of the game stay the same. The heaviest scene, 500 truc
 - The computer players rarely win by key sites; you can.
 - A building that has stopped at a limit (too little ice, or full stores) waits for 5 units more, or 5% room, before it goes on.
   Before, it switched up to 16 times a second and the numbers flickered.
-- Saved games of version 0.5.0 can be loaded, those of 0.4.0 and earlier cannot. Games saved in 0.6.0 do not open in 0.5.0. Both sides of a shared match need the same version.
+- Saved games of version 0.5.0 can be loaded, those of 0.4.0 and earlier cannot. Games saved in 0.6.0 or 0.7.0 do not open in 0.5.0; those two open each other's. Both sides of a shared match need the same version.
 - Damaged buildings wait for you to send rovers; only rovers that have just finished a building nearby go on to them by
   themselves. The computer players send theirs.
 - The computer players may build a nuclear reactor, but in six matches looked at none ever did.
@@ -483,9 +486,9 @@ models sooner. The rules of the game stay the same. The heaviest scene, 500 truc
 - Whether the landing is fun, and how hard it is for a person. Imitation players with slow reactions landed 200 times out of 200
   when careful (a third cleanly) and crashed 85 times out of 200 when hasty.
 - The Mac app on any other Mac, or on a macOS older than 27.2 (it is built for 13 and newer, and the compiler checks that).
-- Starting the signed app on somebody else's Mac. Versions 0.2.0 to 0.6.0 are signed and passed Apple's check, and macOS accepts
+- Starting the signed app on somebody else's Mac. Versions 0.2.0 to 0.7.0 are signed and passed Apple's check, and macOS accepts
   a copy marked as downloaded on the Mac that made it.
-- An installed 0.5.0 replacing itself with 0.6.0. From 0.4.0 to 0.5.0 it worked on one Mac. The files online are checked: signed, and the same as here.
+- An installed 0.6.0 replacing itself with 0.7.0. From 0.4.0 to 0.5.0 it worked on one Mac. The files online are checked: signed, and the same as here.
 - Automatic resolution and the low graphics on a machine slow enough to need them. The switching itself is tested.
 - The playtest with clicks builds its colony under a calm afternoon sky; it sees night and a storm on a
   ready-made base with a shortened day. The real day and storms were played by commands only.
