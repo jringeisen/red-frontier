@@ -11,11 +11,11 @@ A real-time strategy game about settling Mars, written in C++20 without a game e
 You need a Mac with an Apple chip (M1 or newer) and macOS 13 or newer. The app is signed and checked by Apple. There is no
 Windows version yet.
 
-**Current state: version 0.5.0 is the one to download. New in it: many more deposits, cargo drones, planting, grass, clouds, rain,
-lakes and rivers, and fewer pictures a second to save the battery.** A playable way from Earth to Mars, Mars terrain, camera, rovers, crews in space suits, gathering,
+**Current state: version 0.6.0 is the one to download. New in it: once the air can be breathed the base becomes a city, with houses,
+residents, dump trucks, roads, a marina and an airport, and slimmer panels leave more room for the scene.** A playable way from Earth to Mars, Mars terrain, camera, rovers, crews in space suits, gathering,
 building, power (solar and nuclear), the needs of people, ages that change how a colony looks, research, day and night, dust storms, meteors, computer rivals,
 fog of war, key sites, winning and losing, a small map, information cards, sound effects, menus, saved games
-and matches for 2 to 4 people over a network. There is no music. The Mac app of version 0.5.0 is signed and checked by Apple.
+and matches for 2 to 4 people over a network. There is no music. The Mac app of version 0.6.0 is signed and checked by Apple.
 
 ![The main menu](screenshots/menu.png)
 
@@ -421,7 +421,7 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 - The computer players rarely win by key sites; you can.
 - A building that has stopped at a limit (too little ice, or full stores) waits for 5 units more, or 5% room, before it goes on.
   Before, it switched up to 16 times a second and the numbers flickered.
-- Saved games of version 0.5.0 can be loaded, those of 0.4.0 and earlier cannot, and both sides of a shared match need the same version.
+- Saved games of version 0.5.0 can be loaded, those of 0.4.0 and earlier cannot. Games saved in 0.6.0 do not open in 0.5.0. Both sides of a shared match need the same version.
 - Damaged buildings wait for you to send rovers; only rovers that have just finished a building nearby go on to them by
   themselves. The computer players send theirs.
 - The computer players may build a nuclear reactor, but in six matches looked at none ever did.
@@ -468,9 +468,9 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 - Whether the landing is fun, and how hard it is for a person. Imitation players with slow reactions landed 200 times out of 200
   when careful (a third cleanly) and crashed 85 times out of 200 when hasty.
 - The Mac app on any other Mac, or on a macOS older than 27.2 (it is built for 13 and newer, and the compiler checks that).
-- Starting the signed app on somebody else's Mac. Versions 0.2.0 to 0.5.0 are signed and passed Apple's check, and macOS accepts
+- Starting the signed app on somebody else's Mac. Versions 0.2.0 to 0.6.0 are signed and passed Apple's check, and macOS accepts
   a copy marked as downloaded on the Mac that made it.
-- An installed 0.4.0 replacing itself with 0.5.0, the first update of this kind. The files online are checked: signed, and the same as here.
+- An installed 0.5.0 replacing itself with 0.6.0. From 0.4.0 to 0.5.0 it worked on one Mac. The files online are checked: signed, and the same as here.
 - Automatic resolution on a machine slow enough to need it. The switching itself is tested.
 - The playtest with clicks builds its colony under a calm afternoon sky; it sees night and a storm on a
   ready-made base with a shortened day. The real day and storms were played by commands only.
