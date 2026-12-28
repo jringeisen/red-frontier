@@ -7,6 +7,7 @@
 namespace rf {
 static const uint32_t kPanel = rgba(0x120d0b, 0.86f), kText = rgba(0xf6ece4), kDim = rgba(0xcdb9ab), kAccent = rgba(0x7dffd0), kWarn = rgba(0xffc861);
 static float half(const Sim& s, const Building& b) { return float(s.typeOf(b).size) * kCellSize / kMetre / 2; }
+static glm::vec2 squareAt(i32 i) { return (glm::vec2(i % Sim::kFog, i / Sim::kFog) + 0.5f) * kTile; }
 static glm::vec4 yaw(float a) { return {0, std::sin(a / 2), 0, std::cos(a / 2)}; }
 
 // ---- what is done to the ground --------------------------------------------------------
@@ -25,6 +26,40 @@ float Game::greenShare() const {
     return std::sqrt(float(sim_.air()) / 1000); // the first changes count for more than the last
 }
 
+// The roads as this player knows them; and a number that changes with everything plants must give way to.
+void Game::seeRoads() {
+    u64 h = 11;
+    const auto mix = [&](u64 v) { h = (h ^ v) * 0x100000001b3ull; };
+    const auto seen = [&](size_t i) { return sim_.roads()[i] && sim_.explored(me_, toSim(squareAt(i32(i)))); };
+    if (city_.open()) {
+        for (const Building& b : shown_) mix(u64(b.id) << 32 | u64(b.pipeTo) << 1 | u64(b.done || b.hurt));
+        for (const Deposit& d : sim_.deposits()) mix(d.amount > 0);
+        mix(fleetsFor_);
+    }
+    for (size_t i = 0; i < sim_.roads().size(); i++) if (seen(i)) mix(u64(i) << 8 | sim_.roads()[i]);
+    if (h == roadsFor_) return;
+    roadsFor_ = h;
+    roads_.clear();
+    for (size_t i = 0; i < sim_.roads().size(); i++) if (seen(i)) {
+        const int n = Sim::kFog, x = int(i) % n, y = int(i) / n;
+        const auto road = [&](int u, int v) { return u >= 0 && v >= 0 && u < n && v < n && seen(size_t(v * n + u)); };
+        roads_.push_back({i32(i), (road(x + 1, y) ? East : 0) | (road(x, y + 1) ? South : 0) | (road(x - 1, y) ? West : 0) | (road(x, y - 1) ? North : 0), u8(sim_.roads()[i] - 1)});
+    }
+}
+std::vector<glm::vec4> Game::plantFree() const {
+    std::vector<glm::vec4> out;
+    const auto keep = [&](glm::vec2 c, float h) { out.push_back({c.x - h, c.y - h, c.x + h, c.y + h}); };
+    const auto along = [&](glm::vec2 a, glm::vec2 e, float h) { const int n = int(glm::length(e - a) / 3) + 1; for (int i = 0; i <= n; i++) keep(glm::mix(a, e, float(i) / float(n)), h); };
+    for (const Building& b : shown_) {
+        keep(toMetres(b.pos), half(sim_, b) + (city_.open() ? 2.8f : 1.5f));
+        if (!city_.open()) if (const Building* o = shown(b.pipeTo)) along(toMetres(b.pos), toMetres(o->pos), 1.6f);
+    }
+    for (const RoadTile& t : roads_) keep(squareAt(t.square), kPavementHalf + 0.5f);
+    for (const Fleet& f : fleets_) if (f.jetty.length > 0) along(f.jetty.from, f.jetty.at(f.jetty.length), 2.6f);
+    for (const Deposit& d : sim_.deposits()) if (d.amount > 0) keep(toMetres(d.pos), 5);
+    return out;
+}
+
 // Landing: buildings on bare ground. Outpost: trodden yards, and lamps along the pipes.
 // Colony: paved ways and a mast. Yards turn green with the air, whatever the age.
 void Game::drawTown(Renderer& r) {
@@ -40,6 +75,8 @@ void Game::drawTown(Renderer& r) {
         now = (now ^ (u64(b.id) << 32 | u64(b.pipeTo) << 8 | u64(age) << 2 | u64(b.done || b.hurt))) * 0x100000001b3ull;
     }
     now = (now ^ u64(grown)) * 0x100000001b3ull;
+    seeRoads();
+    now = (now ^ roadsFor_) * 0x100000001b3ull;
     for (const glm::vec2& c : scorches_) now = (now ^ (u64(c.x * 16) << 32 | u64(c.y * 16))) * 0x100000001b3ull;
     if (now != townFor_) {
         townFor_ = now;
@@ -59,16 +96,14 @@ void Game::drawTown(Renderer& r) {
             const float h = half(sim_, b);
             const bool paved = age >= 2 || city;
             paint(paved ? Paved : Trodden, c, c, glm::vec2(h + (paved ? 2.2f : 3.2f)), false);
-            if (const Building* o = shown(b.pipeTo); o) {
+            if (const Building* o = shown(b.pipeTo); o && !city) {
                 const glm::vec2 e = toMetres(o->pos), d = glm::normalize(e - c), side(-d.y, d.x);
                 const float len = glm::length(e - c);
-                paint(paved ? Paved : Trodden, c, e, {0, city ? 4.3f : paved ? 2.6f : 2.2f}, false);
-                if (city) paint(Trodden, c, e, {0, 2.7f}, false); // the part to drive on
-                for (float at = city ? h + std::min(3.f, (len - h - half(sim_, *o)) / 2) : h + 4; at < len - half(sim_, *o) - (city ? 1 : 2); at += city ? 15.f : 11.f) {
-                    const glm::vec2 q = c + d * at + side * (city ? 3.5f : 1.9f);
-                    if (!covered(q, 0.8f)) posts_.push_back({city ? street : lamp, {q.x, ground_.height(q.x, q.y), q.y}, city ? yaw(-std::atan2(-d.y, -d.x)) : yaw(-std::atan2(d.y, d.x)), kTeam[b.owner % 4], 1, 800, true, false, false, city});
+                paint(paved ? Paved : Trodden, c, e, {0, paved ? 2.6f : 2.2f}, false);
+                for (float at = h + 4; at < len - half(sim_, *o) - 2; at += 11) {
+                    const glm::vec2 q = c + d * at + side * 1.9f;
+                    if (!covered(q, 0.8f)) posts_.push_back({lamp, {q.x, ground_.height(q.x, q.y), q.y}, yaw(-std::atan2(d.y, d.x)), kTeam[b.owner % 4], 1, 800, true});
                 }
-                if (city) for (float at = h; at < len - half(sim_, *o); at += 4) if (const glm::vec2 q = c + d * at; !covered(q, 0) && !covered(q + d * 1.7f, 0)) strip(roadLines_, q, q + d * 1.7f, 0.16f, {0.75f, 0.73f, 0.66f, 0.75f});
             }
             if (b.type == 0 && paved && !city) { const glm::vec2 q = c + glm::vec2(h - 1.1f, -(h - 1.1f)); posts_.push_back({mast, {q.x, baseHeight(b) + 0.1f, q.y}, yaw(0.5f), kTeam[b.owner % 4], 1, 800, true}); }
             const BuildingType& t = sim_.typeOf(b);
@@ -76,6 +111,33 @@ void Game::drawTown(Renderer& r) {
                 const float g = 0.15f + 0.85f * float(grown) / 12, reach = h + 3 + 11 * g;
                 paint(Green, c, c, glm::vec2(reach), true, 0.55f + 0.45f * g);
             }
+        }
+        for (const RoadTile& t : roads_) {
+            constexpr int n = int(Renderer::kTownSide), side = int(kTile);
+            const glm::vec2 c = squareAt(t.square);
+            for (int y = int(c.y) - side / 2; y < int(c.y) + side / 2; y++) for (int x = int(c.x) - side / 2; x < int(c.x) + side / 2; x++) {
+                const float in = roadEdge(t.ways, glm::vec2(x, y) + 0.5f - c); // the middle of the metre
+                uint8_t* q = &town_[(size_t(y) * n + size_t(x)) * 4];
+                q[Paved] = std::max(q[Paved], uint8_t(std::clamp(in + kPavementHalf - kRoadHalf + 0.5f, 0.f, 1.f) * 255));
+                q[Trodden] = std::max(q[Trodden], uint8_t(std::clamp(in + 0.5f, 0.f, 1.f) * 255));
+            }
+            for (const Dash& d : roadDashes(t.ways)) strip(roadLines_, c + d.a, c + d.b, 0.16f, {0.75f, 0.73f, 0.66f, 0.75f});
+            const bool across = t.ways == (East | West), down = t.ways == (South | North);
+            if ((across || down) && (t.square % Sim::kFog + t.square / Sim::kFog) % 2 == 0) { // a lamp on the pavement, bent over the road
+                const glm::vec2 out = across ? glm::vec2(0, 1) : glm::vec2(1, 0), q = c + out * 3.5f;
+                if (!covered(q, 0.5f)) posts_.push_back({street, {q.x, ground_.height(q.x, q.y), q.y}, yaw(-std::atan2(-out.y, -out.x)), kTeam[t.owner % 4], 1, 800, true, false, false, true});
+            }
+        }
+        if (city) for (const Building& b : shown_) { // a paved way to the road beside it
+            const glm::vec2 c = toMetres(b.pos); const float h = half(sim_, b);
+            float least = kTile; glm::vec2 from(0), to(0);
+            for (const RoadTile& t : roads_) {
+                const glm::vec2 q = squareAt(t.square), d = q - c, a = glm::abs(d);
+                const bool flat = a.x > a.y;
+                if ((flat ? a.y : a.x) > h) continue;
+                if (const float gap = std::max(a.x, a.y) - h - kTile / 2; gap < least) least = gap, to = q, from = flat ? glm::vec2(c.x, q.y) : glm::vec2(q.x, c.y);
+            }
+            if (least < kTile) paint(Paved, from, to, {0, 2.2f}, false);
         }
         r.setTown(town_);
     }

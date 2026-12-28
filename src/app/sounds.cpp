@@ -39,7 +39,7 @@ void Game::hearEvent(const Event& e) {
     case EventType::DepositEmpty: case EventType::Lacking: case EventType::SiteLost: hear(Sound::Warning, 0.6f); break;
     case EventType::AgeReached: hear(Sound::Age, 0.7f); break;
     case EventType::TechDone: hear(Sound::Research, 0.6f); break;
-    case EventType::RoverBuilt: hear(Sound::RoverReady, 0.6f); break;
+    case EventType::RoverBuilt: case EventType::BoatBuilt: hear(Sound::RoverReady, 0.6f); break;
     case EventType::Damaged: hear(Sound::Warning, 0.7f); break;
     case EventType::StormSoon: hear(Sound::StormWarning, 0.7f); break;
     case EventType::StormBegan: hear(Sound::Thunder, 0.8f); break;

@@ -39,4 +39,27 @@ Field Field::plan(const Sim& s, u8 player, u8 kind, Vec2i a, Vec2i b, float yaw,
     }
     return f;
 }
+Field Field::road(const Sim& s, u8 player, bool lay, Vec2i a, Vec2i b, const std::vector<i32>& waiting, const Amounts& owed) {
+    const auto square = [](Vec2i p) { return Vec2i{std::clamp(p.x, 0, kWorldSize - 1) / Sim::kFogCell, std::clamp(p.y, 0, kWorldSize - 1) / Sim::kFogCell}; };
+    Vec2i at = square(a);
+    const Vec2i to = square(b);
+    const bool wide = std::abs(to.x - at.x) >= std::abs(to.y - at.y); // the longer way first
+    Field f;
+    for (;;) {
+        f.squares++;
+        const i32 i = at.y * Sim::kFog + at.x;
+        const Placing p = s.canRoad(player, lay, {at.x * Sim::kFogCell + Sim::kFogCell / 2, at.y * Sim::kFogCell + Sim::kFogCell / 2});
+        const bool taken = std::find(waiting.begin(), waiting.end(), i) != waiting.end();
+        f.why = taken ? lay ? Placing::HasRoad : Placing::NoRoad : p;
+        if (!taken) { if (p == Placing::Ok || (p >= Placing::Ice && p <= Placing::Metals)) f.open.push_back(i); else if (p != Placing::HasRoad && p != Placing::NoRoad) f.shut.push_back(i); }
+        if (at.x == to.x && at.y == to.y) break;
+        if (at.x != to.x && (wide || at.y == to.y)) at.x += to.x > at.x ? 1 : -1; else at.y += to.y > at.y ? 1 : -1;
+    }
+    f.pays = f.open.size();
+    if (lay && f.pays && !s.sandbox()) for (size_t r = 0; r < kResources; r++) if (const i32 cost = s.data().colony.roadCost[r]; cost > 0) {
+        const size_t most = size_t(std::max(0, s.colony(player).whole(Resource(r)) - owed[r]) / cost);
+        if (most < f.pays) { f.pays = most; f.why = static_cast<Placing>(static_cast<size_t>(Placing::Ice) + r); }
+    }
+    return f;
+}
 } // namespace rf

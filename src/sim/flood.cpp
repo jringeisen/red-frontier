@@ -90,13 +90,15 @@ bool Sim::waterNear(u8 player, const Block& b) const { // for the pipe of a pump
     return false;
 }
 // The water this colony knows that is nearest to one of its buildings, for the computer; {-1, -1}: none in reach of a pipe.
-Vec2i Sim::shoreFor(u8 player) const {
+Vec2i Sim::shoreFor(u8 player, bool fish) const {
     Vec2i best{-1, -1};
     if (!hasWater() || !climate_.water) return best;
     i64 least = i64(data_.colony.pipeRange) * data_.colony.pipeRange;
+    std::vector<u8> room(fish ? plan_.lakes().size() : 0);
+    for (size_t l = 0; l < room.size(); l++) room[l] = lakeFeeds(static_cast<i32>(l)) > lakeBoats(static_cast<i32>(l));
     for (i32 y = 0; y < kCells; y += 3) for (i32 x = 0; x < kCells; x += 3) {
         const i32 c = Terrain::cellIndex(x, y);
-        if (plan_.wet(wetNow_, c) == Wet::Dry) continue;
+        if (const Wet w = plan_.wet(wetNow_, c); w == Wet::Dry || (fish && (w != Wet::Lake || !room[static_cast<size_t>(plan_.lakeAt(c))]))) continue;
         const Vec2i p = Terrain::cellCentre(c);
         if (!explored(player, p)) continue;
         for (const Building& b : buildings_) if (b.owner == player && b.linked) if (const i64 d = dist2(b.pos, p); d < least) { least = d; best = p; }
@@ -106,6 +108,7 @@ Vec2i Sim::shoreFor(u8 player) const {
 
 void Sim::hashWater(Hasher& h) const {
     if (!hasWater()) return;
+    for (const Harbour& k : harbours_) { h.add(u64(k.building) | u64(static_cast<u32>(k.lake)) << 32); h.add(k.boats); }
     for (u8 v : wetNow_.lake) h.add(u64(v));
     for (u8 v : wetNow_.river) h.add(u64(v));
 }

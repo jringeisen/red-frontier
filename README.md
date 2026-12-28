@@ -102,7 +102,7 @@ controls (H) brings it back.
 | Outpost | Refinery, habitat dome, rover garage, research lab, drone pad, water pump | Trodden yards, lamps along the pipes |
 | Colony | Landing pad (new people come twice as fast), nuclear reactor (150 kW by day, night and storm), four more things to study | Paved streets, a mast with your flag |
 | Terraforming | Atmosphere plant: run it to win | The air of the planet thickens fastest now |
-| City (only once the air is at 100%) | Five more things to study: farms grow 50% more, trucks load 50% more, trucks and drones go 20% faster, homes hold 50% more people, new people come 50% faster | Houses, streets and trucks, as described below |
+| City (only once the air is at 100%) | Marina; five more things to study: farms grow 50% more, trucks load 50% more, trucks and drones go 20% faster, homes hold 50% more people, new people come 50% faster | Houses, streets and trucks, as described below |
 
 6. A **habitat dome** brings new people, one every 45 seconds, while there is oxygen to spare.
    A **refinery** turns regolith into metals; a **storage** is a nearer place to unload and holds more.
@@ -144,10 +144,18 @@ The meter above the build menu shows how far it has come and what the next chang
   water and warmth are still needed.
 - The rest of the base is refitted at the same time: rovers become **dump trucks** that carry their load in a bed and tip it out, the
   lander a town hall with the old ship on show, greenhouses farms, storages warehouses, batteries substations, refineries factories, the
-  rover garage a truck depot and the research lab a university. Streets get asphalt, pavements and lamps. Only looks and names change:
+  rover garage a truck depot and the research lab a university. Only looks and names change:
   everything costs, makes and carries what it did before.
+- **Roads** are yours to lay, square by square (8 m), for 5 regolith each: the road button beside the plants, or **L**, then click a square
+  or drag from one place to another. A drag goes round one corner at most; red squares show where none can lie (buildings, steep ground,
+  rocks, rivers, lake beds, deposits). Squares side by side join up into bends and crossings by themselves, with pavements and lamps. The
+  button with the red cross takes them up again, and a building put on a road takes its place. They are for the looks: trucks do not drive faster on them.
 - **Atmosphere plants** shut down at 100%. Their crews, power and ice are free for other work, no new ones can be built, and air scrubbers
   are no longer studied. The **City age** can begin: it needs 18 buildings, 24 people, 7 studies and supplies. Computer rivals go there too.
+- A **marina** (City age) stands within 10 m of a lake; rivers and ponds have too few fish. It turns to the water and builds its own
+  jetty. Order up to 3 boats there, as you order trucks: they sail out, fish and come home by themselves, and bring 8 food a minute each.
+  A lake feeds one boat for every 1,500 m² of water, shared by all colonies: first come, first served. In dust storms and
+  thunderstorms the boats stay in harbour and bring nothing. Nobody needs a marina; computer rivals may build one too. The numbers are in `data/colony.ini`, `[boat]`.
 - After a win, "Keep playing" goes on with the same planet. Alone, 100% is also the moment you win by air, so that is where the houses are seen.
 
 Rain gathers in the low ground. **Rivers** run after the first shower and **lakes** rise step by step; about 60 mm of rain, three or
@@ -228,7 +236,7 @@ press F5 for the quick save, which has one place and is overwritten each time. T
 every 5 minutes and when you leave a match; the last three stay. "Continue" in the main menu takes up the newest of
 all. A loaded game goes on exactly as it would have, with your view, groups and what you remember of the map.
 Saves and settings are in `~/Library/Application Support/Red Frontier/Red Frontier`. A damaged file is refused.
-A save from a version with other buildings, ages or research may not load.
+Saves from 0.5.0 on can be loaded, older ones cannot.
 
 ## Playing with others
 
@@ -271,6 +279,7 @@ Every sound is computed by `tools/make_sounds.py`, which needs only Python; noth
 | M, or the speaker in the bar | Sound: full, low, off |
 | T, the star in the bar, or a research lab | Ages and research |
 | V, or the plants above the buildings | Moss, bushes, trees, none: then click a square or drag over an area |
+| L, or the road button above the buildings | In a city: lay roads. Click a square, or drag from here to there. The button beside it takes them up |
 | Row of buildings, or B then 1-9, 0, -, =, \, ] | Choose a building, then click to place it (Shift+click: several) |
 | The arrow beside the buildings, or Build | Fold the row away, or open it. B opens it for one choice |
 | Mouse on a picture / right-click on it | Name, price and purpose / its information card |
@@ -312,10 +321,10 @@ macOS may reserve Ctrl+number for switching desktops; Option+number does the sam
 ctest --test-dir build -j 4
 ```
 
-130 tests, two to five minutes: the launch (30 flights by the computer, 400 by imitation players) and the trip, the landing (flown by the computer on 20 maps, and by 400 clumsy imitation players), rules and repeatability, 500 rovers through a gap, 500 rovers across
+156 tests, two to five minutes on mains power (macOS can slow them several times over on battery): the launch (30 flights by the computer, 400 by imitation players) and the trip, the landing (flown by the computer on 20 maps, and by 400 clumsy imitation players), rules and repeatability, 500 rovers through a gap, 500 rovers across
 30 random maps, crews, gathering, placing, building, power, batteries, needs, weather, meteors and repairs, ages, research, drones,
 camera and selection, a graphics check, sound files and mixing, fog, key sites, every way to win and to lose, fair landings on
-16 maps, whole matches between computer colonies at each difficulty, the air, planting, plants that spread, wild grass, dust and rain, lakes and rivers on 60 maps and in whole matches (nobody may drown or be cut off), pumps, fords, playing on after a win, saving and going on
+16 maps, whole matches between computer colonies at each difficulty, the air, planting, plants that spread, wild grass, dust and rain, lakes and rivers on 60 maps and in whole matches (nobody may drown or be cut off), pumps, fords, marinas and boats (which may not sail over land), playing on after a win, saving and going on
 exactly alike, damaged files, shared matches with delays, slow computers, people leaving and nonsense from strangers, a whole opening of 29 minutes on three maps played by commands
 (nobody may be lost), and a playtest that plays by itself with simulated clicks and keys (from landing
 to a small colony with research, then a night and a storm, then meteors, a repair, the reactor, the first steps and all ages, planting and the first rain, lakes, a pump and a ford, then matches with a win, a defeat and a lost colony, then every menu, saving,
@@ -421,6 +430,8 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 - Gaps narrower than about 8 m count as closed, because crowds wedge there. Nothing on screen
   shows this yet; rovers sent into one stop at the nearest place they can reach.
 - Two rovers at work that have blocked each other for 20 seconds in a narrow lane drive through each other.
+- Boats are decoration: the food comes in evenly, whatever each boat is doing. They cannot be chosen or sent anywhere, and now and then two pass
+  through each other. Trucks may drive through the part of a jetty that stands on land.
 - Lakes and rivers never fall again, and routes do not avoid fords although they are slower.
 - River beds cut into the drawn ground only, so banks can look jagged at cliffs, and lakes have a hard red rim. Pines and birches show dark
   balls from very near, and rain at night is hard to see.
@@ -434,6 +445,7 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 - In a small window "Large" can make the interface only a little larger, because the panels must still fit.
 - When the stores are full, loaded rovers wait beside them.
 - Drones pass through each other, and through thin antennas, when many share one place.
+- Computer colonies lay no roads, and trucks drive where they like, not along them.
 - Residents in the streets are decoration too: up to three from each home, never more than live in the colony. They step aside for rovers. At night and in rain fewer go out, in storms none.
 - The airlocks on the dome are decoration. Pipes lay themselves, are drawn straight and rovers drive over them.
 - In small windows the text in the build menu gets small.
@@ -474,6 +486,8 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
   but have not run over a whole long match.
 - Input by hand with a real mouse or trackpad; the playtest feeds in simulated input.
 
+- Whether a marina is worth its price to a person: the numbers were only tried with computer colonies.
+
 ## Sources and licences
 
 Red Frontier is under the [MIT licence](LICENSE): use, change and share it, also in paid games, as long as the copyright
@@ -498,6 +512,7 @@ notice stays with it. That covers everything made for this game: code, models, s
 | Drone, drone pad and their menu pictures | Made for this game, `tools/make_drone.py` (run it after `make_buildings.py`: both write `assets/ui/icons.png`) | - |
 | Water pump and its menu picture | Made for this game, `tools/make_pump.py` (after `make_buildings.py`) | - |
 | Dump truck, town hall, farm, factory and the other city buildings, street lamps, and their menu pictures | Made for this game, `tools/make_modern.py` (after `make_city.py`) | - |
+| Marina, jetty, fishing boat and the menu picture | Made for this game, `tools/make_marina.py` (after `make_modern.py`) | - |
 | Houses, people in everyday clothes, and the menu picture of the homes | Made for this game, `tools/make_city.py` (after `make_buildings.py`) | - |
 | Moss, bushes and trees outdoors | Made for this game, `tools/make_plants.py` | - |
 | Lander, buildings, meteor, lamps, mast, plants, deposits, carried rocks, pipes, key-site mast and menu pictures | Made for this game, `tools/make_buildings.py` | - |

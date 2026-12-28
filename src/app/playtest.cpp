@@ -1036,6 +1036,130 @@ void cityAge(Player& first, const std::string& data, u64 seed, uint32_t w, uint3
     first.failures += p.failures; first.checks += p.checks;
 }
 
+// A marina in the green city: it needs a lake, its boats sail out by themselves, and come home when it thunders.
+void marinaPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
+    std::printf("Marina\n");
+    const auto change = [](GameData& d) {
+        d.sky.firstStorm = 100000000; d.sky.meteorGapMax = 0; d.sky.dayTicks = 1200 * 20; d.sky.sunTicks = 1100 * 20; d.sky.startTicks = 0;
+        d.colony.startPeople = 18; d.colony.foodUse = d.colony.waterUse = 0; d.colony.pipeRange = 400 * kMetre; d.colony.startFood = 0; d.colony.start = {3000, 3000, 3000};
+        BuildingType& lander = d.buildings[0]; lander.housing = 18; lander.powerMake = 400; lander.store = 5000; lander.sight = 300 * kMetre; lander.terraform = d.match.terraform * 4; lander.foodStore = 3000;
+        ClimateParams& k = d.climate; k.gapMin = k.gapMax = 150 * 20; k.rainMin = k.rainMax = 70 * 20; k.thunderPct = 100; k.water = 40;
+        for (BuildingType& t : d.buildings) if (t.id == "dome" || t.id == "marina") { t.age = 0; t.buildTicks = 20; if (t.id == "dome") t.cost = {}; }
+        d.colony.boatTicks = 10 * 20;
+    };
+    Game g(data, seed, 0, Game::Mode::Match, change, {0, 1});
+    g.resize(w, h, density); g.edgePan = false; g.showHelp = false; g.start(first.r);
+    Player p{&g, first.r, first.dir};
+    const Sim& sim = g.sim();
+    const auto never = [] { return false; };
+    const u8 marina = typeId(g, "marina");
+    const Vec2i home = sim.buildings()[0].pos;
+    for (int i = 0; i < 60 && g.screen() == Game::Screen::None; i++) g.skip(1);
+    p.frames(30); p.click(g.buttonPoint(131)); p.frames(4);
+    const auto rises = [&] { int n = 0; for (u8 v : sim.waterNow().lake) n += v; return n; };
+    for (int i = 0; i < 900 && rises() < int(sim.waterPlan().lakes().size()) * sim.waterPlan().steps(); i++) g.skip(1);
+    for (int i = 0; i < 200 && (sim.raining() || sim.shower().from - sim.tick() < 60 * 20); i++) g.skip(1);
+    // The nearest shore, and dry land well away from any
+    Vec2i spot{-1, -1}, dry{-1, -1};
+    for (i32 r = 4; r < 90; r++) for (i32 y = -r; y <= r; y++) for (i32 x = -r; x <= r; x += std::abs(y) == r ? 1 : 2 * r) {
+        const Vec2i q = sim.snap(marina, {home.x + x * 4 * kMetre, home.y + y * 4 * kMetre});
+        if (q.x < 30 * kMetre || q.y < 30 * kMetre || q.x > 990 * kMetre || q.y > 990 * kMetre) continue;
+        const Placing ok = sim.canPlace(0, marina, q, true);
+        if (spot.x < 0 && ok == Placing::Ok && sim.canPlace(0, marina, q) == Placing::Ok) spot = q;
+        if (dry.x < 0 && ok == Placing::NeedsLake) dry = q;
+    }
+    p.check(sim.breathable() && spot.x >= 0 && dry.x >= 0, "there is a shore within reach");
+    if (spot.x < 0 || dry.x < 0) { first.failures += p.failures; first.checks += p.checks; return; }
+    const auto point = [&](Vec2i q) { return g.screenPoint(g.sitePoint(q)); };
+    g.camera().lookAt(toMetres(dry), 70, 0.55f); p.frames(12);
+    p.click(g.buttonPoint(marina)); p.check(g.placing() == marina, "the marina is in the bar");
+    p.move(point(dry)); p.frames(4); p.click(point(dry)); p.frames(6);
+    p.check(sim.harbours().empty(), "on dry land it cannot stand"); p.shot("67a_marina_dry");
+    g.camera().lookAt(toMetres(spot), 75, 0.55f); p.frames(12);
+    p.wait(3, never); p.move(point(spot)); p.frames(6); p.shot("67b_marina_placing");
+    p.click(point(spot)); p.frames(6); p.tap(SDL_SCANCODE_ESCAPE); p.tap(SDL_SCANCODE_ESCAPE);
+    p.check(sim.harbours().size() == 1, "by the lake it can");
+    if (sim.harbours().empty()) { first.failures += p.failures; first.checks += p.checks; return; }
+    const u32 id = sim.harbours()[0].building;
+    for (int i = 0; i < 300 && !sim.findBuilding(id)->done; i++) g.skip(1);
+    p.frames(12);
+    p.click(g.screenPoint(g.sitePoint(sim.findBuilding(id)->pos) + glm::vec3(0, 1.5f, 0))); p.frames(3);
+    p.check(g.selectedBuilding() == id && g.buttonPoint(104).x > 0, "a click opens its card, with a button for boats");
+    const i32 metals = sim.colony(0).whole(Metals);
+    for (int i = 0; i < 4; i++) { p.click(g.buttonPoint(104)); p.frames(4); }
+    p.check(sim.findBuilding(id)->queue + sim.harbour(id)->boats == std::min(3, sim.lakeFeeds(sim.harbour(id)->lake)) && sim.colony(0).whole(Metals) == metals - 80 * (sim.findBuilding(id)->queue + sim.harbour(id)->boats), "three boats are ordered and paid for, not a fourth");
+    p.shot("67c_boats_ordered");
+    p.wait(40, [&] { return sim.harbour(id)->boats >= 1; }); p.check(g.told("goes fishing"), "a new boat is announced");
+    while (sim.findBuilding(id)->queue) g.skip(1);
+    const auto calm = [&] { for (int i = 0; i < 400 && (sim.raining() || sim.shower().from - sim.tick() < 85 * 20); i++) g.skip(1); };
+    const int boats = sim.harbour(id)->boats;
+    calm();
+    p.check(p.wait(75, [&] { return g.boatsOut() >= std::min(2, boats); }), "they sail out by themselves");
+    const auto wet = [&] { for (glm::vec2 b : g.boatsAt()) if (sim.wetAt(toSim(b)) != Wet::Lake) return false; return true; };
+    g.skip(1);
+    p.check(wet() && sim.colony(0).foodMake == boats * 8, "on the water, and bring in fish");
+    glm::vec2 mid = toMetres(spot); for (glm::vec2 b : g.boatsAt()) mid += b; mid /= float(boats + 1);
+    g.camera().lookAt(mid, 95, 0.55f); p.wait(9, never); p.shot("67d_marina");
+    g.camera().lookAt(g.boatsAt()[0], 26, 0.45f); p.frames(12); p.shot("67e_boat");
+    std::string bad; for (int t = 300; t < 395; t++) (void)g.cardFits(t, bad);
+    p.check(bad.empty(), "every card fits" + (bad.empty() ? "" : ": " + bad));
+    calm(); p.wait(35, never);
+    g.setSky(1.5f, false); g.camera().lookAt(mid, 80, 0.55f); p.wait(8, never); p.shot("67f_marina_night");
+    g.setSky(-1, false);
+    for (int i = 0; i < 300 && !sim.thunder(); i++) g.skip(1);
+    p.check(p.wait(68, [&] { return g.boatsOut() == 0; }), "when it thunders they come home");
+    p.check(sim.thunder() && g.boatsOut() == 0 && sim.colony(0).foodMake == 0 && wet(), "and wait at the jetty"); p.shot("67g_marina_storm");
+    while (sim.thunder()) g.skip(1);
+    p.check(p.wait(60, [&] { return g.boatsOut() > 0; }), "then they go out again");
+    // Roads: laid by hand, square by square, with the mouse
+    const auto middle = [](Vec2i q) { return Vec2i{q.x * Sim::kFogCell + Sim::kFogCell / 2, q.y * Sim::kFogCell + Sim::kFogCell / 2}; };
+    const auto laid = [&] { int n = 0; for (u8 v : sim.roads()) n += v == 1; return n; };
+    const Vec2i at = sim.findBuilding(id)->pos, near{at.x / Sim::kFogCell, at.y / Sim::kFogCell};
+    Vec2i from{-1, -1}, to{-1, -1}; int best = 1 << 30; // five squares across and three down, all of them free, and a branch from the middle
+    for (i32 y = near.y - 9; y <= near.y + 9; y++) for (i32 x = near.x - 9; x <= near.x + 9; x++) for (int dx : {-1, 1}) for (int dy : {-1, 1}) {
+        bool free = true;
+        for (int i = 0; i <= 5; i++) free = free && sim.canRoad(0, true, middle({x + i * dx, y})) == Placing::Ok;
+        for (int i = 1; i <= 3; i++) free = free && sim.canRoad(0, true, middle({x + 5 * dx, y + i * dy})) == Placing::Ok && sim.canRoad(0, true, middle({x + 2 * dx, y - i * dy})) == Placing::Ok;
+        const int away = std::abs(x + 2 * dx - near.x) + std::abs(y - near.y);
+        if (free && away < best) best = away, from = {x, y}, to = {x + 5 * dx, y + 3 * dy};
+    }
+    p.check(from.x >= 0, "there is room for roads by the marina");
+    if (from.x >= 0) {
+        const Vec2i mid2{from.x + (to.x > from.x ? 2 : -2), from.y}, end{mid2.x, from.y - (to.y - from.y)};
+        g.camera().lookAt((toMetres(middle(from)) + toMetres(middle(to))) / 2.f, 85, 0.55f); p.wait(2, never);
+        p.check(g.buttonPoint(164).x > 0 && g.buttonPoint(165).x > 0, "a city has buttons for roads");
+        const i32 had = sim.colony(0).whole(Regolith);
+        p.click(g.buttonPoint(164)); p.check(g.planting() == kLayRoad, "a click takes up the road tool");
+        p.drag(point(middle(from)), point(middle(to)), "67h_road_drag"); p.frames(20);
+        p.check(laid() == 9 && sim.colony(0).whole(Regolith) == had - 9 * 5, "dragging lays a road round a corner, each square paid for");
+        p.tap(SDL_SCANCODE_L); p.drag(point(middle(mid2)), point(middle(end)), "67i_road_branch"); p.frames(20);
+        p.check(laid() == 12 && !g.planting(), "L lays roads too, and a branch joins on");
+        p.wait(1, never); p.shot("67j_roads");
+        const auto view = [&] { g.camera().lookAt((toMetres(middle(from)) + toMetres(middle(to))) / 2.f, 85, 0.55f); p.wait(2, never); };
+        g.camera().lookAt(toMetres(at), 75, 0.55f); p.wait(2, never); // in small windows a panel may have been over it
+        p.tap(SDL_SCANCODE_L); p.move(point(at)); p.frames(4); p.shot("67k_road_refused"); p.click(point(at)); p.frames(6);
+        p.check(laid() == 12 && sim.canRoad(0, true, at) == Placing::Occupied, "never through a building"); p.tap(SDL_SCANCODE_ESCAPE); view();
+        p.click(g.buttonPoint(165)); p.drag(point(middle(to)), point(middle({to.x, from.y})), "67l_road_lift"); p.frames(20);
+        p.check(laid() == 8, "they can be taken up again");
+        // A home on a road takes its place
+        const u8 dome = typeId(g, "dome");
+        Vec2i on{-1, -1};
+        for (i32 i = 0; i < i32(sim.roads().size()); i++) if (const Vec2i q = middle({i % Sim::kFog, i / Sim::kFog}); sim.roads()[size_t(i)] && on.x < 0 && sim.canPlace(0, dome, q) == Placing::Ok) on = q;
+        p.check(on.x >= 0, "there is room for a home on a road");
+        if (on.x >= 0) {
+            Command c; c.type = CommandType::Place; c.building = dome; c.target = on; for (const Unit& u : sim.units()) if (u.owner == 0) c.units.push_back(u.id);
+            g.issue(c); p.frames(4);
+            p.check(laid() < 8 && !sim.roadAt(Sim::squareOf(on)), "a building takes the place of a road");
+            const u32 house = sim.buildings().back().id;
+            for (int i = 0; i < 200 && !sim.findBuilding(house)->done; i++) g.skip(1);
+            g.skip(3); p.frames(20); p.shot("67m_road_house");
+        }
+    }
+    std::printf("          the ground is %.2f m below the deck of the jetty, at least\n", double(-g.jettyBuried()));
+    p.check(g.jettyBuried() < 0, "the jetty is nowhere under the ground");
+    first.failures += p.failures; first.checks += p.checks;
+}
+
 // A small city by day, at night, in rain and in a thunderstorm; and where the pipes run while one builds.
 void cityWeather(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
     std::printf("City weather\n");
@@ -1888,6 +2012,7 @@ int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string
     cityWorks(p, data, seed, w, h, density);
     cityAge(p, data, seed, w, h, density);
     cityWeather(p, data, seed, w, h, density);
+    marinaPart(p, data, seed, w, h, density);
     livingPart(p, data, seed, w, h, density);
     waterPart(p, data, seed, w, h, density);
     matchPart(p, data, seed, w, h, density);

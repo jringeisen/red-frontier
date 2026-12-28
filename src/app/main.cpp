@@ -295,7 +295,16 @@ int main(int argc, char** argv) {
             // The main menu comes first, unless rivals or difficulty were given
             const bool shared = o.host || !o.join.empty(), demo = !shared && o.base > 0; // a ready-made base to look around in; it is not saved
             const bool menu = shared || (!demo && o.rivals < 0 && o.level < 0 && o.seconds <= 0);
-            const auto soon = [&](GameData& d) { if (demo && o.green >= 1000) d.match.terraform = 1, d.buildings[0].terraform = 6; }; // the air can be breathed after ten seconds: watch it change
+            const auto soon = [&](GameData& d) { 
+                if (!demo || o.green < 1000) return;
+                d.match.terraform = 1; d.buildings[0].terraform = 6; // the air can be breathed after ten seconds
+                ClimateParams& k = d.climate;                       // then it pours, until the lakes are full and a marina can be tried
+                k.gapMin = k.gapMax = 90 * kTicksPerSecond; k.rainMin = k.rainMax = 60 * kTicksPerSecond; k.water = 40; k.thunderPct = 30;
+                d.colony.pipeRange = 400 * kMetre; d.colony.start = {3000, 3000, 3000}; d.colony.startFood = 500; d.colony.startPeople = 24;
+                BuildingType& lander = d.buildings[0]; lander.sight = 300 * kMetre; lander.store = 5000; lander.foodStore = 1000; lander.housing = 24; lander.powerMake = 400;
+                d.sky.firstStorm = 1 << 28; d.sky.meteorGapMax = 0; d.sky.dayTicks = 3600 * kTicksPerSecond; d.sky.sunTicks = 3000 * kTicksPerSecond; d.sky.startTicks = 0;
+                for (BuildingType& t : d.buildings) if (t.harbour) t.age = 0;
+            };
             Game g(findDir("data"), o.seed, o.units, demo ? Game::Mode::Sandbox : Game::Mode::Match, soon, {o.rivals < 0 ? 1 : o.rivals, o.level < 0 ? 1 : o.level, false, false, menu});
             r.init(win, o.debug, findDir("assets"), g.ground());
             r.setVsync(!o.noVsync);
@@ -317,7 +326,8 @@ int main(int argc, char** argv) {
             fit();
             g.start(r);
             g.refreshSaves();
-            if (demo) { g.demoBase(o.base); makeGreen(r, g, o, false); }
+            if (demo) { g.demoBase(o.base, o.green >= 1000); makeGreen(r, g, o, false); }
+            if (demo && o.green >= 1000) g.showShore();
             if (!o.load.empty() && !g.loadGame(o.load)) std::fprintf(stderr, "%s\n", g.note().c_str());
             if (o.host) g.host();
             if (!o.join.empty()) g.join(o.join);

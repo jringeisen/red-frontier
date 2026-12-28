@@ -40,7 +40,7 @@ struct Computer {
     const GameData* data = &full();
     Rng rng{1};
     int orders = 0, stalled = 0;
-    bool wild = false;
+    bool wild = false, calm = false;              // calm: gives no orders by itself
     std::map<u32, u64>* trace = nullptr;          // what the match was like after each turn
     void round(bool step = true, int most = 3) {
         net->poll();
@@ -58,7 +58,7 @@ struct Computer {
             net->done(sim->tick(), sim->tick() % kCompareTicks ? 0 : sim->hash());
             if (trace) (*trace)[sim->tick()] = sim->hash();
         }
-        if (net->phase() == At::Playing && rng.next() % 6 == 0) {
+        if (!calm && net->phase() == At::Playing && rng.next() % 6 == 0) {
             Command c;
             c.player = 3; c.type = rng.next() % 3 ? CommandType::Move : CommandType::Gather; // the wrong player: must not matter
             for (const Unit& u : sim->units()) if (u.owner == net->me() && rng.next() % 2) c.units.push_back(u.id);
@@ -163,6 +163,80 @@ int main(int argc, char** argv) {
                 play(air, v, 700); settle(air, v);
                 CHECK(gone != stays && v[0].sim->computer(gone) && !v[0].sim->computer(stays) && v[0].net->phase() == At::Playing && v[0].sim->tick() == v[2].sim->tick() && v[0].sim->save() == v[2].sim->save());
                 std::printf("  air ready at step %u%s, %zu moments compared, %zu of them later; step %u at the end\n", at, apart ? " on the host first" : "", same, after, v[0].sim->tick());
+            }
+        }},
+        {"roads: linked games stay equal while two people lay and lift them", [] {
+            GameData d = full();
+            d.sky.firstStorm = 1 << 28; d.sky.meteorGapMax = 0; d.colony.start = {900, 900, 900};
+            BuildingType& lander = d.buildings[0]; lander.store = 2000; lander.sight = 200 * kMetre; lander.terraform = d.match.terraform * 100; d.match.people = 100000;
+            Air air; air.least = 1; air.most = 6;
+            auto v = party(air, 2);
+            for (auto& c : v) { c.data = &d; c.calm = true; } // calm: they build nothing, which would take the place of roads
+            v[0].net->change({9, 1, 1}); v[0].net->begin();
+            const auto to = [&](auto f) { for (int r = 0; r < 9000 && !f(); r++) play(air, v, 1); return f(); };
+            CHECK(to([&] { return v[0].sim && v[1].sim && v[0].sim->breathable() && v[1].sim->breathable(); }));
+            const auto mine = [](const Sim& s, u8 p) { int n = 0; for (u8 o : s.roads()) n += o == p + 1; return n; };
+            const auto ask = [&](Computer& c, u8 lay, int most) {
+                for (i32 i = 0; i < Sim::kFog * Sim::kFog && most; i++) {
+                    Command o; o.type = CommandType::Road; o.building = lay; o.target = {i % Sim::kFog * Sim::kFogCell + 5, i / Sim::kFog * Sim::kFogCell + 5};
+                    if (c.sim->canRoad(c.net->me(), lay, o.target) == Placing::Ok) { c.net->order(o); most--; }
+                }
+            };
+            for (Computer& c : v) ask(c, 1, 30);
+            CHECK(to([&] { for (Computer& c : v) if (mine(*c.sim, 0) != 30 || mine(*c.sim, 1) != 30) return false; return true; }));
+            for (Computer& c : v) ask(c, 0, 12);
+            CHECK(to([&] { for (Computer& c : v) if (mine(*c.sim, 0) != 18 || mine(*c.sim, 1) != 18) return false; return true; }));
+            settle(air, v);
+            CHECK(!v[0].net->parted() && !v[1].net->parted() && v[0].sim->save() == v[1].sim->save());
+        }},
+        {"marinas: linked games stay equal with boats, storms and somebody leaving", [] {
+            GameData d = full();
+            u8 marina = 0; for (size_t i = 0; i < d.buildings.size(); i++) if (d.buildings[i].id == "marina") marina = u8(i);
+            CHECK(marina);
+            d.climate.at = {}; d.climate.gapMin = 20 * 20; d.climate.gapMax = 40 * 20; d.climate.rainMin = d.climate.rainMax = 60 * 20; d.climate.warning = 40; d.climate.thunderPct = 50;
+            d.climate.water = 1; d.water.full = 2; d.sky.firstStorm = 1 << 28; d.sky.meteorGapMax = 0;
+            d.colony.pipeRange = 500 * kMetre; d.colony.start = {4000, 4000, 4000}; d.colony.startPeople = 12; d.colony.boatTicks = 100;
+            BuildingType& lander = d.buildings[0]; lander.store = 9000; lander.housing = 12; lander.powerMake = 900; lander.foodStore = 5000; lander.sight = 2000 * kMetre;
+            d.buildings[marina].age = 0; d.buildings[marina].buildTicks = 40; d.match.people = 100000;
+            for (auto [lo, hi] : {std::pair{1u, 3u}, {4u, 12u}}) {
+                Air air; air.least = lo; air.most = hi;
+                auto v = party(air, 3);
+                std::map<u32, u64> seen[3];
+                for (size_t i = 0; i < 3; i++) { v[i].data = &d; v[i].trace = &seen[i]; }
+                v[0].net->change({9, 1, 1}); v[0].net->begin();
+                const auto to = [&](auto f) { for (int r = 0; r < 9000 && !f(); r++) play(air, v, 1); return f(); };
+                const auto count = [](const Sim& s, u8 p, bool boats) { int n = 0; for (const Harbour& h : s.harbours()) if (const Building* b = s.findBuilding(h.building); b->owner == p) n += boats ? h.boats : b->done; return n; };
+                CHECK(to([&] { if (!v[0].sim) return false; int n = 0; for (u8 l : v[0].sim->waterNow().lake) n += l; return n && n == int(v[0].sim->waterNow().lake.size()) * v[0].sim->waterPlan().steps(); }));
+                const auto settleDown = [&](Computer& c) { // each player on their own copy, at the shore nearest to home
+                    const Sim& s = *c.sim; const u8 me = c.net->me();
+                    Vec2i home{}; for (const Building& b : s.buildings()) if (b.owner == me && !b.type) home = b.pos;
+                    Command o; o.type = CommandType::Place; o.building = marina;
+                    for (const Unit& u : s.units()) if (u.owner == me) o.units.push_back(u.id);
+                    bool found = false;
+                    for (i32 r = 3; r < 200 && !found; r++) for (i32 y = -r; y <= r && !found; y++) for (i32 x = -r; x <= r && !found; x += std::abs(y) == r ? 1 : 2 * r) {
+                        o.target = {home.x + x * 4 * kMetre, home.y + y * 4 * kMetre};
+                        found = o.target.x > 0 && o.target.y > 0 && o.target.x < kWorldSize && o.target.y < kWorldSize && s.canPlace(me, marina, o.target, true) == Placing::Ok && s.canPlace(me, marina, o.target) == Placing::Ok;
+                    }
+                    CHECK(found); c.calm = true; c.net->order(o);
+                };
+                CHECK(to([&] {
+                    if (air.now % 100 == 0) for (Computer& c : v) if (std::none_of(c.sim->buildings().begin(), c.sim->buildings().end(), [&](const Building& b) { return b.owner == c.net->me() && b.type == marina; })) settleDown(c); // the first time, or somebody else was quicker there
+                    for (Computer& c : v) if (!count(*v[0].sim, c.net->me(), false)) return false;
+                    return true;
+                }));
+                for (int k = 0; k < 2; k++) for (Computer& c : v) for (const Building& b : c.sim->buildings()) if (b.owner == c.net->me() && b.type == marina) { Command o; o.type = CommandType::Train; o.object = b.id; c.net->order(o); }
+                for (Computer& c : v) c.calm = false;
+                CHECK(to([&] { for (Computer& c : v) if (!count(*v[0].sim, c.net->me(), true)) return false; return true; }));
+                bool thunder = false; int boats = 0;
+                CHECK(to([&] { thunder = thunder || v[0].sim->thunder(); return thunder && !v[0].sim->thunder(); }));
+                settle(air, v);
+                size_t same = 0;
+                for (const auto& [tick, hash] : seen[0]) for (int i = 1; i < 3; i++) if (const auto it = seen[i].find(tick); it != seen[i].end()) { CHECK(it->second == hash); same++; }
+                for (auto& c : v) CHECK(!c.net->parted() && c.sim->save() == v[0].sim->save());
+                for (const Harbour& h : v[0].sim->harbours()) boats += h.boats;
+                v[1].net.reset(); play(air, v, 500); settle(air, v);
+                CHECK(same > 1000 && boats >= 3 && v[0].net->phase() == At::Playing && v[0].sim->save() == v[2].sim->save());
+                std::printf("  %zu marinas with %d boats, %zu moments compared, step %u at the end\n", v[0].sim->harbours().size(), boats, same, v[0].sim->tick());
             }
         }},
         {"breathable air: a version with the old rule is not let in", [] {

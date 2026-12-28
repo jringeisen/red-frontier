@@ -13,7 +13,7 @@ using UnitId = u32;
 
 enum class CommandType : u8 { Move = 1, Stop = 2, Gather = 3, Build = 4, Place = 5, Demolish = 6,
     Advance = 7, Research = 8, Train = 9, Handover = 10,
-    Plant = 11 }; // target: where, building: which PlantKind. Handover: the computer runs this colony from now on, building: how well.
+    Plant = 11, Road = 12 }; // target: where, building: which PlantKind. Road: building 1 lays a square of road, 0 takes it up. Handover: the computer runs this colony from now on, building: how well.
     // next age; object: which research; object: which garage
 struct Command {
     u32 tick = 0;              // executes at the start of this tick (or as soon as possible)
@@ -27,7 +27,7 @@ struct Command {
 };
 template <class A> void archive(A& a, Command& c); // for Writer and Reader
 template <class A> void archive(A& a, Building& b);
-constexpr u32 kSaveVersion = 5; // 4, of version 0.5.0, can still be read
+constexpr u32 kSaveVersion = 7; // from 4, of version 0.5.0, on they can be read
 
 enum class UnitState : u8 { Idle, Moving };
 struct Unit {
@@ -123,6 +123,10 @@ public:
     i64 waterFallen() const { return climate_.water; }  // mm everywhere, in parts of 1 / kSupply
     i32 dustForce() const;                              // percent: dust storms weaken as the air thickens
     Placing canPlant(u8 player, u8 kind, Vec2i p) const; // the same check the Plant command makes
+    // Roads (roads.cpp): squares like those of the plants, laid by hand in a city. They are for the looks; a building replaces them
+    Placing canRoad(u8 player, bool lay, Vec2i p) const; // the same check the Road command makes
+    const std::vector<u8>& roads() const { return roads_; } // whose, plus 1; empty until the first
+    u8 roadAt(i32 square) const { return roads_.empty() ? u8(0) : roads_[static_cast<size_t>(square)]; }
     // Lakes and rivers (flood.cpp), filled by the rain
     bool hasWater() const { return !plan_.lakes().empty() || !plan_.rivers().empty(); }
     const WaterPlan& waterPlan() const { return plan_; } // where they will be; only for the game itself to know
@@ -130,6 +134,13 @@ public:
     i32 waterShare() const;                             // 0..kWaterFull: of the rain that fills everything
     bool climateWet() const { return climate_.water > 0; } // it has rained
     Wet wetAt(Vec2i p) const;
+    // harbour.cpp: marinas and their boats
+    const Harbour* harbour(u32 building) const;         // of a marina, or none
+    const std::vector<Harbour>& harbours() const { return harbours_; }
+    i32 lakeFeeds(i32 lake) const;                      // boats that find enough fish in it as it stands
+    i32 lakeBoats(i32 lake) const;                      // of everybody, those on order too
+    i32 boatRoom(const Building& marina) const;         // how many more can be ordered there
+    bool boatsIn() const { return storm() || thunder(); } // they wait in harbour
     // Matches
     bool isMatch() const { return match_; }
     size_t players() const { return colonies_.size(); }
@@ -191,7 +202,7 @@ private:
     void flyTo(Unit& u, Vec2i p);
     void flyToSite(Unit& u, Vec2i site);
     void orderFlight(const std::vector<size_t>& who, Vec2i target);
-    const Amounts& unitCost(const BuildingType& garage) const { return garage.drones ? data_.colony.droneCost : data_.colony.roverCost; }
+    const Amounts& unitCost(const BuildingType& garage) const { return garage.harbour ? data_.colony.boatCost : garage.drones ? data_.colony.droneCost : data_.colony.roverCost; }
     i32 topSpeed(const Unit& u) const;
     bool slowed(const Unit& u) const;         // storms: outside work goes at half speed
     bool affords(u8 player, const Amounts& cost) const;
@@ -224,6 +235,9 @@ private:
     Placing openSquare(i32 square) const;
     void plant(const Command& c);
     void clearPlants(const Block& f);
+    void road(const Command& c);
+    void clearRoads(const Block& f);
+    void hashRoads(Hasher& h) const;
     void tendGarden(const Brain& b, const Amounts& goal);
     bool climateSound() const;
     void hashClimate(Hasher& h) const;
@@ -235,7 +249,8 @@ private:
     bool onRiverBed(const Block& b) const;
     bool onLakeBed(const Block& b) const;
     bool waterNear(u8 player, const Block& b) const;
-    Vec2i shoreFor(u8 player) const;
+    Vec2i shoreFor(u8 player, bool fish = false) const; // fish: only lakes with room for a boat
+    i32 lakeFor(u8 player, const Block& b) const;       // the lake a marina there would use, or -1
     void hashWater(Hasher& h) const;
     // match.cpp
     void foundMatch(const SimConfig& cfg, size_t far);
@@ -257,6 +272,8 @@ private:
     std::vector<u32> gridStart_, gridItems_;
 
     bool sandbox_ = false, match_ = false;
+    std::vector<Harbour> harbours_;
+    std::vector<u8> roads_;
     std::vector<KeySite> sites_;
     std::vector<std::vector<u8>> sight_; // one per player
     std::vector<Brain> brains_;

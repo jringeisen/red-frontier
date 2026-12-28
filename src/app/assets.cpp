@@ -122,7 +122,7 @@ void Renderer::loadModels(const std::string& dir) {
         plant_[v][l] = upload(m);
     }
     cgltf_free(plants);
-    for (const char* file : {"buildings.glb", "earth.glb", "drone.glb", "pump.glb", "city.glb", "modern.glb"}) {
+    for (const char* file : {"buildings.glb", "earth.glb", "drone.glb", "pump.glb", "city.glb", "modern.glb", "marina.glb"}) {
     cgltf_data* base = open(file);
     for (size_t n = 0; n < base->nodes_count; n++) {
         const std::string name = base->nodes[n].name ? base->nodes[n].name : "";

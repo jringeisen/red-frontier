@@ -24,6 +24,7 @@ struct Building {
     Running running = Running::Site;
     bool hurt = false;          // hit by a meteor: a building site again until rovers have repaired it
 };
+struct Harbour { u32 building = 0; i32 lake = 0, boats = 0; }; // one for every marina, in the order of the buildings
 struct Colony {
     std::array<i64, kResources> stock{};
     i64 oxygen = 0;
@@ -57,13 +58,16 @@ struct Colony {
 enum class Placing : u8 { Ok, Outside, Occupied, Uneven, OnDeposit, NeedsIce, TooFar, BlocksWay, Locked, Ice, Regolith, Metals, Unseen, KeySite,
     ThinAir, Planted, TooFarOut, // for plants
     RiverBed, NeedsWater,
-    AirDone }; // atmosphere plants, once the air can be breathed
+    AirDone,     // atmosphere plants, once the air can be breathed
+    NeedsLake,   // marinas
+    HasRoad, NoRoad, LakeBed }; // for roads
 enum class EventType : u8 { Refused, Finished, DepositEmpty, Arrived, Lost, Lacking, AgeReached, TechDone, RoverBuilt, StormSoon, StormBegan, StormOver, Nightfall,
     MeteorSoon, MeteorFell, Damaged, // sky news has player kNobody: it is for everyone. Damaged: object is the building, player its owner
     SiteTaken, SiteLost, HoldsAll, ColonyOut, GameOver,
-    StageReached, RainSoon, RainBegan, RainOver, WaterCame }; // for everyone too. WaterCame: object 0 the first lake, 1 the first river. object: which stage; 1 for the first rain ever. detail: thunder. SiteTaken, SiteLost: object: site. GameOver: player is the winner, detail how
+    StageReached, RainSoon, RainBegan, RainOver, WaterCame,
+    BoatBuilt }; // for everyone too. WaterCame: object 0 the first lake, 1 the first river. object: which stage; 1 for the first rain ever. detail: thunder. SiteTaken, SiteLost: object: site. GameOver: player is the winner, detail how
 constexpr u8 kNobody = 255;
-constexpr bool forEveryone(EventType t) { return (t >= EventType::StormSoon && t <= EventType::MeteorFell) || t >= EventType::StageReached; }
+constexpr bool forEveryone(EventType t) { return (t >= EventType::StormSoon && t <= EventType::MeteorFell) || (t >= EventType::StageReached && t <= EventType::WaterCame); }
 struct KeySite { Vec2i pos; u8 owner = kNobody, claimant = kNobody; i32 claim = 0; }; // claim: steps the claimant has gathered
 enum class Win : u8 { None, Terraform, People, Sites, Last };
 struct Result { Win how = Win::None; u8 winner = kNobody; u32 tick = 0; };

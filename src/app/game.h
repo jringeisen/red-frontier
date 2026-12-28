@@ -3,10 +3,12 @@
 #include "app/audio.h"
 #include "app/renderer.h"
 #include "app/updates.h"
+#include "client/boats.h"
 #include "client/city.h"
 #include "client/field.h"
 #include "client/grass.h"
 #include "client/voyage.h"
+#include "client/roads.h"
 #include "client/walks.h"
 #include "client/savefile.h"
 #include "client/selection.h"
@@ -56,6 +58,8 @@ public:
     int peopleOut() const;
     int suitsOut() const { int n = 0; for (const View& v : views_) for (const auto& c : v.crew) n += c.what != 0 && !c.look; return n; }
     std::vector<glm::vec2> residentsOut() const;  // where they are
+    int boatsOut() const;                         // at sea just now
+    std::vector<glm::vec2> boatsAt() const;
     size_t pipesDrawn() const { return city_.buried(double(sim_.tick())) >= 1 ? 0 : pipes_.size(); }
     const City& city() const { return city_; }
     void showCity() { city_.found(); }        // for pictures: as if the air could be breathed
@@ -64,7 +68,8 @@ public:
     int trucksShown() const;
     float mostTipped() const { float t = 0; for (const View& v : views_) t = std::max(t, v.tip); return t; }
                        // crew members outside their rovers
-    float demoBase(int buildings);            // sandbox only: a ready-made base for pictures and speed tests. Returns the longest step in ms
+    float demoBase(int count, bool lanes = false); // sandbox only: a ready-made base for pictures and speed tests. Returns the longest step in ms
+    void showShore();                             // for --base with --green 1000: on to when the lakes are full, and a look at the nearest place for a marina
     glm::vec3 sitePoint(Vec2i p) const { const glm::vec2 m = toMetres(p); return {m.x, ground_.height(m.x, m.y), m.y}; }
     int infoOpen() const { return info_; }
     std::string cardText(int topic) const { const Card k = cardFor(topic); std::string t = k.title + "|" + k.kind + "|" + k.text; for (const std::string& f : k.facts) t += "|" + f; return t; }
@@ -80,6 +85,7 @@ public:
     bool told(const std::string& part) const { for (const Message& m : messages_) if (m.text.find(part) != std::string::npos) return true; return false; }
     float greenShare() const;                 // 0 to 1: how alive the planet looks
     int firstStep() const { return guideStep(); }
+    float jettyBuried() const;                    // how far the ground comes through the deck of a jetty, at worst; below 0: nowhere
     size_t painted(int what) const { size_t n = 0; for (size_t i = size_t(what); i < town_.size(); i += 4) n += town_[i] > 128; return n; } // square metres: 0 trodden, 1 paved, 2 green, 3 burnt
     bool endFits() const { return endFits_; }
     const std::string& lastMessage() const { static const std::string none; return messages_.empty() ? none : messages_.back().text; }
@@ -200,6 +206,19 @@ private:
     Streets streets_;
     u64 streetsFor_ = 0;
     u32 residentsBorn_ = 0;
+    // boats.cpp
+    struct Fleet { u32 marina = 0; Jetty jetty; Bay bay; std::vector<Boat> boats; }; // of one marina, also while it is being built
+    bool lakeHere(glm::vec2 p) const;
+    float lakeLevel(glm::vec2 p) const;
+    Jetty jettyAt(Vec2i at, u8 type) const;
+    const Fleet* fleetOf(u32 marina) const;
+    int turnOf(const Building& b) const;          // marinas turn to the water by themselves
+    void tickBoats();
+    void drawJetty(std::vector<ModelDraw>& out, const Jetty& j, float slab, glm::vec3 color, bool plan) const;
+    void drawBoats(Renderer& r);
+    std::vector<Fleet> fleets_;
+    u64 fleetsFor_ = 0;
+    int jettyModel_ = -1, jettyHead_ = -1, boatModel_ = -1;
     // drones.cpp
     float under(glm::vec2 p, bool landing);
     void tickDrone(size_t i);
@@ -316,6 +335,7 @@ private:
     void drawInfo(UiCanvas& ui);
     static int buildingIcon(const BuildingType& t);
     std::vector<std::string> factsOf(const BuildingType& t) const;
+    std::vector<std::string> boatFacts(const Building& b) const;
     int buttonAt(glm::vec2 p) const;          // 0: none
     // mars.cpp: what the ages change, and meteors
     void drawTown(Renderer& r);
@@ -347,6 +367,9 @@ private:
     std::string gardenHint() const;
     std::string plantNote(bool& bad) const;   // at the cursor
     std::string refusal(Placing p) const;
+    std::string roadRefusal(Placing p) const;
+    const Amounts& toolCost(u8 kind) const;   // of a square: a PlantKind, kLayRoad or kLiftRoad
+    Placing canTool(u8 kind, Vec2i at) const;
     void climateEvent(const Event& e);
     Card climateCard(int topic) const;
     void seePlants();
@@ -433,6 +456,11 @@ private:
     int droneModel_ = -1, rotorModel_ = -1, cableModel_ = -1, hookModel_ = -1;
     std::map<u32, float> baseHeight_;
     std::vector<ModelDraw> pipes_, posts_;
+    struct RoadTile { i32 square; int ways; u8 owner; };
+    std::vector<RoadTile> roads_;             // those that have been seen
+    u64 roadsFor_ = 0;
+    void seeRoads();                          // again, when something has changed
+    std::vector<glm::vec4> plantFree() const; // where no plants are drawn: buildings, pipes, roads, jetties, deposits
     std::vector<uint8_t> town_;               // worked out again when the town changes
     std::unordered_map<u32, u8> townAge_;     // of buildings, when last seen
     float greenShown_ = 0;
@@ -446,7 +474,7 @@ private:
     WaterState wetShown_; bool wetSent_ = false; float wetAge_ = 99; // what the picture was last given, and when
     u64 greenFor_ = 0, livingFor_ = 0;        // what was seen, and what the picture was last given
     float thunderSince_ = 99;                 // seconds since the last flash
-    u8 planting_ = 0;                         // PlantKind being planted; 0 none
+    u8 planting_ = 0;                         // PlantKind being planted, or kLayRoad, kLiftRoad; 0 none
     bool stroke_ = false;                     // the button is held down
     Vec2i corner_, cornerTo_;                 // of the rectangle being dragged
     Field field_; u32 fieldAt_ = 0;           // what can be planted in it, and the step for which that was worked out

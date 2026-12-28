@@ -35,7 +35,7 @@ struct BuildingType {
     i32 powerMake = 0, powerUse = 0, crew = 0, housing = 0, store = 0, oxygenStore = 0, oxygenMake = 0;
     i32 age = 0, solar = 0, heat = 0, battery = 0, foodMake = 0, foodStore = 0, arrivePct = 0, sight = 0, terraform = 0; // battery in kW minutes
     Amounts cost{}, make{}, use{}; // make and use per minute
-    bool dropOff = false, onIce = false, garage = false, lab = false, drones = false, atWater = false; // garage builds rovers, drones builds drones
+    bool dropOff = false, onIce = false, garage = false, lab = false, drones = false, atWater = false, harbour = false; // harbour: a marina, orders boats. garage builds rovers, drones builds drones
 };
 enum Perk : u8 { PSolar, PBattery, PLoad, PSpeed, PFood, PBuild, POxygen, PMining, PStorm, PSeals, PHousing, PArrive, kPerks }; // new ones at the end: they are part of a saved game
 struct TechType {
@@ -63,6 +63,9 @@ struct ColonyParams {
     i32 roverTicks = 0, roverMost = 0;
     Amounts droneCost{};
     i32 droneTicks = 0, droneMost = 0, droneLoad = 0, droneLoadTicks = 0, dronePower = 0; // droneMost 0: there are none
+    Amounts boatCost{};
+    Amounts roadCost{};        // of a square of road
+    i32 boatTicks = 0, boatMost = 0, boatFood = 0, boatWater = 0, boatShore = 0; // boatShore: from a marina to the water. boatWater: cells of a lake that one boat needs
 };
 // Matches: goals, key sites and computer rivals (data/match.ini)
 struct RivalLevel { std::string id, name, about; i32 thinkTicks = 0, gapTicks = 0, rovers = 0, plants = 0, siteRovers = 0, drones = 0; };
@@ -108,6 +111,6 @@ struct GameData {
                           const std::string& agesIni = "", const std::string& techIni = "", const std::string& matchIni = "", const std::string& climateIni = "");
     static GameData load(const std::string& dataDir);
     u64 digest(bool numbers) const; // equal for equal rules. Without numbers: only the lists and the maps, which a saved game needs
-    bool opens(u64 rules) const;    // a game saved under rules with this digest(false), also those of version 0.5.0
+    bool opens(u64 rules) const;    // a game saved under rules with this digest(false), also those of version 0.5.0 and the ones before the marina
 };
 } // namespace rf

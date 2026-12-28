@@ -101,6 +101,7 @@ public:
     static constexpr float kDry = -1e4f;
     Living climate;                            // set at will, also every frame
     void snapClimate() { climateNew_ = true; } // no easing the next time: after loading a game
+    void clearPlants(std::vector<glm::vec4> keepOut) { if (cells_.empty() && cellsNew_.empty()) return; keepOut_ = std::move(keepOut); plantsStale_ = true; } // only where nothing grows has changed
     void setPlants(std::vector<PlantCell> cells, std::vector<glm::vec4> keepOut = {}); // kPlantSide squared; keepOut: nothing grows in these x0, z0, x1, z1
     void setWater(std::vector<float> surface, std::vector<Stream> rivers);              // kWaterSide squared: height of the surface in metres, or kDry. Both empty: no water
     float carved(float x, float z) const {     // how far a river has cut into the drawn ground here, in metres

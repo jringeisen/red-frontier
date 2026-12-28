@@ -2,6 +2,8 @@
 #include "client/autoscale.h"
 #include "client/mixer.h"
 #include "client/selection.h"
+#include "client/field.h"
+#include "client/roads.h"
 #include "client/walks.h"
 #include <chrono>
 #include <map>
@@ -51,6 +53,25 @@ int main(int argc, char** argv) {
             for (const glm::vec2& h : city.homes) for (const glm::vec2& o : city.homes) if (h != o && glm::length(h - o) < 65) { n++; found += !city.path(doorOf(h, 0, 2, 0).gate, doorOf(o, 1, 2, 0).gate).empty(); }
             std::printf("  %d ways through a dense city, %.2f ms each\n", n, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / n);
             CHECK(n > 50 && found == n);
+        }},
+        {"roads: the squares fit together, and a drag goes round one corner", [] {
+            // On the border of two squares both show the same, whatever else they join
+            const glm::vec2 way[4] = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}};
+            for (int a = 0; a < 16; a++) for (int b = 0; b < 16; b++) for (int d = 0; d < 4; d++) {
+                const int back = (d + 2) % 4;
+                if (!(a >> d & 1) || !(b >> back & 1)) continue;
+                const glm::vec2 side(-way[d].y, way[d].x);
+                for (float t = -2.6f; t <= 2.6f; t += 0.2f) { const float l = roadEdge(a, way[d] * 4.f + side * t), r = roadEdge(b, way[back] * 4.f + side * t); CHECK(std::abs(l - r) < 0.01f && l > 0); }
+            }
+            for (int a = 0; a < 16; a++) {
+                for (int d = 0; d < 4; d++) if (!(a >> d & 1)) CHECK(roadEdge(a, way[d] * 4.f) < 0); // closed where nothing joins
+                for (const Dash& l : roadDashes(a)) for (glm::vec2 p : {l.a, l.b}) CHECK(roadEdge(a, p) > 1.5f && std::max(std::abs(p.x), std::abs(p.y)) < 4);
+            }
+            const World& w = world();
+            const auto at = [](int x, int y) { return Vec2i{x * Sim::kFogCell + 100, y * Sim::kFogCell + 100}; };
+            CHECK(Field::road(w.sim, 0, true, at(10, 10), at(10, 10)).squares == 1);
+            CHECK(Field::road(w.sim, 0, true, at(10, 10), at(15, 13)).squares == 9);
+            CHECK(Field::road(w.sim, 0, false, at(15, 13), at(10, 10)).squares == 9);
         }},
         {"drawn ground stays close to the simulated ground", [] {
             World& w = world(); float worst = 0;

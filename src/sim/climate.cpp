@@ -58,6 +58,7 @@ void Sim::stepLeaves(Colony& c, u8 player) {
 // Most of the square can be driven on, and nothing stands in it.
 Placing Sim::openSquare(i32 square) const {
     const i32 x0 = square % kSide * kSquare / kCellSize, y0 = square / kSide * kSquare / kCellSize, n = kSquare / kCellSize;
+    if (roadAt(square)) return Placing::HasRoad;
     i32 free = 0;
     for (i32 y = y0; y < y0 + n; y++) for (i32 x = x0; x < x0 + n; x++) free += terrain_.region(Terrain::cellIndex(x, y)) == terrain_.mainRegion();
     if (free * 8 < n * n * 5) return Placing::Occupied;

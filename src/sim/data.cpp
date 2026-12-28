@@ -63,11 +63,11 @@ static void parseColony(GameData& d, const std::string& buildingsIni, const std:
         b.powerMake = opt("power_make_kw", 100000); b.powerUse = opt("power_use_kw", 100000);
         b.crew = opt("crew", 100); b.housing = opt("housing", 1000);
         b.store = opt("store", 100000); b.oxygenStore = opt("oxygen_store", 100000); b.oxygenMake = opt("oxygen_make", 10000);
-        b.age = opt("age", 3); b.solar = opt("solar_kw", 100000); b.heat = opt("heat_kw", 100000); b.battery = opt("battery_kw_min", 100000);
+        b.age = opt("age", 4); b.solar = opt("solar_kw", 100000); b.heat = opt("heat_kw", 100000); b.battery = opt("battery_kw_min", 100000);
         b.foodMake = opt("food_make", 10000); b.foodStore = opt("food_store", 100000); b.arrivePct = opt("arrive_pct", 1000); b.terraform = opt("terraform", 1000);
         b.sight = (s.second.count("sight_m") ? opt("sight_m", 500) : 50) * kMetre;
         b.garage = opt("garage", 1) != 0; b.drones = opt("drones", 1) != 0; b.lab = opt("lab", 1) != 0;
-        b.dropOff = opt("drop_off", 1) != 0; b.onIce = opt("on_ice", 1) != 0; b.atWater = opt("at_water", 1) != 0;
+        b.dropOff = opt("drop_off", 1) != 0; b.onIce = opt("on_ice", 1) != 0; b.atWater = opt("at_water", 1) != 0; b.harbour = opt("harbour", 1) != 0;
         for (size_t r = 0; r < kResources; r++) {
             b.cost[r] = opt(std::string("cost_") + res[r], 100000);
             b.make[r] = opt(std::string(res[r]) + "_make", 10000);
@@ -104,6 +104,12 @@ static void parseColony(GameData& d, const std::string& buildingsIni, const std:
             for (size_t r = 0; r < kResources; r++) c.droneCost[r] = get(res[r], 0, 100000);
             c.droneTicks = get("build_s", 1, 3600) * kTicksPerSecond; c.droneMost = get("most", 1, 1000);
             c.droneLoad = get("load", 1, 10000); c.droneLoadTicks = get("load_s", 1, 600) * kTicksPerSecond; c.dronePower = get("power_use_kw", 0, 1000);
+        } else if (s.first == "road") { // may be left out
+            for (size_t r = 0; r < kResources; r++) c.roadCost[r] = get(res[r], 0, 100000);
+        } else if (s.first == "boat") { // may be left out
+            for (size_t r = 0; r < kResources; r++) c.boatCost[r] = get(res[r], 0, 100000);
+            c.boatTicks = get("build_s", 1, 3600) * kTicksPerSecond; c.boatMost = get("most", 1, 5); c.boatFood = get("food", 1, 1000); c.boatShore = get("shore_m", 2, 40) * kMetre;
+            c.boatWater = get("water_m2", 100, 100000) * (kMetre / 10) / (kCellSize / 10) * (kMetre / 10) / (kCellSize / 10);
         } else if (s.first == "sky") {
             seen |= 32;
             const auto sec = [&](const char* k) { return get(k, 0, 86400) * kTicksPerSecond; };
@@ -283,6 +289,7 @@ GameData GameData::parse(const std::string& unitsIni, const std::string& worldIn
     }
     if (!world || !start) throw std::runtime_error("world.ini needs [world] and [start]");
     if (!buildingsIni.empty() || !colonyIni.empty()) parseColony(d, buildingsIni, colonyIni);
+    for (const BuildingType& b : d.buildings) if (b.harbour && (!d.colony.boatMost || !b.atWater || b.garage || b.drones || b.lab)) throw std::runtime_error("buildings.ini [" + b.id + "] harbour needs at_water and [boat] in colony.ini, and builds nothing else");
     for (const BuildingType& b : d.buildings) if (b.drones && (!d.drone() || !d.colony.droneMost || b.garage)) throw std::runtime_error("buildings.ini [" + b.id + "] drones needs a unit that flies, [drone] in colony.ini, and no garage");
     if (!agesIni.empty() || !techIni.empty()) parseProgress(d, agesIni, techIni);
     if (!matchIni.empty()) parseMatch(d, matchIni);

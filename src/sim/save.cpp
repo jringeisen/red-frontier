@@ -12,7 +12,7 @@ template <class A> static void list(A& a, GameData& d, bool numbers) { // what a
     each(a, d.units, 99, [&](A& b, UnitType& t) { b(t.id); rest(t.radius, t.speed, t.accel, t.sight, t.turnSin, t.turnCos, t.flies); });
     each(a, d.buildings, 255, [&](A& b, BuildingType& t) {
         b(t.id); b(t.size);
-        rest(t.buildTicks, t.powerMake, t.powerUse, t.crew, t.housing, t.store, t.oxygenStore, t.oxygenMake, t.age, t.solar, t.heat, t.battery, t.foodMake, t.foodStore, t.arrivePct, t.sight, t.terraform, t.cost, t.make, t.use, t.dropOff, t.onIce, t.atWater, t.garage, t.lab, t.drones);
+        rest(t.buildTicks, t.powerMake, t.powerUse, t.crew, t.housing, t.store, t.oxygenStore, t.oxygenMake, t.age, t.solar, t.heat, t.battery, t.foodMake, t.foodStore, t.arrivePct, t.sight, t.terraform, t.cost, t.make, t.use, t.dropOff, t.onIce, t.atWater, t.garage, t.lab, t.drones, t.harbour);
     });
     each(a, d.ages, 99, [&](A& b, AgeType& t) { b(t.id); rest(t.cost, t.ticks, t.buildings, t.people, t.techs, t.air); });
     each(a, d.techs, 32, [&](A& b, TechType& t) { b(t.id); rest(t.age, t.ticks, t.percent, t.after, t.effect, t.cost); });
@@ -21,7 +21,7 @@ template <class A> static void list(A& a, GameData& d, bool numbers) { // what a
     rest(m.people, m.terraform, m.relief, m.sites, m.siteAge, m.siteRadius, m.claimTicks, m.holdTicks, m.apart, m.depositsPct);
     if (numbers) each(a, m.plan, 9999, [](A& b, u8& v) { b(v); });
     ColonyParams& c = d.colony;
-    rest(c.start, c.startOxygen, c.startPeople, c.load, c.loadTicks, c.unloadTicks, c.nearAmount, c.farAmount, c.farDeposits, c.homeAmount, c.fieldDeposits, c.fieldNear, c.fieldFar, c.fieldFarPct, c.pipeRange, c.flat, c.startFood, c.oxygenUse, c.saveIce, c.saveRegolith, c.waterUse, c.foodUse, c.arriveTicks, c.lossTicks, c.grace, c.roverCost, c.roverTicks, c.roverMost, c.droneCost, c.droneTicks, c.droneMost, c.droneLoad, c.droneLoadTicks, c.dronePower);
+    rest(c.start, c.startOxygen, c.startPeople, c.load, c.loadTicks, c.unloadTicks, c.nearAmount, c.farAmount, c.farDeposits, c.homeAmount, c.fieldDeposits, c.fieldNear, c.fieldFar, c.fieldFarPct, c.pipeRange, c.flat, c.startFood, c.oxygenUse, c.saveIce, c.saveRegolith, c.waterUse, c.foodUse, c.arriveTicks, c.lossTicks, c.grace, c.roverCost, c.roverTicks, c.roverMost, c.droneCost, c.droneTicks, c.droneMost, c.droneLoad, c.droneLoadTicks, c.dronePower, c.boatCost, c.boatTicks, c.boatMost, c.boatFood, c.boatWater, c.boatShore, c.roadCost);
     SkyParams& s = d.sky;
     rest(s.dayTicks, s.sunTicks, s.startTicks, s.firstStorm, s.gapMin, s.gapMax, s.stormMin, s.stormMax, s.warning, s.solarPct, s.speedPct);
     ClimateParams& k = d.climate;
@@ -36,8 +36,11 @@ template <class A> static void list(A& a, GameData& d, bool numbers) { // what a
 u64 GameData::digest(bool numbers) const { Writer w; GameData copy = *this; list(w, copy, numbers); return digestOf(w.out); }
 bool GameData::opens(u64 rules) const {
     if (digest(false) == rules) return true;
-    // Version 0.5.0 ended with the fourth age and its ten studies. What came later stands behind them in the lists
+    // What came later stands behind the rest in the lists. Before the marina there were fifteen buildings, the lander among them ...
     GameData old = *this;
+    if (old.buildings.size() > 15) old.buildings.resize(15);
+    if (old.digest(false) == rules) return true;
+    // ... and version 0.5.0 ended with the fourth age and its ten studies
     if (old.ages.size() > 4) old.ages.resize(4);
     if (old.techs.size() > 10) old.techs.resize(10);
     return old.digest(false) == rules;
@@ -58,7 +61,7 @@ template void archive(Reader&, Command&);
 template <class A> void Sim::archiveAll(A& a) {
     u32 version = kSaveVersion;
     a(version);
-    if (version != kSaveVersion && version != 4) throw std::runtime_error("it was saved by another version of the game");
+    if ((version < 4 || version > kSaveVersion)) throw std::runtime_error("it was saved by another version of the game");
     a(seed_); a(tick_); a(nextOrder_); a(sandbox_); a(match_); a(nextBuilding_);
     a(weather_.from); a(weather_.to); a(weather_.rng);
     a(meteor_.at); a(meteor_.where); a(meteor_.rng);
@@ -108,12 +111,23 @@ template <class A> void Sim::archiveAll(A& a) {
     });
     each(a, brains_, 4, [](A& b, Brain& k) { b(k.player); b(k.level); b(k.step); b(k.wait); b(k.scouted); b(k.sent); b(k.rng); b(k.full); });
     a(result_.how); a(result_.winner); a(result_.tick);
+    if (version >= 6) each(a, harbours_, 20000, [](A& b, Harbour& h) { b(h.building); b(h.lake); b(h.boats); });
+    if (version >= 7) {
+        std::vector<std::pair<u16, u8>> laid;     // square, whose
+        for (size_t i = 0; i < roads_.size(); i++) if (roads_[i]) laid.emplace_back(static_cast<u16>(i), roads_[i]);
+        each(a, laid, size_t(kFog) * kFog, [](A& b, std::pair<u16, u8>& r) { b(r.first); b(r.second); });
+        if constexpr (A::reading) if (!laid.empty()) {
+            roads_.assign(size_t(kFog) * kFog, 0);
+            for (const auto& [square, whose] : laid) { if (square >= roads_.size() || !whose || whose > colonies_.size() || roads_[square]) throw std::runtime_error("bad data"); roads_[square] = whose; }
+        }
+    }
 
     if constexpr (A::reading) {
         checkLoaded(goals);
         terrain_ = Terrain::generate(seed_, data_.world);
         if (!wetPlaces_.empty()) plan_ = WaterPlan::make(terrain_, wetPlaces_, data_.water);
         if (!plan_.fits(wetNow_)) throw std::runtime_error("bad data");
+        for (const Harbour& h : harbours_) if (static_cast<size_t>(h.lake) >= plan_.lakes().size()) throw std::runtime_error("bad data");
         if (hasColony()) blockGround();
         std::vector<i32> all;
         for (i32 g : goals) if (g >= 0) all.push_back(g);
@@ -159,6 +173,15 @@ void Sim::checkLoaded(const std::vector<i32>& goals) const {
     }
     for (const KeySite& s : sites_) must(inMap(s.pos) && someone(s.owner) && someone(s.claimant));
     for (const Brain& b : brains_) must(b.player < colonies_.size() && b.level < data_.match.levels.size());
+    size_t marinas = 0;
+    for (const Building& b : buildings_) marinas += typeOf(b).harbour;
+    must(marinas == harbours_.size());
+    u32 before = 0;
+    for (const Harbour& h : harbours_) { // in the order of the buildings, which have been looked at
+        const Building* b = findBuilding(h.building);
+        must(b && typeOf(*b).harbour && h.building > before && h.lake >= 0 && h.boats >= 0 && h.boats <= data_.colony.boatMost);
+        before = h.building;
+    }
     must(result_.how <= Win::Last && someone(result_.winner));
 }
 

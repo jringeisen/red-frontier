@@ -38,7 +38,8 @@ void Sim::think(Brain& b) {
     Vec2i home{};
     std::vector<i32> have(data_.buildings.size(), 0), ready(data_.buildings.size(), 0);
     i32 use = 0, heat = 0, steady = 0, store = 0, iceUse = c.people * data_.colony.waterUse, iceMake = 0, housing = 0, crew = 0, sites = 0;
-    const Building *garage = nullptr, *dronePad = nullptr;
+    const Building *garage = nullptr, *dronePad = nullptr, *port = nullptr;
+    i32 fish = 0; // food a minute from its boats
     std::vector<Vec2i> drops;
     const bool open = breathable();
     // The next age, once the air allows it
@@ -56,6 +57,7 @@ void Sim::think(Brain& b) {
         if (t.dropOff) drops.push_back(o.pos);
         if (o.done && t.garage) garage = &o;
         if (o.done && t.drones) dronePad = &o;
+        if (const Harbour* h = t.harbour ? harbour(o.id) : nullptr) { fish += h->boats * data_.colony.boatFood; crew += h->boats; if (o.done && !port) port = &o; }
     }
     const auto count = [&](auto pick) { i32 n = 0; for (size_t i = 0; i < have.size(); i++) if (pick(data_.buildings[i])) n += have[i]; return n; };
     const auto kind = [&](auto pick) { for (size_t i = 1; i < data_.buildings.size(); i++) if (pick(data_.buildings[i])) return static_cast<i32>(i); return -1; };
@@ -81,7 +83,7 @@ void Sim::think(Brain& b) {
     const i32 stores = kind([](const BuildingType& t) { return t.dropOff; }), digger = kind([](const BuildingType& t) { return t.onIce; });
     const i32 plant = kind([](const BuildingType& t) { return t.terraform > 0; }), pad = kind([](const BuildingType& t) { return t.arrivePct > 0; });
     const i32 roost = kind([](const BuildingType& t) { return t.drones; });
-    const i32 pump = kind([](const BuildingType& t) { return t.atWater; });
+    const i32 pump = kind([](const BuildingType& t) { return t.atWater && !t.harbour; }), marina = kind([](const BuildingType& t) { return t.harbour; });
     const i32 smelter = kind([](const BuildingType& t) { return t.make[Metals] > 0; });
     const i32 reactor = kind([](const BuildingType& t) { return t.powerMake > 0; });
     const SkyParams& sky = data_.sky;
@@ -95,7 +97,7 @@ void Sim::think(Brain& b) {
         const i64 perDay = i64(use + (heat * (day - up)) / day - base) * day / up * 5 / 4;
         const i64 night = i64(use + heat - base) * (day - up) / (60 * kTicksPerSecond);
         // Greenhouses for the oxygen people need; once they can breathe outside, for the food alone
-        if (green >= 0 && i64(c.people + 3) * (open ? data_.colony.foodUse : data_.colony.oxygenUse) > i64(amount(green)) * (open ? at(green).foodMake : at(green).oxygenMake)) want = green;
+        if (green >= 0 && i64(c.people + 3) * (open ? data_.colony.foodUse : data_.colony.oxygenUse) > i64(amount(green)) * (open ? at(green).foodMake : at(green).oxygenMake) + (open ? fish : 0)) want = green;
         else if (solar >= 0 && sky.dayTicks && perDay > i64(amount(solar)) * at(solar).solar * (100 + c.perks[PSolar]) / 100) want = solar;
         else if (battery >= 0 && sky.dayTicks && night > i64(amount(battery)) * at(battery).battery * (100 + c.perks[PBattery]) / 100) want = battery;
     }
@@ -120,7 +122,9 @@ void Sim::think(Brain& b) {
     if (want < 0 && !saving) {
         const i32 bare = ahead ? ahead->buildings : 0;
         if (iceUse > iceMake + 20 && allowed(pump) && tick_ / (60 * kTicksPerSecond) % 2 == 0) shore = shoreFor(me); // every other minute, in case there is no room
-        if (shore.x >= 0) want = pump;
+        const bool fishing = shore.x < 0 && allowed(marina) && !amount(marina) && !thin && c.people >= crew + 4 && green >= 0 && i64(c.people + 15) * data_.colony.foodUse > i64(amount(green)) * at(green).foodMake + fish && tick_ / (60 * kTicksPerSecond) % 4 == 1;
+        if (fishing) shore = shoreFor(me, true);
+        if (shore.x >= 0) want = fishing ? marina : pump;
         else if (const Deposit* d = near(Ice); d && digger >= 0 && iceUse > iceMake + 20 && toDrop(d->pos) < (thin ? 330 : 130) * kMetre) want = digger;
         else if (thin) want = -1;
         else if (level.drones && garage && allowed(roost) && !amount(roost) && b.step >= data_.match.plan.size() && affords(me, at(roost).cost)) want = roost; // never saves up for it
@@ -204,7 +208,7 @@ void Sim::think(Brain& b) {
                     if (spot.x < 0 && b.step < data_.match.plan.size() && data_.match.plan[b.step] == want) b.step++; // give up on it for now
                 }
             } else if (reach.x >= 0) spot = findSpot(me, static_cast<u8>(want), closer(reach));
-            else spot = findSpot(me, static_cast<u8>(want), want == pump ? shore : by);
+            else spot = findSpot(me, static_cast<u8>(want), at(want).atWater ? shore : by);
             if (spot.x >= 0) {
                 order(CommandType::Place, take(spot, 2 + (c.age > 1), false), 0, spot, static_cast<u8>(type));
                 if (!urgent && type == want && b.step < data_.match.plan.size() && data_.match.plan[b.step] == want) b.step++;
@@ -221,6 +225,7 @@ void Sim::think(Brain& b) {
     const auto spare = [&](const Amounts& cost, i32 keep) { for (size_t r = 0; r < kResources; r++) if (c.whole(static_cast<Resource>(r)) < cost[r] + (cost[r] ? goal[r] * keep / 100 : 0)) return false; return true; };
     if (garage && !garage->queue && fleet < level.rovers && spare(data_.colony.roverCost, moreRovers ? 0 : 100)) order(CommandType::Train, {}, garage->id);
     if (dronePad && !dronePad->queue && !thin && !saving && drones < std::min(level.drones, data_.colony.droneMost) && spare(data_.colony.droneCost, 100)) order(CommandType::Train, {}, dronePad->id);
+    if (port && !port->queue && !saving && c.people >= crew + 2 && boatRoom(*port) > 0 && spare(data_.colony.boatCost, 100)) order(CommandType::Train, {}, port->id);
     if (c.tech < 0) {
         const bool owed = ahead && c.techCount() < ahead->techs;
         for (size_t i = 0; i < data_.techs.size(); i++) if (canResearch(me, i) == Blocked::No && spare(data_.techs[i].cost, owed ? 0 : 100)) { order(CommandType::Research, {}, static_cast<u32>(i)); break; }

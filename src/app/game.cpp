@@ -24,7 +24,7 @@ Game::Game(const std::string& dataDir, u64 seed, i32 rovers, Mode mode, const st
 }
 
 void Game::issue(Command c) {
-    if (c.type == CommandType::Plant) {} // heard once a stroke
+    if (c.type == CommandType::Plant || c.type == CommandType::Road) {} // heard once a stroke
     else if (c.type == CommandType::Place) hear(Sound::Place, 0.7f);
     else if (c.type == CommandType::Demolish) hear(Sound::Unload, 0.7f);
     else if (!c.units.empty()) hear(Sound::Order, 0.5f);
@@ -144,6 +144,7 @@ void Game::handle(const SDL_Event& e) {
         if (sim_.hasColony()) {
             if (k == SDL_SCANCODE_B) { keys2_ = !keys2_; planting_ = 0; if (!keys2_) placing_ = 0; }
             if (k == SDL_SCANCODE_V) nextPlant();
+            if (k == SDL_SCANCODE_L) startPlanting(kLayRoad);
             if (k == SDL_SCANCODE_R && placing_) turn_ = (turn_ + 1) & 3;
             if ((k == SDL_SCANCODE_DELETE || k == SDL_SCANCODE_BACKSPACE) && building_) press(TakeDown);
             if (k == SDL_SCANCODE_I) press(IdleRovers);
@@ -250,7 +251,7 @@ void Game::tickViews() {
         for (const Building& b : sim_.buildings()) plants += b.owner == me_ && b.done && done(sim_.typeOf(b));
         if (plants) say(plants > 1 ? "The atmosphere plants shut down: their crews are free for other work" : "The atmosphere plant shuts down: its crew is free for other work");
     }
-    if (sim_.hasColony()) tickResidents();
+    if (sim_.hasColony()) { tickResidents(); tickBoats(); }
 }
 
 void Game::update(float dt) {
@@ -446,7 +447,7 @@ void Game::render(Renderer& r, bool present) {
     drawLiving(r);
     if (voyage_) { drawMeteors(r); drawVoyage(r); }
     else if (flight_) { drawBase(r); drawFlight(r); drawMeteors(r); }
-    else if (sim_.hasColony()) { drawTown(r); drawBase(r); drawPlanting(r); drawCrews(r); drawResidents(r); drawDrones(r); drawSites(r); drawMeteors(r); }
+    else if (sim_.hasColony()) { drawTown(r); drawBase(r); drawPlanting(r); drawCrews(r); drawResidents(r); drawBoats(r); drawDrones(r); drawSites(r); drawMeteors(r); }
     if (air_.lamps > 0 && !coming()) drawLamps(r);
     if (!coming()) for (size_t i = 0; i < views_.size(); i++) {
         const View& v = views_[i];
@@ -530,7 +531,7 @@ void Game::buildUi(UiCanvas& ui, const RenderStats& st) {
 
     if (showHelp && !progress_ && !info_) {
         std::vector<std::pair<const char*, const char*>> rows = {
-            {"Click / drag box", city_.open() ? "Select trucks" : "Select rovers"}, {"Right-click", "Drive, gather or build there"}, {"B, then a number", "Choose a building"}, {"V", "Plant moss, bushes, trees"}, {"T", "Ages and research"}, {"R / Shift+click", "Turn it / place several"}, {"Delete / I", city_.open() ? "Take down / idle trucks" : "Take down / idle rovers"}, {"W A S D, arrows, edges", "Move the camera"},
+            {"Click / drag box", city_.open() ? "Select trucks" : "Select rovers"}, {"Right-click", "Drive, gather or build there"}, {"B, then a number", "Choose a building"}, {"V", "Plant moss, bushes, trees"}, {"L", "Lay roads, in a city"}, {"T", "Ages and research"}, {"R / Shift+click", "Turn it / place several"}, {"Delete / I", city_.open() ? "Take down / idle trucks" : "Take down / idle rovers"}, {"W A S D, arrows, edges", "Move the camera"},
             {"Scroll or + / -", "Zoom"}, {"Q / E", "Turn the camera"}, {"Ctrl or Option + 1-9", "Save a group"},
             {"1-9 (twice to jump)", "Pick a group"}, {"Double-click / Ctrl+A", "All on screen / all"}, {"Space / X", "Center on / stop"},
             {"F / P / H", "Full screen / speed / help"}, {"Small i, or a supply", "What it is and does"}, {"Right-click a picture", "What the building is"}, {"M, or the speaker", "Sound: full, low, off"}, {"F10 / F5", "Menu / save the game"}};

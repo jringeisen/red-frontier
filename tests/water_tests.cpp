@@ -370,7 +370,7 @@ int main(int argc, char** argv) {
         }},
         {"game: pumps need water, fords are slow, and a building holds a lake back", [] {
             const GameData d = wetData(false);
-            u8 pump = 0, solar = 0; for (size_t i = 1; i < d.buildings.size(); i++) { if (d.buildings[i].atWater) pump = u8(i); if (d.buildings[i].id == "solar") solar = u8(i); }
+            u8 pump = 0, solar = 0; for (size_t i = 1; i < d.buildings.size(); i++) { if (d.buildings[i].atWater && !d.buildings[i].harbour) pump = u8(i); if (d.buildings[i].id == "solar") solar = u8(i); }
             CHECK(pump);
             SimConfig c; c.seed = 6; c.colony = c.sandbox = true;
             Sim s(d, c);

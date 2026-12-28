@@ -53,6 +53,15 @@ std::vector<std::string> Game::factsOf(const BuildingType& t) const {
     return f;
 }
 
+std::vector<std::string> Game::boatFacts(const Building& b) const { // for the card of a marina
+    const ColonyParams& c = sim_.data().colony;
+    const Harbour* h = sim_.harbour(b.id);
+    if (!h) return {};
+    const i32 feeds = sim_.lakeFeeds(h->lake), there = sim_.lakeBoats(h->lake);
+    return {num(h->boats) + " of " + num(c.boatMost) + " boats", num(c.boatFood) + " food/min each", "uses " + num(sim_.typeOf(b).powerUse) + " kW",
+        "lake feeds " + num(feeds) + (feeds == 1 ? " boat, " : " boats, ") + num(there) + " there"};
+}
+
 Game::Card Game::cardFor(int topic) const {
     Card k = cardOf(topic);
     k.title = word(k.title); k.kind = word(k.kind); k.text = word(k.text);
@@ -75,6 +84,13 @@ Game::Card Game::cardOf(int topic) const {
         if (t.dropOff) k.facts.push_back("Rovers can unload here");
         if (t.buildTicks && topic > InfoBuilding) k.facts.push_back("One rover builds it in " + per(t.buildTicks));
         if (t.drones) for (size_t r = 0; r < kResources; r++) if (c.droneCost[r]) k.facts.push_back("A drone costs " + num(c.droneCost[r]) + " " + kLower[r]);
+        if (t.harbour) {
+            k.facts.push_back("Each boat brings " + num(c.boatFood) + " food a minute and needs one more person");
+            std::string price;
+            for (size_t r = 0; r < kResources; r++) if (c.boatCost[r]) price += (price.empty() ? "" : " and ") + num(c.boatCost[r]) + " " + kLower[r];
+            k.facts.push_back("A boat costs " + price);
+            k.facts.push_back("A lake feeds one boat for every " + num(i64(c.boatWater) * (kCellSize / kMetre) * (kCellSize / kMetre)) + " square metres of water");
+        }
         if (t.garage) for (size_t r = 0; r < kResources; r++) if (c.roverCost[r]) k.facts.push_back("A rover costs " + num(c.roverCost[r]) + " " + kLower[r]);
         return k;
     }
@@ -101,7 +117,7 @@ Game::Card Game::cardOf(int topic) const {
         return {"Oxygen", "Colony need", "People breathe it all the time. The number with a sign shows how fast your tanks fill or empty.", IOxygen,
         {"Greenhouses make it from ice", "Domes and greenhouses add room to store it", "Without it people start to die after " + per(c.grace[NOxygen]), "Free for everybody once the air of Mars reaches 100%"}, {}};
     case InfoFood: return {"Food", "Colony need", "Grown in greenhouses. It runs down slowly, so a shortage is easy to miss until it is close.", IFood,
-        {"Greenhouses grow it and store some", "Without it people start to die after " + per(c.grace[NFood])}, {}};
+        {"Greenhouses grow it and store some", "In the City age, boats of a marina bring in fish", "Without it people start to die after " + per(c.grace[NFood])}, {}};
     case InfoPeople: return {"People", "Colony", "The first number is how many live here, the second how many homes you have. They run greenhouses, refineries and labs. New people come by themselves when there is a free home and " + std::string(sim_.breathable() ? "food" : "oxygen") + " to spare.", IPeople,
         {city_.open() ? "Houses and apartments give them homes" : "Habitat domes add homes", "A landing pad brings people faster", sim_.isMatch() ? "First to " + num(d.match.people) + " people wins" : "More people open the next age"}, {}};
     case InfoSky: return {"Day, night, storms, meteors", "Weather", "The sun drives your solar fields, so everything changes at sunset. Dust storms come now and then, and you are warned " + per(d.sky.warning) + " before one arrives.", ISun,
