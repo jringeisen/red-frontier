@@ -244,6 +244,12 @@ void Sim::reroute() {
 // ---- commands -------------------------------------------------------------------
 void Sim::executeColony(const Command& c, const std::vector<size_t>& who) {
     if (c.type <= CommandType::Place) for (size_t i : who) recall(units_[i]);
+    if (c.type == CommandType::Send) {
+        const Building* b = findBuilding(c.object);
+        if (!team_ || !b || b->owner == c.player || !b->done || !typeOf(*b).dropOff || c.building >= kResources) return;
+        for (size_t i : who) if (!flies(units_[i])) { recall(units_[i]); giveHaul(units_[i], b->id, static_cast<Resource>(c.building), false); }
+        return;
+    }
     if (c.type == CommandType::Plant) { plant(c); return; }
     if (c.type == CommandType::Road) { road(c); return; }
     if (c.type == CommandType::Cargo) {
@@ -281,7 +287,7 @@ void Sim::executeColony(const Command& c, const std::vector<size_t>& who) {
         if (d && d->amount > 0 && !d->extractor && explored(c.player, d->pos)) for (size_t i : who) giveGather(units_[i], d->id);
     } else if (c.type == CommandType::Build) {
         const Building* b = findBuilding(c.object);
-        if (b && b->owner == c.player && !b->done) { for (size_t i : who) if (!flies(units_[i])) giveBuild(units_[i], b->id); } // drones go on with what they do
+        if (b && (b->owner == c.player || team_) && !b->done) { for (size_t i : who) if (!flies(units_[i])) giveBuild(units_[i], b->id); } // drones go on with what they do
         else if (b && b->owner == c.player && typeOf(*b).dropOff) for (size_t i : who) { // finished stores: bring the load here
             Unit& u = units_[i];
             if (!u.work.cargo) continue;
@@ -290,6 +296,7 @@ void Sim::executeColony(const Command& c, const std::vector<size_t>& who) {
             u.work.deposit = u.work.building = 0;
             sendTo(u, b->id);
         }
+        else if (b && team_ && typeOf(*b).dropOff) for (size_t i : who) if (!flies(units_[i]) && units_[i].work.cargo) giveHaul(units_[i], b->id, units_[i].work.cargoKind, true); // a present
     } else if (c.type == CommandType::Place) {
         if (c.building == 0 || c.building >= data_.buildings.size()) return;
         const Placing ok = canPlace(c.player, c.building, c.target, false, c.turn & 3);
@@ -312,6 +319,10 @@ void Sim::executeColony(const Command& c, const std::vector<size_t>& who) {
         for (Unit& u : units_) {
             if (u.work.job == Job::Build && u.work.building == id) nextBuild(u);
             else if (u.work.job == Job::Gather && u.work.site == id) bringHome(u);
+            else if (u.work.job == Job::Haul && (u.work.building == id || u.work.site == id)) {
+                const Building* to = u.work.building == id ? storeOf(c.player, u.pos) : findBuilding(u.work.building);
+                if (to) giveHaul(u, to->id, u.work.cargoKind, u.work.phase >= Phase::Home); else goOn(u);
+            }
         }
         buildingsChanged();
     }
@@ -388,11 +399,58 @@ void Sim::sendTo(Unit& u, u32 site) {
 
 void Sim::bringHome(Unit& u) {
     u.work.phase = Phase::Home;
+    if (const Building* best = storeOf(u.owner, u.pos)) sendTo(u, best->id);
+    else u.work.job = Job::None;
+}
+const Building* Sim::storeOf(u8 player, Vec2i near) const {
     const Building* best = nullptr;
     for (const Building& b : buildings_)
-        if (b.done && b.owner == u.owner && typeOf(b).dropOff && (!best || dist2(b.pos, u.pos) < dist2(best->pos, u.pos))) best = &b;
-    if (best) sendTo(u, best->id);
-    else u.work.job = Job::None;
+        if (b.done && b.owner == player && typeOf(b).dropOff && (!best || dist2(b.pos, near) < dist2(best->pos, near))) best = &b;
+    return best;
+}
+
+// ---- helping partners ---------------------------------------------------------------
+void Sim::giveHaul(Unit& u, u32 store, Resource kind, bool asItIs) {
+    Work& w = u.work;
+    if (w.job == Job::None) w.deposit = 0;
+    const Building* own = storeOf(u.owner, u.pos);
+    if (!asItIs && !own) return;
+    if (!asItIs && w.cargo && w.cargoKind != kind) { // that goes into the own stores first, as far as there is room
+        Colony& c = colonies_[u.owner];
+        c.stock[w.cargoKind] += std::min(i64(w.cargo), std::max<i64>(0, c.capacity * kSupply - c.stock[w.cargoKind]) / kSupply) * kSupply;
+        w.cargo = 0;
+    }
+    w.job = Job::Haul;
+    w.building = store;
+    w.cargoKind = kind;
+    w.phase = asItIs || w.cargo >= loadSize(u) ? Phase::Home : Phase::Go;
+    sendTo(u, w.phase == Phase::Home ? store : own->id);
+}
+void Sim::goOn(Unit& u) {
+    u.work.job = Job::Gather;
+    u.work.building = 0;
+    if (u.work.cargo || !u.work.deposit) bringHome(u); else backToDeposit(u);
+}
+void Sim::stepHaul(Unit& u) {
+    Work& w = u.work;
+    const Building* to = findBuilding(w.building);
+    if (!to) { goOn(u); return; }
+    if (w.phase == Phase::Load) {
+        Colony& c = colonies_[u.owner];
+        const i32 take = static_cast<i32>(std::clamp<i64>(c.stock[w.cargoKind] / kSupply, 0, std::max(0, loadSize(u) - w.cargo)));
+        c.stock[w.cargoKind] -= take * kSupply;
+        w.cargo += take;
+        if (!w.cargo) { goOn(u); return; } // nothing left to give
+        w.phase = Phase::Home;
+        sendTo(u, w.building);
+        return;
+    }
+    Colony& c = colonies_[to->owner];
+    const i32 put = static_cast<i32>(std::min<i64>(std::max<i64>(0, c.capacity * kSupply - c.stock[w.cargoKind]) / kSupply, w.cargo));
+    c.stock[w.cargoKind] += put * kSupply;
+    w.cargo -= put;
+    if (put) tell(EventType::Supplied, to->owner, static_cast<u32>(put), static_cast<u8>(w.cargoKind + 4 * u.owner));
+    goOn(u); // what they have no room for comes back
 }
 void Sim::backToDeposit(Unit& u) {
     const Deposit* d = findDeposit(u.work.deposit);
@@ -410,10 +468,13 @@ void Sim::backToDeposit(Unit& u) {
 }
 void Sim::nextBuild(Unit& u) {
     recall(u);
+    const Building* const last = findBuilding(u.work.building);
+    const u8 whose = last ? last->owner : u.owner; // who helps a partner stays until all there is done
     const Building* best = nullptr;
     for (const Building& b : buildings_)
-        if (!b.done && b.owner == u.owner && dist(b.pos, u.pos) < 90 * kMetre && (!best || dist2(b.pos, u.pos) < dist2(best->pos, u.pos))) best = &b;
+        if (!b.done && b.owner == whose && dist(b.pos, u.pos) < 90 * kMetre && (!best || dist2(b.pos, u.pos) < dist2(best->pos, u.pos))) best = &b;
     if (best) { giveBuild(u, best->id); return; }
+    if (whose != u.owner) { goOn(u); return; }
     u.work.building = 0;
     u.work.job = Job::None;
     if (!u.work.deposit) { if (u.state == UnitState::Moving) { u.state = UnitState::Idle; u.speed = 0; u.field.reset(); } return; }
@@ -435,7 +496,7 @@ void Sim::stepWorker(Unit& u) {
         if (atSite(u)) {
             stop();
             w.phase = w.phase == Phase::Go ? Phase::Load : Phase::Unload;
-            w.timer = w.phase == Phase::Unload ? data_.colony.unloadTicks : w.job == Job::Build ? 0 : flies(u) ? data_.colony.droneLoadTicks : data_.colony.loadTicks;
+            w.timer = w.phase == Phase::Unload || w.job == Job::Haul ? data_.colony.unloadTicks : w.job == Job::Build ? 0 : flies(u) ? data_.colony.droneLoadTicks : data_.colony.loadTicks;
         } else if (++w.timer > 2 * kTicksPerSecond) sendTo(u, w.site);
         return;
     }
@@ -455,6 +516,7 @@ void Sim::stepWorker(Unit& u) {
         nextBuild(u);
         return;
     }
+    if (w.job == Job::Haul) { if (--w.timer <= 0) stepHaul(u); return; }
     if (w.phase == Phase::Load) {
         Deposit& d = deposits_[w.deposit - 1];
         if (d.extractor || d.amount <= 0) { // someone else took the last of it
@@ -696,7 +758,7 @@ i32 Sim::loadSize(const Unit& u) const { return flies(u) ? data_.colony.droneLoa
 
 // ---- crews ----------------------------------------------------------------------------
 CrewPose crewPose(const Work& w, i32 person, i32 loadTicks) {
-    if (w.phase != Phase::Load || w.job == Job::None) return {};
+    if (w.phase != Phase::Load || w.job == Job::None || w.job == Job::Haul) return {};
     if (w.job == Job::Build) {
         const i32 out = std::clamp((w.timer - person * 8) * 1000 / (kCrewWalk - 8), 0, 1000);
         return {out, out >= 1000 ? CrewPose::Working : CrewPose::Walking, false};

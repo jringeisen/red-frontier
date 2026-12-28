@@ -165,9 +165,9 @@ void Sim::checkLoaded(const std::vector<i32>& goals) const {
         const Work& w = u.work;
         must(u.id > last && u.type < data_.units.size() && (colonies_.empty() || u.owner < colonies_.size()) && u.state <= UnitState::Moving && inMap(u.pos) && inMap(u.slot) && inMap(u.aim) && inMap(u.rest));
         const bool flies = data_.units[u.type].flies; // drones have no route, and never build
-        must(flies ? goals[i] < 0 && w.job != Job::Build && !u.aiming && !w.boarding : !u.grounded);
+        must(flies ? goals[i] < 0 && w.job != Job::Build && w.job != Job::Haul && !u.aiming && !w.boarding : !u.grounded);
         must(std::abs(i64(u.heading.x)) <= 2 * kDirOne && std::abs(i64(u.heading.y)) <= 2 * kDirOne && goals[i] >= -1 && goals[i] < kCells * kCells && (u.state != UnitState::Moving || flies || goals[i] >= 0));
-        must(w.job <= Job::Build && w.phase <= Phase::Unload && w.cargoKind < kResources && site(w.site) && (!w.deposit || findDeposit(w.deposit)));
+        must(w.job <= Job::Haul && (w.job != Job::Haul || (team_ && findBuilding(w.building))) && w.phase <= Phase::Unload && w.cargoKind < kResources && site(w.site) && (!w.deposit || findDeposit(w.deposit)));
         must(w.job != Job::Gather || w.deposit || w.phase == Phase::Home || w.phase == Phase::Unload);
         last = u.id;
     }

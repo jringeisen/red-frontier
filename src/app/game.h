@@ -32,7 +32,7 @@ inline const char* const kColony[4] = {"Blue colony", "Red colony", "Yellow colo
 inline glm::vec2 halfOf(const BuildingType& t, int turn) { const Vec2i c = t.cells(turn); return glm::vec2(c.x, c.y) * (float(kCellSize) / float(kMetre) / 2); }
 class Game {
 public:
-    enum Action { TakeDown = 100, IdleRovers = 101, Progress = 102, Advance = 103, Train = 104, Rivals = 110, Level = 120, Begin = 130, KeepPlaying = 131, Again = 132, Leave = 133, Volume = 134, Back = 135, MapLess = 136, MapMore = 137, MapRandom = 138, GuideOff = 139, GuideOn = 140, GoalList = 141, CardClose = 151, Tray = 154, MapSize = 155, LandingSkip = 142, LandingRetry, LandingGo, LandingPause, FromEarth, FromLanding, FromMars, VoyagePage, VoyageSkip, PlantKind0 = 160, Cargo0 = 170, Study = 200,
+    enum Action { TakeDown = 100, IdleRovers = 101, Progress = 102, Advance = 103, Train = 104, Rivals = 110, Level = 120, Begin = 130, KeepPlaying = 131, Again = 132, Leave = 133, Volume = 134, Back = 135, MapLess = 136, MapMore = 137, MapRandom = 138, GuideOff = 139, GuideOn = 140, GoalList = 141, CardClose = 151, Tray = 154, MapSize = 155, LandingSkip = 142, LandingRetry, LandingGo, LandingPause, FromEarth, FromLanding, FromMars, VoyagePage, VoyageSkip, PlantKind0 = 160, Cargo0 = 170, Send0 = 174, Study = 200,
         InfoBuilding = 300, InfoTech = 340, InfoIce = 380, InfoRegolith, InfoMetals, InfoPower, InfoOxygen, InfoFood, InfoPeople, InfoSky, InfoRover, InfoSite, InfoAir, InfoMoss, InfoBushes, InfoTrees, InfoDrone, CloseInfo = 399,
         OpenMenu = 500, NewGame, Continue, SharedGame, LoadList, OpenSettings, Resume, SaveNow, QuickSave, ToMain, HostGame, JoinGame, TypeName, TypeAddress, StartShared, PageBack, PageOn, ScrollEdge, FullScreen, DeleteNo, CheckUpdates, AutoUpdates,
         SetVolume = 530, SetLarge = 535, SetLow = 537, Computers = 540, Slot = 550, SlotDelete = 560, SlotDeleteYes = 570, FoundGame = 580 }; // 1..n: choose that building type
@@ -333,6 +333,9 @@ private:
     bool handleScreen(const SDL_Event& e);
     void lookOnMap(glm::vec2 px);
     const Building* shown(u32 id) const { for (const Building& b : shown_) if (b.id == id) return &b; return nullptr; }
+    const Building* partners(u32 id) const { const Building* b = sim_.team() ? sim_.findBuilding(id) : nullptr; return b && b->owner != me_ ? b : nullptr; }
+    void sendSupplies(Resource kind);         // one rover's load, to the partner whose building is chosen
+    std::vector<std::pair<UnitId, u32>> sent_; // rovers just told to go, and when: in a shared game an order takes a moment
     const Building* mine(u32 id) const { const Building* b = sim_.findBuilding(id); return b && b->owner == me_ ? b : nullptr; }
     // sounds.cpp
     float nearness(glm::vec3 p) const;

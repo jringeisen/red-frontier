@@ -232,6 +232,56 @@ int main(int argc, char** argv) {
             CHECK(t.team() && t.hash() == s.hash());
             run(t, 30); run(s, 30); CHECK(t.hash() == s.hash());
         }},
+        {"helping: a rover brings a load to a partner and goes back, and helps to build", [] {
+            SimConfig c = cfg(3, 1); c.humans = 2; c.team = true;
+            const GameData d = sleepy();
+            Sim s(d, c);
+            const auto lander = [&](u8 p) { for (const Building& b : s.buildings()) if (b.owner == p && b.type == 0) return b.id; return 0u; };
+            const auto give = [&](Sim& x, u8 p, UnitId u, u32 to, u8 kind) { Command o; o.tick = x.tick(); o.player = p; o.type = CommandType::Send; o.units = {u}; o.object = to; o.building = kind; x.queue(o); };
+            const auto all = [&](Resource r) { i32 n = 0; for (u8 p = 0; p < 2; p++) n += s.colony(p).whole(r); for (const Unit& u : s.units()) if (u.work.cargoKind == r) n += u.work.cargo; return n; };
+            const UnitId r = of(s, 0)[0];
+            const i32 mine = s.colony(0).whole(Metals), theirs = s.colony(1).whole(Metals), sum = all(Metals), load = s.loadSize(*s.find(r));
+            // Nonsense does nothing: to oneself, a supply that does not exist, somebody else's rover
+            give(s, 0, r, lander(0), Metals); give(s, 0, r, lander(1), 9); give(s, 1, r, lander(0), Metals); give(s, 0, r, 9999, Metals);
+            run(s, 1); CHECK(s.find(r)->work.job == Job::None);
+            give(s, 0, r, lander(1), Metals);
+            CHECK(until(s, 60, [&] { return s.find(r)->work.cargo == load; }) && s.colony(0).whole(Metals) == mine - load && s.colony(1).whole(Metals) == theirs);
+            // Saved on the way, it still arrives
+            Sim t = Sim::load(d, s.save()); CHECK(t.hash() == s.hash());
+            i32 told = 0; (void)s.takeEvents();
+            CHECK(until(s, 400, [&] { for (const Event& e : s.takeEvents()) if (e.type == EventType::Supplied) { CHECK(e.player == 1 && e.detail == Metals); told += i32(e.object); } return s.colony(1).whole(Metals) == theirs + load; }));
+            for (const Event& e : s.takeEvents()) if (e.type == EventType::Supplied) told += i32(e.object);
+            CHECK(told == load && all(Metals) == sum);
+            while (t.tick() < s.tick()) t.step();
+            CHECK(t.hash() == s.hash());
+            CHECK(until(s, 400, [&] { return s.find(r)->work.job == Job::None; }) && dist(s.find(r)->pos, home(s, 0)) < 60 * kMetre); // and home again
+            // Helping to build: the partner pays, my rover does the work and drives home
+            const Vec2i there = home(s, 1);
+            u8 stores = 0; for (u8 k = 1; k < d.buildings.size() && !stores; k++) if (d.buildings[k].dropOff) stores = k;
+            for (i32 k = 0; k < 400; k++) { const Vec2i p{there.x + (k % 20 - 10) * 4 * kMetre, there.y + (k / 20 - 10) * 4 * kMetre}; if (s.canPlace(1, stores, p, false, 0) == Placing::Ok) { send(s, 1, CommandType::Place, {}, 0, p, stores); break; } }
+            run(s, 1);
+            u32 site = 0; for (const Building& b : s.buildings()) if (b.owner == 1 && !b.done) site = b.id;
+            CHECK(site);
+            send(s, 0, CommandType::Build, {r}, site);
+            CHECK(until(s, 600, [&] { const Building* b = s.findBuilding(site); return b && b->done; }) && s.findBuilding(site)->owner == 1);
+            CHECK(until(s, 400, [&] { return s.find(r)->work.job == Job::None; }) && dist(s.find(r)->pos, home(s, 0)) < 60 * kMetre);
+            // Taken down while a load is on its way: it goes to the partner's nearest stores instead
+            const i32 before = s.colony(1).whole(Metals);
+            give(s, 0, r, site, Metals);
+            CHECK(until(s, 90, [&] { return s.find(r)->work.cargo == load; }));
+            send(s, 1, CommandType::Demolish, {}, site);
+            CHECK(s.find(r)->work.job == Job::Haul && s.find(r)->work.building == lander(1));
+            const i32 after = s.colony(1).whole(Metals); CHECK(after >= before);
+            CHECK(until(s, 400, [&] { return s.colony(1).whole(Metals) == after + load; }));
+            // Full stores: what does not fit comes back
+            GameData small = d; small.buildings[0].store = theirs + 5;
+            Sim f(small, c); const i32 sum2 = f.colony(0).whole(Metals);
+            give(f, 0, r, lander(1), Metals); run(f, 1);
+            CHECK(until(f, 900, [&] { return f.find(r)->work.job == Job::None; }) && f.colony(1).whole(Metals) == theirs + 5 && f.colony(0).whole(Metals) == sum2 - 5);
+            // In a contest nobody can do either
+            c.team = false; Sim x(d, c); const UnitId q = of(x, 0)[0];
+            give(x, 0, q, lander(1), Metals); run(x, 2); CHECK(x.find(q)->work.job == Job::None);
+        }},
         {"a team of computers: every settlement grows, and the masts are lit once", [] {
             SimConfig c = cfg(4, 2, 2, true); c.team = true;
             Sim s(full(), c);

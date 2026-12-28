@@ -259,6 +259,10 @@ Saves from 0.5.0 on can be loaded, older ones cannot.
 - Everybody works on the same air. People count together: 80 for each settlement is a milestone, and the city wants 120 for each.
 - Anyone can light an old relay mast. It stays lit for all.
 - The panel by the small map shows how many people each settlement has, its chapter, and what it lacks.
+- Send supplies: click a building of a partner, then Ice, Regolith or Metals. Each press sends one rover with one load
+  from your stores. It drives there, unloads and goes back to its work. A rover that is already loaded can also be
+  sent with a right-click on the partner's stores.
+- Help to build: select rovers and right-click a partner's building site. They stay until everything near it is done.
 - If a settlement loses everyone, help always comes again.
 - Computers can fill free places as partners. Matches against computer rivals are for playing alone.
 
@@ -344,7 +348,7 @@ macOS may reserve Ctrl+number for switching desktops; Option+number does the sam
 ctest --test-dir build -j 4
 ```
 
-170 tests, two to five minutes on mains power (macOS can slow them several times over on battery): the launch (30 flights by the computer, 400 by imitation players) and the trip, the landing (flown by the computer on 20 maps, and by 400 clumsy imitation players), rules and repeatability, 500 rovers through a gap, 500 rovers across
+171 tests, two to five minutes on mains power (macOS can slow them several times over on battery): the launch (30 flights by the computer, 400 by imitation players) and the trip, the landing (flown by the computer on 20 maps, and by 400 clumsy imitation players), rules and repeatability, 500 rovers through a gap, 500 rovers across
 30 random maps, crews, gathering, placing, building, power, batteries, needs, weather, meteors and repairs, ages, research, drones,
 camera and selection, a graphics check, sound files and mixing, fog, key sites, every way to win and to lose, fair landings on
 16 maps, whole matches between computer colonies at each difficulty, the air, planting, plants that spread, wild grass, dust and rain, lakes and rivers on 60 maps and in whole matches (nobody may drown or be cut off), pumps, fords, marinas and boats (which may not sail over land), airports, flights and cargo (planes may not fly through the ground), playing on after a win, saving and going on

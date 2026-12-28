@@ -206,7 +206,9 @@ void Game::rightClick(glm::vec2 px) {
     c.units = sel_.ids();
     bool loaded = false;
     for (UnitId id : sel_.ids()) loaded = loaded || sim_.find(id)->work.cargo > 0;
-    if (const Building* b = sim_.findBuilding(buildingUnder(px)); b && b->owner == me_ && (!b->done || (loaded && sim_.typeOf(*b).dropOff))) {
+    bool brings = false; // drones serve their own colony only
+    for (UnitId id : sel_.ids()) brings = brings || (sim_.find(id)->work.cargo > 0 && !sim_.flies(*sim_.find(id)));
+    if (const Building* b = sim_.findBuilding(buildingUnder(px)); b && (b->owner == me_ || sim_.team()) && (!b->done || ((b->owner == me_ ? loaded : brings) && sim_.typeOf(*b).dropOff))) {
         if (!b->done && dronesIn(sel_.ids()) == int(sel_.ids().size())) { toast("Drones cannot build: send rovers"); hear(Sound::Refuse, 0.6f); return; }
         c.type = CommandType::Build; c.object = b->id;
         issue(c);
@@ -510,12 +512,13 @@ void Game::buildUi(UiCanvas& ui, const RenderStats& st) {
         else if (ids.size() == 1 && sim_.find(ids[0])->work.job != Job::None) sub = workText(*sim_.find(ids[0]));
         else if (ids.size() == 1) sub = moving ? drive + ", " + std::to_string(int(speed + .5f)) + " km/h" : drones ? "Waiting for orders" : "Parked";
         else sub = !moving ? "All" + rest0 : !parked ? "All" + driving : std::to_string(moving) + driving + " · " + std::to_string(parked) + rest0;
-        int gather = 0, build = 0;
-        for (UnitId id : ids) { gather += sim_.find(id)->work.job == Job::Gather; build += sim_.find(id)->work.job == Job::Build; }
-        if (ids.size() > 1 && gather + build) {
+        int gather = 0, build = 0, haul = 0;
+        for (UnitId id : ids) { gather += sim_.find(id)->work.job == Job::Gather; build += sim_.find(id)->work.job == Job::Build; haul += sim_.find(id)->work.job == Job::Haul; }
+        if (ids.size() > 1 && gather + build + haul) {
             sub = gather ? std::to_string(gather) + " gathering" : "";
             if (build) sub += (gather ? " · " : "") + std::to_string(build) + " building";
-            if (const int rest = int(ids.size()) - gather - build) sub += " · " + std::to_string(rest) + " without work";
+            if (haul) sub += (gather + build ? " · " : "") + std::to_string(haul) + " helping";
+            if (const int rest = int(ids.size()) - gather - build - haul) sub += " · " + std::to_string(rest) + " without work";
         }
     }
     title = word(title); sub = word(sub);

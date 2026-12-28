@@ -13,7 +13,7 @@ using UnitId = u32;
 
 enum class CommandType : u8 { Move = 1, Stop = 2, Gather = 3, Build = 4, Place = 5, Demolish = 6,
     Advance = 7, Research = 8, Train = 9, Handover = 10,
-    Plant = 11, Road = 12, Cargo = 13 }; // target: where, building: which PlantKind. Road: building 1 lays a square of road, 0 takes it up. Cargo: object: which airport, building: which supply its planes bring. Handover: the computer runs this colony from now on, building: how well.
+    Plant = 11, Road = 12, Cargo = 13, Send = 14 }; // Send, in a team: units fetch a load of supply building and bring it to the partner's stores object. target: where, building: which PlantKind. Road: building 1 lays a square of road, 0 takes it up. Cargo: object: which airport, building: which supply its planes bring. Handover: the computer runs this colony from now on, building: how well.
     // next age; object: which research; object: which garage
 struct Command {
     u32 tick = 0;              // executes at the start of this tick (or as soon as possible)
@@ -205,6 +205,10 @@ private:
     void giveGather(Unit& u, u32 deposit);
     void giveBuild(Unit& u, u32 building);
     void nextBuild(Unit& u);
+    void giveHaul(Unit& u, u32 store, Resource kind, bool asItIs); // asItIs: bring what is on board already
+    void stepHaul(Unit& u);
+    void goOn(Unit& u);                       // after helping: back to the deposit, or home
+    const Building* storeOf(u8 player, Vec2i near) const;
     void recall(Unit& u);                     // crew back to the rover
     void stepWeather();
     void stepMeteors();

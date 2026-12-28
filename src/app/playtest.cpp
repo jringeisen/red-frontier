@@ -1944,7 +1944,13 @@ void sharedPart(Player& first, const std::string& data, u64 seed, uint32_t w, ui
     b.guideOn = true; b.camera().lookAt(toMetres(landerOf(0).pos), 70, 0.55f); pb.frames(12);
     pb.click(b.screenPoint(b.sitePoint(landerOf(0).pos) + glm::vec3(0, 2, 0))); pb.frames(3);
     pb.check(b.selectedBuilding() == landerOf(0).id && b.panelsApart() && b.buttonPoint(100).x < 0, "Bob can look at Ann's lander, but not take it down");
-    pb.shot("42b_team"); pb.tap(SDL_SCANCODE_ESCAPE); b.guideOn = false;
+    pb.shot("42b_team");
+    // One press, one rover: Bob sends Ann metals, and both computers see it
+    const auto hauling = [](const Game& g) { int n = 0; for (const Unit& u : g.sim().units()) n += u.owner == 1 && u.work.job == Job::Haul; return n; };
+    pb.click(b.buttonPoint(Game::Send0 + 2)); pb.click(b.buttonPoint(Game::Send0 + 2));
+    pb.check(both(5, [&] { return hauling(a) == 2 && hauling(b) == 2; }), "two presses send two rovers to Ann with metals");
+    pb.frames(2); pb.shot("42c_send");
+    pb.tap(SDL_SCANCODE_ESCAPE); b.guideOn = false;
     b.camera().lookAt(toMetres(landerOf(1).pos), 62, 0.55f); pb.frames(3);
     // Bob plays with the mouse
     const Vec2i home = [&] { for (const Building& o : b.sim().buildings()) if (o.owner == 1 && o.type == 0) return o.pos; return Vec2i{}; }();

@@ -207,6 +207,7 @@ void Game::press(int action) {
         issue(c);
         toast(std::string("Cargo planes will bring ") + kLower[size_t(action - Cargo0)]);
     }
+    if (action >= Send0 && action < Send0 + int(kResources)) sendSupplies(Resource(action - Send0));
     if (action == TakeDown && mine(building_)) {
         Command c; c.type = CommandType::Demolish; c.object = building_;
         issue(c);
@@ -243,6 +244,29 @@ void Game::placeHere(bool again) {
     if (!again) { placing_ = 0; keys2_ = false; }
     check_.age = 9;
 }
+void Game::sendSupplies(Resource kind) {
+    const Building* b = partners(building_);
+    if (!b) return;
+    const Building* to = nullptr; // the stores nearest to the building that was clicked
+    for (const Building& o : sim_.buildings()) if (o.owner == b->owner && o.done && sim_.typeOf(o).dropOff && (!to || dist2(o.pos, b->pos) < dist2(to->pos, b->pos))) to = &o;
+    const auto no = [&](const std::string& why) { toast(why); hear(Sound::Refuse, 0.6f); };
+    std::erase_if(sent_, [&](const auto& s) { return sim_.tick() > s.second + 2 * kTicksPerSecond; });
+    if (!to) return;
+    if (sim_.colony(me_).whole(kind) < 1) { no(std::string("You have no ") + kLower[kind] + " to send"); return; }
+    if (sim_.colony(b->owner).whole(kind) >= sim_.colony(b->owner).capacity) { no(colonyName(b->owner) + " has no room for more " + kLower[kind]); return; }
+    // The nearest rover, idle and empty ones first
+    const Unit* best = nullptr; i64 least = 0;
+    for (const Unit& u : sim_.units()) {
+        if (u.owner != me_ || sim_.flies(u) || u.work.job == Job::Haul || std::any_of(sent_.begin(), sent_.end(), [&](const auto& s) { return s.first == u.id; })) continue;
+        const i64 far = dist(u.pos, to->pos) + i64(kMetre) * ((u.work.job == Job::Build ? 4000 : u.work.job == Job::Gather || u.state == UnitState::Moving ? 1000 : 0) + (u.work.cargo ? 2000 : 0));
+        if (!best || far < least) { best = &u; least = far; }
+    }
+    if (!best) { no("All your rovers are already bringing supplies"); return; }
+    sent_.emplace_back(best->id, sim_.tick());
+    Command c; c.type = CommandType::Send; c.object = to->id; c.building = u8(kind); c.units = {best->id};
+    issue(c);
+    toast(std::string("A rover takes ") + num(std::min(sim_.colony(me_).whole(kind), sim_.loadSize(*best))) + " " + kLower[kind] + " to " + colonyName(b->owner));
+}
 void Game::readEvents() {
     if (!sim_.hasColony()) return;
     for (const Event& e : sim_.takeEvents()) {
@@ -263,6 +287,7 @@ void Game::readEvents() {
         case EventType::AgeReached: say("Welcome to the " + sim_.data().ages[e.detail].name + " age"); chapterBegins(e.detail); break;
         case EventType::TechDone: say(sim_.data().techs[e.object].name + ": " + sim_.data().techs[e.object].about); break;
         case EventType::RoverBuilt: say(sim_.data().units[e.detail].flies ? "A new drone is ready" : "A new rover is ready"); break;
+        case EventType::Supplied: if (e.player == me_) say(colonyName(u8(e.detail / 4)) + " has sent you " + num(i32(e.object)) + " " + kLower[e.detail % 4]); break;
         case EventType::PlaneCame: if (b && e.detail) say(num(e.detail) + (e.detail == 1 ? " new person has" : " new people have") + " arrived by plane"); break;
         case EventType::BoatBuilt: say("A new boat is ready: it goes fishing by itself"); break;
         case EventType::Damaged: if (b) say("A meteor has hit: " + nameOf(sim_.typeOf(*b)) + ". Select rovers and right-click it to repair it", true); break;
@@ -416,6 +441,13 @@ std::string Game::workText(const Unit& u) const {
     if (w.boarding) return "Waiting for the crew to get in";
     const std::string load = w.cargo ? ", " + num(w.cargo) + " " + kLower[w.cargoKind] + " on board" : "";
     if (w.job == Job::Build) { const Building* b = sim_.findBuilding(w.building); return (w.phase == Phase::Load ? "Building: " : "Driving to build: ") + (b ? nameOf(sim_.typeOf(*b)) : "") + load; }
+    if (w.job == Job::Haul) {
+        const Building* b = sim_.findBuilding(w.building);
+        const std::string who = b ? colonyName(b->owner) : "";
+        return w.phase == Phase::Go ? std::string("Fetching ") + kLower[w.cargoKind] + " for " + who : w.phase == Phase::Load ? std::string("Loading ") + kLower[w.cargoKind] + " for " + who
+             : w.phase == Phase::Home ? "Bringing " + who + " " + num(w.cargo) + " " + kLower[w.cargoKind] : "Unloading for " + who;
+    }
+    if (!w.deposit && !w.cargo) return "Driving home";
     const Deposit* d = sim_.findDeposit(w.deposit);
     const std::string kind = d ? kLower[d->kind] : "";
     if (w.phase == Phase::Unload && w.timer > 0 && sim_.colony(u.owner).whole(w.cargoKind) >= sim_.colony(u.owner).capacity) return "Waiting: the stores are full of " + std::string(kLower[w.cargoKind]);
@@ -473,7 +505,9 @@ float Game::drawSiteCard(UiCanvas& ui) {
     }
     const bool keys = b && b->owner == me_ && b->type != 0;
     const auto over = [&](const Rect& q) { return mouse_.x >= q.x && mouse_.x < q.x + q.w && mouse_.y >= q.y && mouse_.y < q.y + q.h; };
-    const float h = (54 + 15 * float(lines.size()) + (keys ? 26 : 0)) * s, y = size_.y - pad - h;
+    const bool give = b && partners(b->id);
+    if (give) { const Colony& c = sim_.colony(b->owner); lines = {"They have " + num(c.whole(Ice)) + " ice · " + num(c.whole(Regolith)) + " regolith · " + num(c.whole(Metals)) + " metals"}; }
+    const float h = (54 + 15 * float(lines.size()) + (keys || give ? 26 : 0)) * s, y = size_.y - pad - h;
     ui.panel(x, y, w, h, s, 0.90f, kAccent, true);
     panels_.push_back({x, y, w, h});
     if (d) {
@@ -492,6 +526,18 @@ float Game::drawSiteCard(UiCanvas& ui) {
         bool bad = false;
         const std::string st = "  ·  " + word(stateText(*b, sim_, bad));
         ui.text(after, y + 30 * s, std::min(13.5f * s, 13.5f * s * (x + w - 12 * s - after) / std::max(1.f, ui.textWidth(13.5f * s, st))), bad ? kBad : kDim, st);
+        ui.text(tx, y + 48 * s, std::min(12.5f * s, 12.5f * s * (x + w - 10 * s - tx) / std::max(1.f, ui.textWidth(12.5f * s, lines[0]))), kDim, lines[0]);
+        ui.text(x + 10 * s, y + h - 22.5f * s, 12.5f * s, kDim, "Send a load:");
+        float cx = x + 88 * s;
+        for (size_t r = 0; r < kResources; r++) { // one rover each time
+            const Rect e{cx, y + h - 26 * s, (r == 1 ? 76 : r ? 68 : 54) * s, 20 * s};
+            const bool some = sim_.colony(me_).whole(Resource(r)) > 0;
+            ui.button(e.x, e.y, e.w, e.h, s, some ? rgba(0x1f7a62, 0.95f) : rgba(0x2b1b15, 0.95f), over(e));
+            ui.icon(IIce + int(r), e.x + 2 * s, e.y + 2 * s, 16 * s);
+            ui.text(e.x + 20 * s, e.y + 3.5f * s, 12 * s, some ? kText : kDim, kNames[r]);
+            buttons_.push_back({e, Send0 + int(r)});
+            cx += e.w + 3 * s;
+        }
         return h;
     }
     if (b->owner != me_) { // rivals keep the rest to themselves
@@ -734,6 +780,11 @@ void Game::buildBaseUi(UiCanvas& ui) {
     else if (!sel_.ids().empty() && mine(hoverBuilding_) && !mine(hoverBuilding_)->done) hint = dronesIn(sel_.ids()) == int(sel_.ids().size()) ? "Drones cannot build: send rovers" : mine(hoverBuilding_)->hurt ? "Right-click to repair" : "Right-click to help build";
     else if (!sel_.ids().empty() && mine(hoverBuilding_) && sim_.typeOf(*mine(hoverBuilding_)).dropOff) {
         for (UnitId id : sel_.ids()) if (sim_.find(id)->work.cargo) { hint = "Right-click to unload here"; break; }
+    }
+    else if (const Building* p = !sel_.ids().empty() ? partners(hoverBuilding_) : nullptr; p && dronesIn(sel_.ids()) < int(sel_.ids().size())) {
+        bool loaded = false;
+        for (UnitId id : sel_.ids()) loaded = loaded || (!sim_.flies(*sim_.find(id)) && sim_.find(id)->work.cargo);
+        hint = !p->done ? "Right-click to help " + colonyName(p->owner) + " build" : loaded && sim_.typeOf(*p).dropOff ? "Right-click to give this load to " + colonyName(p->owner) : "Click it to send supplies to " + colonyName(p->owner);
     }
     bool bad = true;
     if (const std::string why = word(ghostOn_ && check_.ok != Placing::Ok ? reason(check_.ok, sim_, placing_, me_) : plantNote(bad)); !why.empty()) {

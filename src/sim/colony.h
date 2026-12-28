@@ -80,7 +80,8 @@ enum class EventType : u8 { Refused, Finished, DepositEmpty, Arrived, Lost, Lack
     SiteTaken, SiteLost, HoldsAll, ColonyOut, GameOver,
     StageReached, RainSoon, RainBegan, RainOver, WaterCame,
     BoatBuilt,
-    PlaneCame }; // for everyone too. WaterCame: object 0 the first lake, 1 the first river. object: which stage; PlaneCame: object: the airport, detail: how many people. 1 for the first rain ever. detail: thunder. SiteTaken, SiteLost: object: site. GameOver: player is the winner, detail how
+    PlaneCame, Supplied }; // for everyone too. WaterCame: object 0 the first lake, 1 the first river. object: which stage; PlaneCame: object: the airport, detail: how many people. 1 for the first rain ever. detail: thunder. SiteTaken, SiteLost: object: site. GameOver: player is the winner, detail how
+// Supplied: a partner's rover has unloaded. player: who got it; object: how much; detail: which supply + 4 * the sender
 constexpr u8 kNobody = 255;
 constexpr bool forEveryone(EventType t) { return (t >= EventType::StormSoon && t <= EventType::MeteorFell) || (t >= EventType::StageReached && t <= EventType::WaterCame); }
 struct KeySite { Vec2i pos; u8 owner = kNobody, claimant = kNobody; i32 claim = 0; }; // claim: steps the claimant has gathered
@@ -89,7 +90,7 @@ struct Result { Win how = Win::None; u8 winner = kNobody; u32 tick = 0; };
 struct Brain { u8 player = 0, level = 0; u32 step = 0, wait = 0, scouted = 0, sent = 0; u64 rng = 0; u32 full = 0; }; // a computer-run colony; full: no room was found, look again then; step in the plan, next times to build, scout and send rovers to key sites
 struct Event { EventType type; u8 player; u32 object; u8 detail; };
 
-enum class Job : u8 { None, Gather, Build };
+enum class Job : u8 { None, Gather, Build, Haul }; // Haul: a load from the own stores (Go, Load) to a partner's (Home, Unload)
 enum class Phase : u8 { Go, Load, Home, Unload };
 struct Work {
     Job job = Job::None;

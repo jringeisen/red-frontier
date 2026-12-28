@@ -34,6 +34,7 @@ void Game::hearEvent(const Event& e) {
     switch (e.type) {
     case EventType::Refused: hear(Sound::Refuse, 0.6f); break;
     case EventType::Finished: hear(Sound::Built, 0.6f); break;
+    case EventType::Supplied: if (e.player == me_) hear(Sound::Arrived, 0.6f); break;
     case EventType::PlaneCame: if (e.detail) hear(Sound::Arrived, 0.6f); break;
     case EventType::Arrived: hear(Sound::Arrived, 0.6f); break;
     case EventType::Lost: hear(Sound::Lost, 0.8f); break;
