@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <glm/gtc/constants.hpp>
+#include <glm/gtx/quaternion.hpp>
 #include <tuple>
 
 namespace rf {
@@ -323,7 +324,11 @@ void Game::drawBase(Renderer& r) {
         // Rich piles look bigger
         const float rich = std::clamp(1 + 0.12f * std::log2(float(d.full) / float(sim_.data().colony.nearAmount)), 0.9f, 1.4f);
         const float left = rich * (0.45f + 0.55f * std::sqrt(float(d.amount) / float(d.full)));
-        r.models.push_back({depositModel_[d.kind], p, turned(int(d.id)), glm::vec3(1), left, 800, true, true});
+        // It lies along the slope, so that no edge hangs in the air
+        const float far = 3.5f * left, dx = ground_.height(p.x - far, p.z) - ground_.height(p.x + far, p.z), dz = ground_.height(p.x, p.z - far) - ground_.height(p.x, p.z + far);
+        const glm::vec4 yaw = turned(int(d.id));
+        const glm::quat lie = glm::rotation(glm::vec3(0, 1, 0), glm::normalize(glm::vec3(dx, 2 * far, dz))) * glm::quat(yaw.w, yaw.x, yaw.y, yaw.z);
+        r.models.push_back({depositModel_[d.kind], p, {lie.x, lie.y, lie.z, lie.w}, glm::vec3(1), left, 800, true, true});
         if (d.id == deposit_ || d.id == hoverDeposit_) ring(r.decals, p, 6, wide(p, 0.26f, 2.6f), d.id == deposit_ ? pick : hover);
     }
     if (flight_) return; // nobody has landed yet

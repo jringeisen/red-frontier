@@ -10,7 +10,7 @@ R = random.Random(41)
 mat("kerb", (0.36, 0.355, 0.34), 0.9, 0, 0, "concrete"); mat("stone", (0.50, 0.455, 0.37), 0.88, 0, 0, "stucco"); mat("stonepale", (0.56, 0.53, 0.46), 0.85, 0, 0, "concrete"); mat("plaster", (0.60, 0.575, 0.52), 0.9, 0, 0, "stucco"); mat("render", (0.33, 0.36, 0.365), 0.9, 0, 0, "stucco")
 mat("tile", (0.27, 0.115, 0.07), 0.85, 0, 0, "slate"); mat("ribbarn", (0.24, 0.045, 0.035), 0.65, 0, 0, "ribs"); mat("asphalt", (0.075, 0.075, 0.078), 0.95, 0, 0, "soil"); mat("gritroof", (0.17, 0.168, 0.16), 0.97, 0, 0, "soil"); mat("pebbles", (0.27, 0.26, 0.24), 0.97, 0, 0, "soil")
 mat("patina", (0.17, 0.33, 0.275), 0.65, 0.1, 0, "round"); mat("zinc", (0.42, 0.44, 0.45), 0.45, 0.5, 0, "round"); mat("skylight", (0.09, 0.13, 0.155), 0.08); mat("railglass", (0.20, 0.27, 0.28), 0.08); mat("hedge", (0.05, 0.085, 0.024), 0.95, 0, 0, "turf"); mat("clock", (0.80, 0.77, 0.68), 0.4, 0, 0.5); mat("black", (0.035, 0.036, 0.04), 0.45)
-mat("leaveswheat", (0.43, 0.30, 0.10), 0.9, 0, 0, "leaves"); mat("wheatbed", (0.30, 0.205, 0.075), 0.97, 0, 0, "soil"); mat("leavesred", (0.42, 0.045, 0.05), 0.8, 0, 0, "leaves"); mat("leavesgold", (0.55, 0.36, 0.05), 0.8, 0, 0, "leaves"); mat("straw", (0.40, 0.29, 0.11), 0.95, 0, 0, "soil"); mat("carglass", (0.02, 0.026, 0.032), 0.05); mat("ore", (0.20, 0.085, 0.05), 0.97, 0, 0, "soil"); mat("cable2", (0.03, 0.03, 0.035), 0.5); mat("porcelain", (0.19, 0.075, 0.05), 0.25)
+mat("leaveswheat", (0.43, 0.30, 0.10), 0.9, 0, 0, "leaves"); mat("leavesear", (0.56, 0.41, 0.17), 0.9, 0, 0, "leaves"); mat("leavescabbage", (0.17, 0.30, 0.13), 0.75, 0, 0, "leaves"); mat("leavesmaize", (0.20, 0.33, 0.05), 0.75, 0, 0, "leaves"); mat("leaveslettuce", (0.34, 0.47, 0.09), 0.75, 0, 0, "leaves"); mat("leavesbeet", (0.20, 0.13, 0.075), 0.75, 0, 0, "leaves"); mat("wheatbed", (0.26, 0.175, 0.062), 0.97, 0, 0, "soil"); mat("leavesred", (0.42, 0.045, 0.05), 0.8, 0, 0, "leaves"); mat("leavesgold", (0.55, 0.36, 0.05), 0.8, 0, 0, "leaves"); mat("straw", (0.40, 0.29, 0.11), 0.95, 0, 0, "soil"); mat("carglass", (0.02, 0.026, 0.032), 0.05); mat("ore", (0.20, 0.085, 0.05), 0.97, 0, 0, "soil"); mat("cable2", (0.03, 0.03, 0.035), 0.5); mat("porcelain", (0.19, 0.075, 0.05), 0.25)
 T = G
 
 # ---- parts --------------------------------------------------------------------------------------------
@@ -190,19 +190,33 @@ def city_lander():
     return p, []
 
 # ---- farm ---------------------------------------------------------------------------------------------
-def blades(x0, x1, y0, y1, n, z, h, m): # corn, standing close
+def leafy(quads, m, up=1.4): # thin leaves given as strips of points, lit softly from above
     vs, fs, ns = [], [], []
-    for _ in range(n):
-        x, y = R.uniform(x0, x1), y0 + round(R.uniform(0, y1 - y0) / .19) * .19 + R.uniform(-.03, .03); a = R.random() * pi; k = len(vs); w, t = R.uniform(.05, .085), h * R.uniform(.8, 1.12); lx, ly = R.uniform(-.09, .09), R.uniform(-.09, .09); c, s = cos(a) * w, sin(a) * w
-        vs += [(x - c, y - s, z), (x + c, y + s, z), (x + c * 1.5 + lx, y + s * 1.5 + ly, z + t), (x - c * 1.5 + lx, y - s * 1.5 + ly, z + t)]; fs += [(k, k + 1, k + 2, k + 3), (k + 3, k + 2, k + 1, k)]; ns += [Vector((lx * 2, ly * 2, 1)).normalized()] * 4
+    for strip in quads:
+        k = len(vs); vs += [tuple(q) for q in strip]; c = sum(strip, Vector()) / len(strip); ns += [Vector(((q - c).x * 2, (q - c).y * 2, up)).normalized() for q in strip]
+        for i in range(0, len(strip) - 2, 2): fs.append((k + i + 2, k + i + 3, k + i + 1, k + i) if i + 3 < len(strip) else (k + i + 2, k + i + 1, k + i)) # upper side out, or the baked shade makes them black
     o = mesh(vs, fs, M[m]); o.data.normals_split_custom_set_from_vertices(ns); return o
+def wheat(x0, x1, y0, y1, n, z): # ears close together, leaning with the wind
+    tufts = ([], [])
+    for i in range(n):
+        x, y = R.uniform(x0, x1), y0 + round(R.uniform(0, y1 - y0) / .17) * .17 + R.gauss(0, .025); gust = noise.noise(Vector((x * .6, y * .6, 4)))
+        for _ in range(3):
+            a = R.random() * pi; w = R.uniform(.020, .032); d = Vector((.07 + .10 * gust + R.gauss(0, .05), R.gauss(0, .06), R.uniform(.20, .34) + .05 * gust)); e = Vector((x + R.gauss(0, .03), y + R.gauss(0, .03), z)); q = Vector((cos(a) * w, sin(a) * w, 0)); tufts[i % 3 == 0].append([e + q, e - q, e + d])
+    return [leafy(tufts[0], "leaveswheat"), leafy(tufts[1], "leavesear")]
+def plant(x, y, z, n, long, wide, lift, bend): # leaves in a rosette, each one bent over at its middle
+    turn = R.random() * 6.28; size = R.uniform(.82, 1.15); q = []
+    for i in range(n):
+        a = turn + i * 2.4 + R.uniform(-.2, .2); u = lift + (1 - i / n) * .15 - i % 2 * .25; l = long * size * R.uniform(.85, 1.15); d, s = Vector((cos(a), sin(a), 0)), Vector((-sin(a), cos(a), 0)) * wide * size; c = Vector((x, y, z))
+        m = c + d * l * .55 * cos(u) + Vector((0, 0, l * .55 * sin(u))); e = m + d * l * .45 * cos(u - bend) + Vector((0, 0, l * .45 * sin(u - bend))); q.append([c - s * .25, c + s * .25, m - s, m + s, e])
+    return q
 def city_greenhouse():
     p = [b(-5.5, 5.5, -5.5, 5.5, -2.0, T - .03, M["kerb"], .05), b(-5.25, 5.25, -5.25, 5.25, T - .06, T, M["turf"]), b(-5.0, -1.4, .75, 5.0, T - .05, T + .02, M["pebbles"]), b(-1.25, 5.0, -5.0, 5.0, T - .05, T + .09, M["earth"])]
-    for i in range(11): p.append(b(-1.1, 4.85, -4.62 + i * .19 * 2.2 - .07, -4.62 + i * .19 * 2.2 + .07, T + .05, T + .14, M["wheatbed"]))
-    p += [b(-1.1, 4.85, -4.85, -.30, T + .05, T + .36, M["wheatbed"]), blades(-1.15, 4.9, -4.9, -.25, 1500, T + .22, .52, "leaveswheat")]
-    for i in range(7): # rows of vegetables on ridges
-        y = .55 + i * .66; p.append(b(-1.1, 4.85, y - .17, y + .17, T + .05, T + .17, M["earth"], .04))
-        for k in range(14): x = -.85 + k * .425; p.append(leafage((x, y, T + (.30 if i % 3 else .40)), 13, .15, M["leavesfresh" if i % 3 else "leavescrop"], .22, .7 if i % 3 else 1.2, .25))
+    p += [b(-1.1, 4.85, -4.85, -.30, T + .05, T + .40, M["wheatbed"], .03)] + wheat(-1.12, 4.87, -4.87, -.28, 1500, T + .36)
+    cabbage, maize = (13, .34, .115, .95, .9, "leavescabbage"), (9, .74, .050, 1.35, 1.0, "leavesmaize"); kinds = [cabbage, cabbage, maize, maize, (13, .27, .100, .85, .6, "leaveslettuce"), (12, .28, .085, .95, .7, "leavesbeet"), cabbage]
+    for i, (n, long, wide, lift, bend, m) in enumerate(kinds): # rows of vegetables on ridges: cabbage, maize, lettuce, beet
+        y = .55 + i * .66; p += [b(-1.1, 4.85, y - .20, y + .20, T + .05, T + .15, M["earth"], .045)]; near = .27 if m == "leavesmaize" else .39; q = []
+        for k in range(int(5.8 / near)): q += plant(-.95 + k * near + R.gauss(0, .02), y + R.gauss(0, .02), T + .14, n, long, wide, lift, bend)
+        p.append(leafy(q, m))
     # The barn of painted sheet steel, its gate and loft
     x0, x1, y0, y1, e = -5.1, -1.6, -4.5, .6, T + 2.95; cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
     p += walls(x0, x1, y0, y1, T + .3, e, "ribbarn", {"+x": [(-1.9, -1.1, T + 1.3, T + 2.2), (.6, 1.4, T + 1.3, T + 2.2)], "-x": [(-.4, .4, T + 1.3, T + 2.2)]}) + [b(x0 - .05, x1 + .05, y0 - .05, y1 + .05, T - .1, T + .34, M["stonepale"], .012)] + spin(roof(3.5, 5.1, 1.75, "ribgrey", "ribbarn", .30, .25, "timber"), 0, cx, cy, e)
@@ -292,5 +306,5 @@ def street_lamp(): # its arm reaches out along -Y, over the street
     return [cyl(.12, 1.0, (0, 0, .15), M["steel"], "Z", 10), cyl(.07, 4.5, (0, 0, 2.6), M["steel"], "Z", 8, 0, .045)] + [rod(u, v, .036, M["steel"], 6) for u, v in (((0, 0, 4.8), (0, -.35, 5.02)), ((0, -.35, 5.02), (0, -.95, 5.08)))] + [box((.24, .66, .07), (0, -1.22, 5.08), M["black"], .02), box((.17, .50, .02), (0, -1.24, 5.038), M["lampwarm"], 0), box((.13, .07, .34), (0, .06, 1.1), M["grey"], .01)], []
 mat("zincflat", (0.36, 0.37, 0.38), 0.5, 0.4, 0, "panel"); M["teamcar"] = material("team", (0.9, 0.35, 0.08), 0.3)
 
-ALL = ["home_villas", "home_flats", "city_lander", "city_greenhouse", "city_storage", "city_battery", "city_refinery", "city_garage", "city_lab", "street_lamp"]
+ALL = ["home_villas", "home_flats", "city_lander", "city_storage", "city_battery", "city_refinery", "city_garage", "city_lab", "street_lamp", "city_greenhouse"]
 if only != ["library"]: build(only or ALL, (PRE + "/" if only else OUT) + "town.glb")

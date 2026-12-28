@@ -54,7 +54,7 @@ static void append(MeshData& out, const cgltf_node& node, float joint) {
             const size_t cut = name.find('@');
             team = name.substr(0, cut) == "team";
             if (cut != std::string::npos) {
-                static const char* const skins[] = {"panel", "ribs", "concrete", "brick", "stucco", "slate", "paving", "round", "window", "turf", "leaves", "soil", "cells", "sand", "foil", "scorch", "worn", "cloth"}; // from 1, as in mesh.frag
+                static const char* const skins[] = {"panel", "ribs", "concrete", "brick", "stucco", "slate", "paving", "round", "window", "turf", "leaves", "soil", "cells", "sand", "foil", "scorch", "worn", "cloth", "rock", "grit", "ice"}; // from 1, as in mesh.frag
                 for (size_t k = 0; k < std::size(skins); k++) if (name.substr(cut + 1) == skins[k]) skin = static_cast<uint8_t>(k + 1);
                 if (!skin) fatal("Unknown surface: " + name);
             }
@@ -118,7 +118,7 @@ void Renderer::loadModels(const std::string& dir) {
         plant_[v][l] = upload(m);
     }
     cgltf_free(plants);
-    for (const char* file : {"real.glb", "base.glb", "town.glb", "port.glb", "buildings.glb", "earth.glb", "drone.glb", "pump.glb", "city.glb", "modern.glb", "marina.glb", "airport.glb"}) {
+    for (const char* file : {"outdoors.glb", "real.glb", "base.glb", "town.glb", "port.glb", "buildings.glb", "earth.glb", "drone.glb", "pump.glb", "city.glb", "modern.glb", "marina.glb", "airport.glb"}) {
     cgltf_data* base = open(file);
     for (size_t n = 0; n < base->nodes_count; n++) {
         const std::string name = base->nodes[n].name ? base->nodes[n].name : "";
