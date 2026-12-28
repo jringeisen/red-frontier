@@ -244,7 +244,12 @@ void Game::tickViews() {
         else if (sim_.hasColony()) tickCrew(i);
     }
     if (sim_.hasColony()) { refreshShown(); seePlants(); }
-    if (sim_.hasColony() && sim_.data().climate.on() && city_.look(sim_.air(), sim_.tick())) say("The air can be breathed! Oxygen is free, and the base becomes a city, with houses, farms, paved roads and dump trucks");
+    if (sim_.hasColony() && sim_.data().climate.on() && city_.look(sim_.air(), sim_.tick())) {
+        say("The air can be breathed! Oxygen is free, and the base becomes a city. A new age can begin (T)");
+        int plants = 0;
+        for (const Building& b : sim_.buildings()) plants += b.owner == me_ && b.done && done(sim_.typeOf(b));
+        if (plants) say(plants > 1 ? "The atmosphere plants shut down: their crews are free for other work" : "The atmosphere plant shuts down: its crew is free for other work");
+    }
     if (sim_.hasColony()) tickResidents();
 }
 

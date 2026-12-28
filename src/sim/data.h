@@ -37,14 +37,14 @@ struct BuildingType {
     Amounts cost{}, make{}, use{}; // make and use per minute
     bool dropOff = false, onIce = false, garage = false, lab = false, drones = false, atWater = false; // garage builds rovers, drones builds drones
 };
-enum Perk : u8 { PSolar, PBattery, PLoad, PSpeed, PFood, PBuild, POxygen, PMining, PStorm, PSeals, kPerks };
+enum Perk : u8 { PSolar, PBattery, PLoad, PSpeed, PFood, PBuild, POxygen, PMining, PStorm, PSeals, PHousing, PArrive, kPerks }; // new ones at the end: they are part of a saved game
 struct TechType {
     std::string id, name, about, info;
     i32 age = 0, ticks = 0, percent = 0, after = -1; // after: index of the research needed first
     Perk effect = PSolar;
     Amounts cost{};
 };
-struct AgeType { std::string id, name; Amounts cost{}; i32 ticks = 0, buildings = 0, people = 0, techs = 0; };
+struct AgeType { std::string id, name; Amounts cost{}; i32 ticks = 0, buildings = 0, people = 0, techs = 0, air = 0; }; // air: per mille of breathable
 enum Need : u8 { NOxygen, NWater, NFood, NWarmth, kNeeds };
 struct SkyParams { // dayTicks 0: always afternoon, never a storm
     i32 dayTicks = 0, sunTicks = 0, startTicks = 0, firstStorm = 0, gapMin = 0, gapMax = 0, stormMin = 0, stormMax = 0, warning = 0, solarPct = 100, speedPct = 100;
@@ -108,5 +108,6 @@ struct GameData {
                           const std::string& agesIni = "", const std::string& techIni = "", const std::string& matchIni = "", const std::string& climateIni = "");
     static GameData load(const std::string& dataDir);
     u64 digest(bool numbers) const; // equal for equal rules. Without numbers: only the lists and the maps, which a saved game needs
+    bool opens(u64 rules) const;    // a game saved under rules with this digest(false), also those of version 0.5.0
 };
 } // namespace rf

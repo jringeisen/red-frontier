@@ -37,6 +37,7 @@ void Game::infoDot(UiCanvas& ui, float x, float y, int topic, float z) {
 }
 std::vector<std::string> Game::factsOf(const BuildingType& t) const {
     std::vector<std::string> f;
+    if (done(t)) return {"its " + num(t.crew) + " crew are free", "uses nothing any more"};
     for (size_t r = 0; r < kResources; r++) if (t.use[r]) f.push_back("uses " + num(t.use[r]) + " " + kLower[r] + "/min");
     for (size_t r = 0; r < kResources; r++) if (t.make[r]) f.push_back("makes " + num(t.make[r]) + " " + kLower[r] + "/min");
     if (t.oxygenMake) f.push_back("makes " + num(t.oxygenMake) + " oxygen/min");
@@ -47,7 +48,7 @@ std::vector<std::string> Game::factsOf(const BuildingType& t) const {
     if (t.heat) f.push_back("+" + num(t.heat) + " kW at night");
     if (t.powerMake) f.push_back("makes " + num(t.powerMake) + " kW");
     if (t.powerUse) f.push_back("uses " + num(t.powerUse) + " kW");
-    if (t.housing) f.push_back("homes for " + num(t.housing));
+    if (t.housing) f.push_back("homes for " + num(sim_.beds(me_, t)));
     if (t.store) f.push_back("stores " + num(t.store));
     return f;
 }
@@ -70,7 +71,7 @@ Game::Card Game::cardOf(int topic) const {
         for (std::string f : factsOf(t)) { f[0] = char(std::toupper(static_cast<unsigned char>(f[0]))); k.facts.push_back(f); }
         if (t.oxygenStore) k.facts.push_back("Stores " + num(t.oxygenStore) + " oxygen");
         if (t.foodStore) k.facts.push_back("Stores " + num(t.foodStore) + " food");
-        if (t.crew) k.facts.push_back("Needs " + num(t.crew) + " people to work");
+        if (t.crew && !done(t)) k.facts.push_back("Needs " + num(t.crew) + " people to work");
         if (t.dropOff) k.facts.push_back("Rovers can unload here");
         if (t.buildTicks && topic > InfoBuilding) k.facts.push_back("One rover builds it in " + per(t.buildTicks));
         if (t.drones) for (size_t r = 0; r < kResources; r++) if (c.droneCost[r]) k.facts.push_back("A drone costs " + num(c.droneCost[r]) + " " + kLower[r]);
@@ -81,6 +82,7 @@ Game::Card Game::cardOf(int topic) const {
         const TechType& t = d.techs[size_t(topic - InfoTech)];
         k = {t.name, "Research, " + d.ages[size_t(t.age)].name + " age", t.info.empty() ? t.about + "." : t.info, IResearch, {t.about}, t.cost};
         k.facts.push_back("Takes " + per(t.ticks) + " in a lab at full power");
+        if (d.ages[size_t(t.age)].air) k.facts.push_back("That age opens once the air can be breathed");
         if (t.after >= 0) k.facts.push_back("Study " + d.techs[size_t(t.after)].name + " first");
         k.facts.push_back("Works for the whole colony, for good");
         return k;

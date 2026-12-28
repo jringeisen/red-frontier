@@ -81,6 +81,7 @@ public:
     float greenShare() const;                 // 0 to 1: how alive the planet looks
     int firstStep() const { return guideStep(); }
     size_t painted(int what) const { size_t n = 0; for (size_t i = size_t(what); i < town_.size(); i += 4) n += town_[i] > 128; return n; } // square metres: 0 trodden, 1 paved, 2 green, 3 burnt
+    bool endFits() const { return endFits_; }
     const std::string& lastMessage() const { static const std::string none; return messages_.empty() ? none : messages_.back().text; }
     // Matches (match.cpp)
     Screen screen() const { return screen_; }
@@ -365,6 +366,7 @@ private:
     void initModern(const Renderer& r);
     float bodyOf(const Building& b) const;
     std::string nameOf(const BuildingType& t) const;
+    bool done(const BuildingType& t) const;      // an atmosphere plant whose work is over
     std::string aboutOf(const BuildingType& t) const;
     std::string storyOf(const BuildingType& t) const;
     int iconOf(const BuildingType& t) const;
@@ -453,6 +455,7 @@ private:
     size_t sownOut_ = 0;                      // in a shared match: so many of them, from the front, are on their way to the host
     u64 townFor_ = 0;
     Marker burst_{{}, 99};                    // the last strike
+    bool endFits_ = true;                     // the words on the end screen stay inside it
     bool seenAges_ = false;                   // the panel of ages has been opened
     struct Bit { glm::vec3 pos, vel; glm::vec4 rot; float age, size; };
     std::vector<Bit> bits_;                   // stones thrown up by a meteor

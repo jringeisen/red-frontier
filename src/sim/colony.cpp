@@ -17,7 +17,7 @@ size_t Sim::foundColony(u64 seed) {
     c.oxygen = data_.colony.startOxygen * kSupply;
     c.people = data_.colony.startPeople;
     c.food = data_.colony.startFood * kSupply;
-    if (sandbox_ && !data_.ages.empty()) c.age = static_cast<u8>(data_.ages.size() - 1);
+    if (sandbox_) while (c.age + 1u < data_.ages.size() && !data_.ages[c.age + 1u].air) c.age++; // the last one that does not wait for the air
     weather_.rng = seed * 0xD1B54A32D192ED03ull + 5;
     if (data_.sky.dayTicks) {
         Rng r{weather_.rng};
@@ -122,6 +122,7 @@ Placing Sim::canPlace(u8 player, u8 type, Vec2i want) const { return canPlace(pl
 Placing Sim::canPlace(u8 player, u8 type, Vec2i want, bool quick) const {
     const BuildingType& t = data_.buildings[type];
     if (t.age > colonies_[player].age) return Placing::Locked;
+    if (t.terraform && breathable()) return Placing::AirDone;
     const Vec2i p = snap(type, want);
     const Block b = footprint(type, p);
     if (b.x < 4 || b.y < 4 || b.x + b.size > kCells - 4 || b.y + b.size > kCells - 4) return Placing::Outside;
@@ -482,12 +483,12 @@ void Sim::stepEconomy(Colony& c, u8 player) {
     for (size_t i = 0; i < data_.techs.size(); i++) if (c.has(i)) c.perks[data_.techs[i].effect] += data_.techs[i].percent;
     const i32 stormPct = sunPercent(c);
     i64 solar = 0;
-    const bool dark = night();
+    const bool dark = night(), airDone = breathable();
     for (const Building& b : buildings_) if (b.owner == player && b.done && b.linked) {
         const BuildingType& t = typeOf(b);
         c.buildings += b.type != 0; c.foodCapacity += t.foodStore; c.energyCapacity += t.battery * i64(60 * kTicksPerSecond) * 1000 * (100 + c.perks[PBattery]) / 100;
         solar += t.solar;
-        c.capacity += t.store; c.oxygenCapacity += t.oxygenStore; c.housing += t.housing; c.powerMake += t.powerMake;
+        c.capacity += t.store; c.oxygenCapacity += t.oxygenStore; c.housing += beds(player, t); c.powerMake += t.powerMake;
     }
     c.powerMake += static_cast<i32>(solar * sunlight() / 1000 * stormPct / 100 * (100 + c.perks[PSolar]) / 100);
     // Who can run? Crews go to the oldest buildings first.
@@ -503,7 +504,7 @@ void Sim::stepEconomy(Colony& c, u8 player) {
         if (!b.linked) { b.running = Running::Cut; continue; }
         const Deposit* d = findDeposit(b.deposit);
         if (d && d->amount <= 0) { b.running = Running::Empty; continue; }
-        if ((t.lab && c.tech < 0) || ((t.garage || t.drones) && !b.queue)) { b.running = Running::Resting; continue; }
+        if ((t.lab && c.tech < 0) || ((t.garage || t.drones) && !b.queue) || (airDone && t.terraform && b.type)) { b.running = Running::Resting; continue; } // atmosphere plants have done their work
         if (c.crew + t.crew > c.people) { b.running = Running::NoCrew; continue; }
         c.crew += t.crew;
         bool input = true;
@@ -585,7 +586,7 @@ void Sim::stepColony() {
         const bool relief = c.people == 0;
         if (relief && match_ && c.reliefs >= data_.match.relief) continue; // stepMatch ends this colony
         const bool welcome = relief || (c.people < c.housing && (breathable() || c.oxygen * 4 > c.oxygenCapacity * kSupply) && c.speed >= 500 && (!p.foodUse || c.food > i64(c.people) * kSupply) && met[NWater]);
-        c.arriving = welcome ? c.arriving + 100 + c.arrivePct : 0;
+        c.arriving = welcome ? c.arriving + (100 + c.arrivePct) * (100 + c.perks[PArrive]) / 100 : 0;
         if (c.arriving >= p.arriveTicks * 100) {
             c.arriving = 0;
             c.people += relief ? 2 : 1;
@@ -701,6 +702,7 @@ Sim::Blocked Sim::canAdvance(u8 player) const {
     if (c.age + 1u >= data_.ages.size()) return Blocked::Last;
     if (c.advancing) return Blocked::Busy;
     const AgeType& a = data_.ages[c.age + 1u];
+    if (air() < a.air) return Blocked::Air;
     if (c.buildings < a.buildings) return Blocked::Buildings;
     if (c.people < a.people) return Blocked::People;
     if (c.techCount() < a.techs) return Blocked::Techs;
@@ -712,6 +714,7 @@ Sim::Blocked Sim::canResearch(u8 player, size_t i) const {
     const TechType& t = data_.techs[i];
     if (c.has(i)) return Blocked::Known;
     if (t.age > c.age) return Blocked::Age;
+    if (t.effect == POxygen && breathable()) return Blocked::Needless;
     if (t.after >= 0 && !c.has(static_cast<size_t>(t.after))) return Blocked::After;
     if (c.tech >= 0) return Blocked::Busy;
     bool lab = false;

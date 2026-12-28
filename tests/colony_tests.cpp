@@ -625,6 +625,74 @@ int main(int argc, char** argv) {
             CHECK(s.colony(0).age == 1 && s.canPlace(0, type("dome"), l) != Placing::Locked);
             CHECK(s.canPlace(0, type("pad"), l) == Placing::Locked && s.canAdvance(0) == Sim::Blocked::Buildings);
         }},
+        {"city age: opens with breathable air alone, and then with all the rest", [] {
+            GameData d = full(); d.sky = {}; d.colony.waterUse = d.colony.foodUse = 0; d.buildings[0].store = 5000; d.colony.start = {3000, 3000, 3000};
+            d.ages[4].buildings = 2; d.ages[4].techs = 0; d.ages[4].people = d.colony.startPeople;
+            CHECK(d.ages.size() == 5 && d.ages[4].air == 1000 && !d.ages[3].air);
+            for (auto& b : d.buildings) b.age = 0;
+            d.buildings[0].terraform = d.match.terraform; // a minute
+            Sim s(d, {1, 0, true, true});
+            CHECK(s.colony(0).age == 3 && !s.breathable() && s.canAdvance(0) == Sim::Blocked::Air); // a sandbox starts there
+            build(s, "solar"); build(s, "solar"); run(s, 1);
+            CHECK(!s.breathable() && s.canAdvance(0) == Sim::Blocked::Air);
+            send(s, CommandType::Advance, {}); CHECK(!s.colony(0).advancing); // an order does not get round it
+            CHECK(until(s, 70, [&] { return s.breathable(); }) && s.canAdvance(0) == Sim::Blocked::No);
+            const i32 had = s.colony(0).whole(Metals);
+            send(s, CommandType::Advance, {});
+            CHECK(s.colony(0).whole(Metals) == had - d.ages[4].cost[Metals]);
+            run(s, d.ages[4].ticks / 20 + 1);
+            CHECK(s.colony(0).age == 4 && s.canAdvance(0) == Sim::Blocked::Last);
+        }},
+        {"city age: atmosphere plants stop at 100%, and free crew, power and ice", [] {
+            GameData d = data(); d.colony.start = {900, 900, 900}; d.buildings[0].store = 5000; d.buildings[0].powerMake = 500; d.colony.arriveTicks = 1 << 28;
+            d.match.terraform = 2; // one plant alone: two minutes
+            Sim s(d, {1, 0, true, true});
+            const u32 plant = build(s, "atmosphere"); run(s, 5);
+            const BuildingType& t = d.buildings[type("atmosphere")];
+            CHECK(plant && s.findBuilding(plant)->running == Running::Working && s.colony(0).crew == t.crew && s.colony(0).powerUse == t.powerUse && s.air() > 0);
+            CHECK(s.canPlace(0, type("atmosphere"), s.buildings()[0].pos) != Placing::AirDone);
+            CHECK(until(s, 200, [&] { return s.breathable(); }));
+            run(s, 1);
+            const i64 ice = s.colony(0).stock[Ice];
+            CHECK(s.findBuilding(plant)->running == Running::Resting && s.colony(0).crew == 0 && s.colony(0).powerUse == 0);
+            run(s, 30);
+            CHECK(s.colony(0).stock[Ice] == ice && s.breathable());
+            const size_t n = s.buildings().size();
+            CHECK(s.canPlace(0, type("atmosphere"), place(s, type("solar"), s.buildings()[0].pos)) == Placing::AirDone);
+            send(s, CommandType::Place, {}, 0, place(s, type("solar"), s.buildings()[0].pos), type("atmosphere"));
+            CHECK(s.buildings().size() == n);
+            send(s, CommandType::Demolish, {}, plant); CHECK(s.buildings().size() == n - 1);
+        }},
+        {"city age: every study does what it says", [] {
+            GameData d = data(); d.colony.start = {4000, 4000, 4000}; d.buildings[0].store = 90000; d.buildings[0].powerMake = 900; d.colony.arriveTicks = 1 << 20;
+            for (auto& t : d.techs) t.ticks = 20;
+            const auto id = [&](const char* n) { for (size_t i = 0; i < d.techs.size(); i++) if (d.techs[i].id == n) return i; throw std::runtime_error(n); };
+            { Sim old(d, {1, 0, true, true}); build(old, "lab"); old.step(); CHECK(old.canResearch(0, id("tall")) == Sim::Blocked::Age && old.canResearch(0, id("crops")) == Sim::Blocked::No); }
+            for (auto& t : d.techs) t.age = 0;
+            Sim s(d, {1, 0, true, true}); build(s, "lab"); build(s, "dome"); build(s, "pad"); run(s, 1);
+            const auto study = [&](const char* n) { send(s, CommandType::Research, {}, u32(id(n))); run(s, 3); return s.colony(0).has(id(n)); };
+            const auto coming = [&] { const i32 a = s.colony(0).arriving; s.step(); return s.colony(0).arriving - a; };
+            const BuildingType& dome = d.buildings[type("dome")];
+            CHECK(s.colony(0).housing == d.buildings[0].housing + dome.housing && s.beds(0, dome) == dome.housing);
+            const i32 before = coming(), load = s.loadSize(s.units()[0]);
+            CHECK(before > 0);
+            CHECK(study("tall") && s.beds(0, dome) == dome.housing * 3 / 2 && s.colony(0).housing == d.buildings[0].housing + dome.housing * 3 / 2);
+            CHECK(study("schools") && coming() == before * 3 / 2);
+            CHECK(study("tippers") && s.loadSize(s.units()[0]) == load * 3 / 2);
+            CHECK(study("highways") && s.colony(0).perks[PSpeed] == 20);
+            CHECK(study("machines") && s.colony(0).perks[PFood] == 50);
+            CHECK(study("carts") && s.loadSize(s.units()[0]) == load * 2); // it adds to the earlier one
+        }},
+        {"city age: air scrubbers are no use once oxygen is free", [] {
+            GameData d = data(); d.colony.start = {900, 900, 900}; d.buildings[0].store = 5000;
+            for (auto& t : d.techs) { t.age = 0; t.after = -1; }
+            size_t scrub = 0; while (d.techs[scrub].id != "scrubbers") scrub++;
+            GameData e = d; e.buildings[0].terraform = e.match.terraform * 4;
+            Sim thin(d, {1, 0, true, true}), open(e, {1, 0, true, true});
+            build(thin, "lab"); build(open, "lab"); run(thin, 20); run(open, 20);
+            CHECK(open.breathable() && thin.canResearch(0, scrub) == Sim::Blocked::No && open.canResearch(0, scrub) == Sim::Blocked::Needless);
+            send(open, CommandType::Research, {}, u32(scrub)); CHECK(open.colony(0).tech < 0);
+        }},
         {"research: needs a lab, an order and pays off", [] {
             GameData d = data();
             Sim s(d, {1, 0, true, true});

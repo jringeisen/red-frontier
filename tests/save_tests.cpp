@@ -93,6 +93,33 @@ int main(int argc, char** argv) {
             std::printf("  %d of 60 changed saves refused\n", no);
             CHECK(no > 20);
         }},
+        {"a game saved by version 0.5.0 opens, and reaches the City age", [] {
+            const SaveFile f = readSave(RF_SOURCE_DIR "/tests/saves/version-0.5.0.rfsave");
+            CHECK(f.rules != full().digest(false) && full().opens(f.rules) && full().opens(full().digest(false)) && !full().opens(f.rules + 1));
+            Sim s = Sim::load(full(), f.sim);
+            CHECK(s.tick() == f.info.tick && s.colony(0).people == f.info.people && s.players() == 3 && full().ages[s.colony(0).age].name == f.info.age);
+            for (int i = 0; i < 1200; i++) s.step();
+            const Bytes now = s.save(); // written the new way
+            Sim copy = Sim::load(full(), now);
+            CHECK(now != f.sim && copy.save() == now);
+            int aged = 0; u32 at = 0;
+            for (int i = 0; i < 45 * 1200 && !aged; i++) {
+                const bool before = s.breathable();
+                s.step();
+                if (!before && s.breathable()) {
+                    at = s.tick(); s.step(); // from this step on
+                    int plants = 0; for (const Building& b : s.buildings()) if (b.type && b.done && full().buildings[b.type].terraform) { plants++; CHECK(b.running == Running::Resting || b.running == Running::Cut); }
+                    std::printf("  %d atmosphere plants shut down\n", plants); CHECK(plants > 0);
+                }
+                for (const Event& e : s.takeEvents()) aged += e.type == EventType::AgeReached && e.detail == 4;
+                if (!s.breathable()) for (u8 p = 0; p < 3; p++) CHECK(s.colony(p).age < 4);
+            }
+            std::printf("  air ready after %u min, the first City age %u min later\n", at / 1200, (s.tick() - at) / 1200);
+            CHECK(at && aged);
+            const Bytes city = s.save(); copy = Sim::load(full(), city);
+            for (int i = 0; i < 1200; i++) { s.step(); copy.step(); }
+            CHECK(copy.hash() == s.hash());
+        }},
         {"rules: the digest notices a changed number", [] {
             GameData d = full();
             CHECK(d.digest(true) == full().digest(true) && d.digest(false) == full().digest(false));

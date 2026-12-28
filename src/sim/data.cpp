@@ -128,7 +128,7 @@ static void parseColony(GameData& d, const std::string& buildingsIni, const std:
 
 static void parseProgress(GameData& d, const std::string& agesIni, const std::string& techIni) {
     static const char* const res[kResources] = {"ice", "regolith", "metals"};
-    static const char* const perks[kPerks] = {"solar", "battery", "load", "speed", "food", "build", "oxygen", "mining", "storm", "seals"};
+    static const char* const perks[kPerks] = {"solar", "battery", "load", "speed", "food", "build", "oxygen", "mining", "storm", "seals", "housing", "arrivals"};
     const std::string af = "ages.ini", tf = "tech.ini";
     const auto text = [](const std::string& f, const auto& s, const char* k) { const auto it = s.second.find(k); if (it == s.second.end()) throw std::runtime_error(f + " [" + s.first + "] " + k + " is missing"); return it->second; };
     const auto opt = [](const std::string& f, const auto& s, const std::string& k, i32 hi) { return s.second.count(k) ? getInt(f, s, k.c_str(), 0, hi) : 0; };
@@ -137,14 +137,14 @@ static void parseProgress(GameData& d, const std::string& agesIni, const std::st
         a.id = s.first; a.name = text(af, s, "name");
         for (size_t r = 0; r < kResources; r++) a.cost[r] = opt(af, s, std::string("cost_") + res[r], 100000);
         a.ticks = opt(af, s, "time_s", 3600) * kTicksPerSecond;
-        a.buildings = opt(af, s, "buildings", 1000); a.people = opt(af, s, "people", 1000); a.techs = opt(af, s, "techs", 32);
+        a.buildings = opt(af, s, "buildings", 1000); a.people = opt(af, s, "people", 1000); a.techs = opt(af, s, "techs", 32); a.air = opt(af, s, "air_pct", 100) * 10;
         d.ages.push_back(a);
     }
-    if (d.ages.size() != 4) throw std::runtime_error(af + " needs four ages");
+    if (d.ages.size() != 5) throw std::runtime_error(af + " needs five ages");
     for (const auto& s : parseIni(techIni, tf)) {
         TechType t;
         t.id = s.first; t.name = text(tf, s, "name"); t.about = text(tf, s, "about"); if (s.second.count("info")) t.info = text(tf, s, "info");
-        t.age = getInt(tf, s, "age", 0, 3); t.ticks = getInt(tf, s, "time_s", 1, 3600) * kTicksPerSecond; t.percent = getInt(tf, s, "percent", 1, 100);
+        t.age = getInt(tf, s, "age", 0, 4); t.ticks = getInt(tf, s, "time_s", 1, 3600) * kTicksPerSecond; t.percent = getInt(tf, s, "percent", 1, 100);
         for (size_t r = 0; r < kResources; r++) t.cost[r] = opt(tf, s, std::string("cost_") + res[r], 100000);
         const std::string e = text(tf, s, "effect");
         size_t k = 0;

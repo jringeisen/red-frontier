@@ -61,7 +61,7 @@ bool Game::saveGame(SaveKind kind) {
 bool Game::loadGame(const std::string& file) {
     try {
         const SaveFile f = readSave(file);
-        if (f.rules != sim_.data().digest(false)) throw std::runtime_error("That game was saved by another version");
+        if (!sim_.data().opens(f.rules)) throw std::runtime_error("That game was saved by another version");
         Sim s = [&] { try { return Sim::load(GameData(sim_.data()), f.sim); } catch (const std::runtime_error&) { throw std::runtime_error("The saved game cannot be read"); } }();
         if (!s.isMatch()) throw std::runtime_error("The saved game cannot be read");
         leaveMatch();

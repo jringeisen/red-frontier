@@ -360,12 +360,15 @@ void Game::drawScreen(UiCanvas& ui) {
         case Win::Last: why = won ? "Yours is the last colony left on Mars." : who + " is the last colony left on Mars."; break;
         default: break;
     }
-    if (won && sim_.data().climate.on()) why += sim_.air() < 1000 ? " Keep playing, and Mars goes on turning green." : " Keep playing: people take off their space suits, and the base becomes a city.";
+    std::string next;
+    if (won && sim_.data().climate.on()) next = sim_.air() < 1000 ? "Keep playing, and Mars goes on turning green." : "Keep playing: the base becomes a city, and a new age can begin.";
     ui.rect(x, y, w, h, kSolid); ui.rect(x, y, w, 3 * s, won ? kAccent : rgba(0xff6a55));
     if (won) ui.icon(ICup, x + in, y + 18 * s, 52 * s);
     const float tx = x + in + (won ? 66 * s : 0);
     ui.text(tx, y + 18 * s, 32 * s, won ? kAccent : rgba(0xff8a70), won ? "Victory" : over ? "Defeat" : "Your colony is lost");
-    ui.text(tx, y + 57 * s, 15.5f * s, kText, why);
+    ui.text(tx, y + 55 * s, 15 * s, kText, why);
+    ui.text(tx, y + 72 * s, 13.5f * s, kDim, next);
+    endFits_ = tx + std::max(ui.textWidth(15 * s, why), ui.textWidth(13.5f * s, next)) <= x + w - in / 2;
     const float col[4] = {x + in + 190 * s, x + in + 290 * s, x + in + 400 * s, x + in + 490 * s};
     static const char* const head[4] = {"People", "Share of air", "Key sites", "Buildings"};
     for (int i = 0; i < 4; i++) ui.text(col[i], y + 92 * s, 13 * s, kDim, head[i]);

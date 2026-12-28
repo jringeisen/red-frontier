@@ -37,6 +37,7 @@ static std::string reason(Placing p, const Sim& sim, u8 type, u8 me) {
     case Placing::KeySite: return "Too close to a key site";
     case Placing::RiverBed: return sim.climateWet() ? "A river runs here" : "A river will run here one day";
     case Placing::NeedsWater: return sim.climateWet() ? "Must stand within " + num(sim.data().water.pumpReach / kMetre) + " m of a lake or river" : "There is no water yet: it needs rain first";
+    case Placing::AirDone: return "The air can be breathed: no more of these are needed";
     default: break;
     }
     const size_t r = size_t(p) - size_t(Placing::Ice);
@@ -58,6 +59,8 @@ static std::string blockedText(Sim::Blocked b, const Sim& sim, u8 me, const Amou
     case B::Buildings: return "Needs more buildings";
     case B::People: return "Needs more people";
     case B::Techs: return "Needs more research";
+    case B::Air: return "Opens when the air of Mars can be breathed";
+    case B::Needless: return "Oxygen is free now";
     default: return "";
     }
 }
@@ -129,7 +132,7 @@ u32 Game::depositUnder(glm::vec2 px) const {
 std::vector<u8> Game::onOffer() const {
     const auto& types = sim_.data().buildings;
     std::vector<u8> v;
-    for (int age = 0; age <= sim_.colony(me_).age; age++) for (size_t i = 1; i < types.size(); i++) if (types[i].age == age) v.push_back(static_cast<u8>(i));
+    for (int age = 0; age <= sim_.colony(me_).age; age++) for (size_t i = 1; i < types.size(); i++) if (types[i].age == age && !(types[i].terraform && sim_.breathable())) v.push_back(static_cast<u8>(i));
     return v;
 }
 
@@ -397,7 +400,7 @@ static std::string stateText(const Building& b, const Sim& sim, bool& bad) {
     case Running::NoCrew: return "Needs " + num(t.crew) + " free people";
     case Running::NoInput: for (size_t r = 0; r < kResources; r++) if (t.use[r]) return std::string("Needs ") + kLower[r]; return "Needs supplies";
     case Running::Saving: bad = false; return "Waiting: leaves you " + num(t.use[Ice] ? sim.data().colony.saveIce : sim.data().colony.saveRegolith) + (t.use[Ice] ? " ice" : " regolith");
-    case Running::Resting: bad = false; return t.lab ? "Ready for research" : t.drones ? "Ready to build a drone" : "Ready to build a rover";
+    case Running::Resting: bad = false; return t.terraform ? "Shut down: its work is done" : t.lab ? "Ready for research" : t.drones ? "Ready to build a drone" : "Ready to build a rover";
     case Running::Full: bad = false; return t.oxygenMake ? "Waiting: the tanks are full" : "Waiting: the stores are full";
     case Running::Empty: return "The ice is used up";
     case Running::Working:
@@ -705,7 +708,17 @@ void Game::drawProgress(UiCanvas& ui) {
     const float s = uiScale(), pad = 16 * s, w = std::min(640 * s, size_.x - 2 * pad), y = barHeight() + 10 * s, in = 14 * s;
     const Colony& c = sim_.colony(me_);
     const auto& ages = sim_.data().ages; const auto& techs = sim_.data().techs;
-    const float rowH = 50 * s, h = 118 * s + float((techs.size() + 1) / 2) * rowH + 8 * s, x = std::max(pad, rightEdge(y + h) - w);
+    // Studies of the City age show once the air allows it, first; what is done then makes room for them
+    std::vector<size_t> list;
+    const bool open = sim_.breathable();
+    int hidden = 0;
+    for (int late = open; late >= 0; late--) for (size_t i = 0; i < techs.size(); i++) {
+        if ((ages[size_t(techs[i].age)].air > 0) != (late > 0)) continue;
+        if (open && !late && c.has(i)) hidden++;
+        else if (!open || late || techs[i].effect != POxygen || c.tech == int(i)) list.push_back(i);
+    }
+    const float rows = float((list.size() + 1) / 2), rowH = std::min(50 * s, (size_.y - y - 134 * s) / std::max(1.f, rows)); // a small window and much to study: closer together
+    const float h = 118 * s + rows * rowH + 8 * s, x = std::max(pad, rightEdge(y + h) - w);
     ui.rect(x, y, w, h, rgba(0x120d0b, 0.92f));
     ui.rect(x, y, w, 2 * s, kEdge);
     panels_.push_back(progressRect_ = {x, y, w, h});
@@ -721,13 +734,18 @@ void Game::drawProgress(UiCanvas& ui) {
         float tx = x + in;
         const auto want = [&](const std::string& t, bool ok) { tx += ui.text(tx, y + 43 * s, 13.5f * s, ok ? kAccent : kBad, t) + 16 * s; };
         tx += ui.text(tx, y + 43 * s, 13.5f * s, kDim, a.name + " needs") + 10 * s;
+        if (a.air) want("air " + num(std::min(sim_.air(), a.air) / 10) + " / " + num(a.air / 10) + "%", sim_.air() >= a.air);
         want(num(c.buildings) + " / " + num(a.buildings) + " buildings", c.buildings >= a.buildings);
         want(num(c.people) + " / " + num(a.people) + " people", c.people >= a.people);
         if (a.techs) want(num(c.techCount()) + " / " + num(a.techs) + " studied", c.techCount() >= a.techs);
-        costs(tx, y + 41 * s, a.cost, s);
+        if (!a.air) costs(tx, y + 41 * s, a.cost, s);
+        else costs(x + in + ui.text(x + in, y + 65 * s, 13 * s, kDim, "and") + 8 * s, y + 63 * s, a.cost, s); // the line above is full
         std::string opens;
         for (const BuildingType& t : sim_.data().buildings) if (t.age == c.age + 1) opens += (opens.empty() ? "Opens: " : ", ") + nameOf(t);
-        ui.text(x + in, y + 65 * s, 13 * s, kDim, opens);
+        int studies = 0;
+        for (const TechType& t : techs) studies += t.age == c.age + 1;
+        if (opens.empty()) { opens = "Opens: " + num(studies) + " new studies"; ui.text(x + w - in - ui.textWidth(13 * s, opens), y + 65 * s, 13 * s, kDim, opens); }
+        else ui.text(x + in, y + 65 * s, 13 * s, kDim, opens);
         const Sim::Blocked b = sim_.canAdvance(me_);
         const std::string label = c.advancing ? "On the way: " + num((c.advancing + kTicksPerSecond - 1) / kTicksPerSecond) + " s" : "Advance to " + a.name;
         const float bw = ui.textWidth(14.5f * s, label) + 24 * s;
@@ -739,11 +757,13 @@ void Game::drawProgress(UiCanvas& ui) {
     } else ui.text(x + in, y + 43 * s, 13.5f * s, kDim, "The last age. The whole planet lies ahead");
     ui.rect(x + in, y + 86 * s, w - 2 * in, 1 * s, kEdge);
     ui.icon(IResearch, x + in, y + 91 * s, 22 * s);
-    ui.text(x + in + 28 * s, y + 93 * s, 15 * s, kText, "Research");
+    const float said = ui.text(x + in + 28 * s, y + 93 * s, 15 * s, kText, "Research");
+    bool why = false;
     const float cw = (w - 2 * in - 8 * s) / 2;
-    for (size_t i = 0; i < techs.size(); i++) {
+    for (size_t k = 0; k < list.size(); k++) {
+        const size_t i = list[k];
         const TechType& t = techs[i];
-        const Rect q{x + in + float(i % 2) * (cw + 8 * s), y + 116 * s + float(i / 2) * rowH, cw, rowH - 5 * s};
+        const Rect q{x + in + float(k % 2) * (cw + 8 * s), y + 116 * s + float(k / 2) * rowH, cw, rowH - 5 * s};
         const Sim::Blocked b = sim_.canResearch(me_, i);
         const bool known = b == Sim::Blocked::Known, now = c.tech == int(i), can = b == Sim::Blocked::No;
         ui.rect(q.x, q.y, q.w, q.h, known ? rgba(0x1f5c4c, 0.55f) : can ? rgba(0xffffff, over(q) ? 0.16f : 0.09f) : rgba(0xffffff, 0.035f));
@@ -763,10 +783,11 @@ void Game::drawProgress(UiCanvas& ui) {
         buttons_.push_back({q, Study + int(i)});
         infoDot(ui, q.x + 9 * s + ui.textWidth(14.5f * s, t.name) + 14 * s, q.y + 14 * s, InfoTech + int(i), 0.8f);
         if (over(q) && !known && !now && !can) { // say why not
-            const std::string why = blockedText(b, sim_, me_, t.cost, t.age, t.after);
-            ui.text(x + in + 110 * s, y + 95 * s, 13 * s, kWarn, word(t.name + ": " + why));
+            why = true;
+            ui.text(x + in + 110 * s, y + 95 * s, 13 * s, kWarn, word(t.name + ": " + blockedText(b, sim_, me_, t.cost, t.age, t.after)));
         }
     }
+    if (hidden && !why) ui.text(x + in + 28 * s + said + 12 * s, y + 95 * s, 13 * s, kDim, num(hidden) + (hidden > 1 ? " earlier studies done" : " earlier study done"));
     if (c.tech < 0) for (size_t i = 0; i < 1; i++) if (sim_.canResearch(me_, i) == Sim::Blocked::NoLab) { const std::string l = word("Build a research lab first"); ui.text(x + w - in - ui.textWidth(13 * s, l), y + 95 * s, 13 * s, kWarn, l); }
 }
 

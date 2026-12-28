@@ -40,13 +40,18 @@ void Sim::think(Brain& b) {
     i32 use = 0, heat = 0, steady = 0, store = 0, iceUse = c.people * data_.colony.waterUse, iceMake = 0, housing = 0, crew = 0, sites = 0;
     const Building *garage = nullptr, *dronePad = nullptr;
     std::vector<Vec2i> drops;
+    const bool open = breathable();
+    // The next age, once the air allows it
+    const AgeType* const ahead = c.age + 1u < data_.ages.size() && air() >= data_.ages[c.age + 1u].air ? &data_.ages[c.age + 1u] : nullptr;
     for (const Building& o : buildings_) if (o.owner == me && o.running == Running::Empty) order(CommandType::Demolish, {}, o.id);
     for (const Building& o : buildings_) if (o.owner == me) {
         const BuildingType& t = typeOf(o);
         if (o.type == 0) home = o.pos;
         have[o.type]++; ready[o.type] += o.done; sites += !o.done;
         if (o.type) steady += t.powerMake;
-        use += t.powerUse; heat += t.heat; store += t.store; housing += t.housing; crew += t.crew;
+        store += t.store; housing += beds(me, t);
+        if (open && t.terraform && o.type) continue; // shut down for good
+        use += t.powerUse; heat += t.heat; crew += t.crew;
         iceUse += t.use[Ice]; iceMake += t.make[Ice];
         if (t.dropOff) drops.push_back(o.pos);
         if (o.done && t.garage) garage = &o;
@@ -66,7 +71,6 @@ void Sim::think(Brain& b) {
     iceMake = iceMake * (100 + c.perks[PMining]) / 100;
 
     // Air running low, or no ice in store to make it from: nothing new that needs either
-    const bool open = breathable();
     const bool thin = c.age && ((!open && c.oxygen < c.oxygenCapacity * kSupply * 2 / 5) || c.whole(Ice) < 30);
 
     // ---- what to build next --------------------------------------------------------
@@ -102,9 +106,9 @@ void Sim::think(Brain& b) {
     const bool saving = next == Blocked::Supplies;
     if (next == Blocked::No) order(CommandType::Advance, {});
     Amounts goal{};
-    if (saving) goal = data_.ages[c.age + 1u].cost;
+    if (saving) goal = ahead->cost;
     const auto needsRoom = [&](const Amounts& cost) { for (i32 v : cost) if (v > store * 9 / 10) return true; return false; };
-    if (want < 0 && c.age + 1u < data_.ages.size() && needsRoom(data_.ages[c.age + 1u].cost)) want = stores;
+    if (want < 0 && ahead && needsRoom(ahead->cost)) want = stores;
     if (want < 0 && b.step < data_.match.plan.size()) {
         const i32 t = data_.match.plan[b.step];
         if (const Deposit* d = near(Ice); t == digger && (!d || toDrop(d->pos) > 130 * kMetre)) b.step++;
@@ -114,14 +118,14 @@ void Sim::think(Brain& b) {
     Vec2i reach{-1, -1}, shore{-1, -1};
     if (want < 0 && started && c.age && !saving) for (i32 r = 0; r < kResources; r++) if (const Deposit* d = near(static_cast<Resource>(r)); d && d->amount > 300 && toDrop(d->pos) > 110 * kMetre && toDrop(d->pos) < 210 * kMetre && amount(stores) < 3 + 2 * c.age) { want = stores; reach = d->pos; break; }
     if (want < 0 && !saving) {
-        const i32 bare = c.age + 1u < data_.ages.size() ? data_.ages[c.age + 1u].buildings : 0;
+        const i32 bare = ahead ? ahead->buildings : 0;
         if (iceUse > iceMake + 20 && allowed(pump) && tick_ / (60 * kTicksPerSecond) % 2 == 0) shore = shoreFor(me); // every other minute, in case there is no room
         if (shore.x >= 0) want = pump;
         else if (const Deposit* d = near(Ice); d && digger >= 0 && iceUse > iceMake + 20 && toDrop(d->pos) < (thin ? 330 : 130) * kMetre) want = digger;
         else if (thin) want = -1;
         else if (level.drones && garage && allowed(roost) && !amount(roost) && b.step >= data_.match.plan.size() && affords(me, at(roost).cost)) want = roost; // never saves up for it
         else if (allowed(dome) && housing < c.people + 3) want = dome;
-        else if (allowed(plant) && amount(plant) < level.plants && c.people >= crew && iceUse <= iceMake + 40) want = plant;
+        else if (allowed(plant) && !open && amount(plant) < level.plants && c.people >= crew && iceUse <= iceMake + 40) want = plant;
         else if (allowed(pad) && !amount(pad)) want = pad;
         else if (allowed(smelter) && amount(smelter) * 10 < c.people && c.people >= crew + 2) want = smelter;
         else if (count([](const BuildingType&) { return true; }) - 1 < bare) want = battery;
@@ -218,7 +222,7 @@ void Sim::think(Brain& b) {
     if (garage && !garage->queue && fleet < level.rovers && spare(data_.colony.roverCost, moreRovers ? 0 : 100)) order(CommandType::Train, {}, garage->id);
     if (dronePad && !dronePad->queue && !thin && !saving && drones < std::min(level.drones, data_.colony.droneMost) && spare(data_.colony.droneCost, 100)) order(CommandType::Train, {}, dronePad->id);
     if (c.tech < 0) {
-        const bool owed = c.age + 1u < data_.ages.size() && c.techCount() < data_.ages[c.age + 1u].techs;
+        const bool owed = ahead && c.techCount() < ahead->techs;
         for (size_t i = 0; i < data_.techs.size(); i++) if (canResearch(me, i) == Blocked::No && spare(data_.techs[i].cost, owed ? 0 : 100)) { order(CommandType::Research, {}, static_cast<u32>(i)); break; }
     }
 

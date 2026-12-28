@@ -14,7 +14,7 @@ template <class A> static void list(A& a, GameData& d, bool numbers) { // what a
         b(t.id); b(t.size);
         rest(t.buildTicks, t.powerMake, t.powerUse, t.crew, t.housing, t.store, t.oxygenStore, t.oxygenMake, t.age, t.solar, t.heat, t.battery, t.foodMake, t.foodStore, t.arrivePct, t.sight, t.terraform, t.cost, t.make, t.use, t.dropOff, t.onIce, t.atWater, t.garage, t.lab, t.drones);
     });
-    each(a, d.ages, 99, [&](A& b, AgeType& t) { b(t.id); rest(t.cost, t.ticks, t.buildings, t.people, t.techs); });
+    each(a, d.ages, 99, [&](A& b, AgeType& t) { b(t.id); rest(t.cost, t.ticks, t.buildings, t.people, t.techs, t.air); });
     each(a, d.techs, 32, [&](A& b, TechType& t) { b(t.id); rest(t.age, t.ticks, t.percent, t.after, t.effect, t.cost); });
     MatchParams& m = d.match;
     each(a, m.levels, 99, [&](A& b, RivalLevel& t) { b(t.id); rest(t.thinkTicks, t.gapTicks, t.rovers, t.plants, t.siteRovers, t.drones); });
@@ -34,6 +34,14 @@ template <class A> static void list(A& a, GameData& d, bool numbers) { // what a
     rest(s.meteorFirst, s.meteorGapMin, s.meteorGapMax, s.meteorWarning, s.meteorRadius, s.meteorDamage);
 }
 u64 GameData::digest(bool numbers) const { Writer w; GameData copy = *this; list(w, copy, numbers); return digestOf(w.out); }
+bool GameData::opens(u64 rules) const {
+    if (digest(false) == rules) return true;
+    // Version 0.5.0 ended with the fourth age and its ten studies. What came later stands behind them in the lists
+    GameData old = *this;
+    if (old.ages.size() > 4) old.ages.resize(4);
+    if (old.techs.size() > 10) old.techs.resize(10);
+    return old.digest(false) == rules;
+}
 
 template <class A> void archive(A& a, Command& c) {
     a(c.tick); a(c.player); a(c.type); a(c.target); a(c.object); a(c.building); a(c.turn);
@@ -50,7 +58,7 @@ template void archive(Reader&, Command&);
 template <class A> void Sim::archiveAll(A& a) {
     u32 version = kSaveVersion;
     a(version);
-    if (version != kSaveVersion) throw std::runtime_error("it was saved by another version of the game");
+    if (version != kSaveVersion && version != 4) throw std::runtime_error("it was saved by another version of the game");
     a(seed_); a(tick_); a(nextOrder_); a(sandbox_); a(match_); a(nextBuilding_);
     a(weather_.from); a(weather_.to); a(weather_.rng);
     a(meteor_.at); a(meteor_.where); a(meteor_.rng);
@@ -84,11 +92,12 @@ template <class A> void Sim::archiveAll(A& a) {
     each(a, pending_, 20000, [](A& b, Command& c) { archive(b, c); });
     each(a, buildings_, 20000, [](A& b, Building& o) { archive(b, o); });
     each(a, deposits_, 20000, [](A& b, Deposit& d) { b(d.id); b(d.kind); b(d.pos); b(d.amount); b(d.full); b(d.extractor); });
-    each(a, colonies_, 4, [](A& b, Colony& c) {
+    each(a, colonies_, 4, [&](A& b, Colony& c) {
         b(c.stock); b(c.oxygen); b(c.people); b(c.food); b(c.energy); b(c.lack); b(c.arriving); b(c.age); b(c.advancing); b(c.techs); b(c.tech); b(c.techDone);
         b(c.out); b(c.reliefs); b(c.terraform); b(c.holding);
         for (i32* v : {&c.capacity, &c.oxygenCapacity, &c.housing, &c.crew, &c.powerMake, &c.powerUse, &c.speed, &c.oxygenMake, &c.oxygenUse, &c.foodCapacity, &c.foodMake, &c.foodUse, &c.buildings, &c.arrivePct}) b(*v);
-        b(c.energyCapacity); b(c.perks);
+        b(c.energyCapacity);
+        for (size_t i = 0; i < (version == 4 ? 10 : c.perks.size()); i++) b(c.perks[i]); // version 4: there were ten
     });
     each(a, sites_, 99, [](A& b, KeySite& s) { b(s.pos); b(s.owner); b(s.claimant); b(s.claim); });
     each(a, sight_, 4, [](A& b, std::vector<u8>& s) { // long runs of the same value: count, value

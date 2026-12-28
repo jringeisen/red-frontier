@@ -14,7 +14,7 @@ int main(int argc, char** argv) {
     cfg.rivals = argc > 3 ? std::atoi(argv[3]) : 2;
     const int minutes = argc > 4 ? std::atoi(argv[4]) : 90;
     Sim s(d, cfg);
-    int lost[4] = {}, why[4] = {}, aged[4][4] = {}, taken = 0, showers = 0, dusty = 0; double came[kStages] = {}, firstRain = 0;
+    int lost[4] = {}, why[4] = {}, aged[4][8] = {}, taken = 0, showers = 0, dusty = 0; double came[kStages] = {}, firstRain = 0;
     double worst = 0, all = 0; int slow[4] = {};
     const int most = minutes * 60 * kTicksPerSecond;
     int t = 0;

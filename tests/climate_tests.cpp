@@ -253,6 +253,23 @@ int main(int argc, char** argv) {
             std::printf("  %d people when the air was ready, %d fourteen minutes later; %d died of hunger\n", people, s.colony(0).people + s.colony(1).people, hungry);
             CHECK(s.colony(0).people + s.colony(1).people > people && hungry == 0);
         }},
+        {"breathable air: computer colonies shut their plants and go on to the City age", [] {
+            GameData d = full(); d.match.people = 1000; d.match.sites = 0; d.sky.meteorGapMax = 0; d.buildings[0].terraform = 1;
+            Sim s(d, cfg(4, 2, 2, true));
+            const size_t plant = [&] { for (size_t i = 1; i < d.buildings.size(); i++) if (d.buildings[i].terraform) return i; return size_t(0); }();
+            const auto plants = [&] { int n = 0; for (const Building& b : s.buildings()) n += b.type == plant; return n; };
+            for (int i = 0; i < 60 && !s.breathable(); i++) run(s, 60);
+            CHECK(s.breathable());
+            run(s, 5);
+            const int had = plants(), people = s.colony(0).people + s.colony(1).people + s.colony(2).people;
+            for (const Building& b : s.buildings()) if (b.type == plant && b.done) CHECK(b.running == Running::Resting || b.running == Running::Cut);
+            const u32 at = s.tick(); (void)s.takeEvents();
+            run(s, 25 * 60);
+            int aged = 0, studies = 0, hungry = 0;
+            for (const Event& e : s.takeEvents()) { aged += e.type == EventType::AgeReached && e.detail == 4; studies += e.type == EventType::TechDone && d.techs[e.object].age == 4; hungry += e.type == EventType::Lost && e.detail == NFood; }
+            std::printf("  air ready after %u min; 25 min later %d of 3 are cities, %d city studies, %d people before and %d now, %d plants standing, %d died of hunger\n", at / 1200, aged, studies, people, s.colony(0).people + s.colony(1).people + s.colony(2).people, had, hungry);
+            CHECK(plants() <= had && aged >= 2 && studies >= 3 && hungry == 0 && s.colony(0).people + s.colony(1).people + s.colony(2).people > people);
+        }},
         {"terraforming: won by one's own share, never by the air of others", [] {
             GameData d = calm(); d.match.people = 1000;
             Sim s(d, cfg(1, 1));

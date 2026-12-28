@@ -970,6 +970,72 @@ void cityWorks(Player& first, const std::string& data, u64 seed, uint32_t w, uin
     first.failures += p.failures; first.checks += p.checks;
 }
 
+// The age after the last one: at 100% air the atmosphere plant stops, the City age opens, and there is more to study.
+void cityAge(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
+    std::printf("City age\n");
+    static const char* const kinds[] = {"atmosphere", "lab", "garage", "greenhouse", "storage", "refinery", "solar", "dome", "dome", "battery"};
+    const auto change = [](GameData& d) {
+        d.sky.firstStorm = 100000000; d.sky.meteorGapMax = 0; d.sky.dayTicks = d.sky.sunTicks = 400000; d.sky.startTicks = 200000;
+        d.colony.startPeople = 26; d.colony.foodUse = d.colony.waterUse = 0; d.colony.start = {3000, 3000, 3000};
+        d.buildings[0].housing = 26; d.buildings[0].powerMake = 400; d.buildings[0].store = 5000;
+        d.match.terraform = 5; d.climate.gapMin = d.climate.gapMax = 1000000000; // breathable after five minutes
+        for (BuildingType& t : d.buildings) { t.age = 0; t.buildTicks = 20; t.cost = {}; }
+        for (size_t i = 1; i < 4; i++) { AgeType& a = d.ages[i]; a.cost = {}; a.ticks = 20; a.buildings = a.people = a.techs = 0; }
+        d.ages[4].buildings = 10; d.ages[4].techs = 1; d.ages[4].ticks = 100;
+        for (TechType& t : d.techs) t.ticks = 60;
+    };
+    Game g(data, seed, 0, Game::Mode::Match, change, {0, 1});
+    g.resize(w, h, density); g.edgePan = false; g.showHelp = false; g.start(first.r);
+    Player p{&g, first.r, first.dir};
+    const Sim& sim = g.sim();
+    const Vec2i home = sim.buildings()[0].pos;
+    std::vector<UnitId> all; for (const Unit& u : sim.units()) all.push_back(u.id);
+    for (const char* kind : kinds) {
+        Command c; c.type = CommandType::Place; c.building = typeId(g, kind); c.units = all;
+        for (i32 r = 4; r < 24 && !c.target.x; r++) for (i32 y = -r; y <= r && !c.target.x; y++) for (i32 x = -r; x <= r; x++)
+            if (const Vec2i q = sim.snap(c.building, {home.x + x * 4 * kMetre, home.y + y * 4 * kMetre}); sim.canPlace(0, c.building, q) == Placing::Ok) { c.target = q; break; }
+        g.issue(c); p.frames(6); g.skip(20);
+    }
+    p.check(sim.colony(0).buildings == int(std::size(kinds)), "a base with an atmosphere plant stands");
+    const auto id = [&](const char* n) { for (size_t i = 0; i < sim.data().techs.size(); i++) if (sim.data().techs[i].id == n) return int(i); return -1; };
+    p.tap(SDL_SCANCODE_T); p.frames(3);
+    for (int age = 1; age < 4; age++) { p.click(g.buttonPoint(103)); p.frames(4); p.wait(5, [&] { return sim.colony(0).age == age; }); p.frames(3); }
+    p.check(sim.colony(0).age == 3, "three ages go by");
+    p.click(g.buttonPoint(200 + id("crops"))); p.frames(4); p.wait(10, [&] { return sim.colony(0).has(size_t(id("crops"))); }); p.frames(2);
+    p.check(g.buttonPoint(200 + id("tall")).x < 0 && g.buttonPoint(200 + id("panels")).x > 0, "the city's studies stay out of the way until then");
+    p.shot("66a_city_locked");
+    p.click(g.buttonPoint(103)); p.frames(4);
+    p.check(!sim.colony(0).advancing && sim.canAdvance(0) == Sim::Blocked::Air, "in thin air the City age cannot begin");
+    const Building* plant = nullptr; for (const Building& b : sim.buildings()) if (b.type == typeId(g, "atmosphere")) plant = &b;
+    const u32 plantId = plant->id;
+    p.check(plant->running == Running::Working && g.buttonPoint(typeId(g, "atmosphere")).x < 0, "the plant is at work, under the panel");
+    p.tap(SDL_SCANCODE_T); p.frames(2);
+    p.check(g.buttonPoint(typeId(g, "atmosphere")).x > 0, "and on offer in the bar");
+    const int crew = sim.colony(0).crew;
+    for (int i = 0; i < 500 && g.screen() == Game::Screen::None; i++) g.skip(1);
+    p.frames(30); p.shot("66b_won"); p.check(g.screen() == Game::Screen::End && g.endFits(), "the words of the victory stay inside their panel"); p.click(g.buttonPoint(131)); p.frames(4);
+    p.check(g.told("shuts down") && sim.findBuilding(plantId)->running == Running::Resting && sim.colony(0).crew < crew, "at 100% the plant shuts down, and the game says so");
+    p.check(g.buttonPoint(typeId(g, "atmosphere")).x < 0 && g.buttonPoint(typeId(g, "dome")).x > 0, "nobody can order another one");
+    g.skip(int(City::kSpread + City::kDown + City::kUp) + 2); p.frames(4);
+    g.camera().lookAt(toMetres(sim.findBuilding(plantId)->pos), 60, 0.55f); p.frames(12);
+    p.click(g.screenPoint(g.sitePoint(sim.findBuilding(plantId)->pos) + glm::vec3(0, 2, 0))); p.frames(3);
+    p.check(g.selectedBuilding() == plantId, "a click chooses the silent plant"); p.shot("66c_plant_at_rest");
+    std::string bad; for (int t = 300; t < 395; t++) (void)g.cardFits(t, bad);
+    p.check(bad.empty(), "every card fits" + (bad.empty() ? "" : ": " + bad));
+    p.check(g.cardText(300 + typeId(g, "atmosphere")).find("stands still") != std::string::npos, "its card tells what became of it");
+    p.tap(SDL_SCANCODE_ESCAPE); p.tap(SDL_SCANCODE_T); p.frames(3); p.shot("66d_city_ready");
+    p.check(g.buttonPoint(200 + id("seals")).y > 0 && g.buttonPoint(200 + id("seals")).y < float(h) / density - 8, "the last study is inside the window");
+    p.check(g.buttonPoint(200 + id("tall")).x > 0 && g.buttonPoint(200 + id("scrubbers")).x < 0 && g.buttonPoint(200 + id("crops")).x < 0, "its studies show now; what is done or no use is gone");
+    p.click(g.buttonPoint(103)); p.frames(4);
+    p.check(sim.colony(0).advancing > 0 && p.wait(20, [&] { return sim.colony(0).age == 4; }), "a click starts the City age"); p.frames(3);
+    const int homes = sim.colony(0).housing;
+    p.click(g.buttonPoint(200 + id("tall"))); p.frames(4);
+    p.check(p.wait(15, [&] { return sim.colony(0).has(size_t(id("tall"))); }), "tall houses are studied"); p.frames(4);
+    p.check(sim.colony(0).housing > homes, "and give more homes"); p.shot("66e_city_age");
+    p.tap(SDL_SCANCODE_T);
+    first.failures += p.failures; first.checks += p.checks;
+}
+
 // A small city by day, at night, in rain and in a thunderstorm; and where the pipes run while one builds.
 void cityWeather(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
     std::printf("City weather\n");
@@ -1820,6 +1886,7 @@ int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string
     gardenPart(p, data, seed, w, h, density);
     cityPart(p, data, seed, w, h, density);
     cityWorks(p, data, seed, w, h, density);
+    cityAge(p, data, seed, w, h, density);
     cityWeather(p, data, seed, w, h, density);
     livingPart(p, data, seed, w, h, density);
     waterPart(p, data, seed, w, h, density);

@@ -28,9 +28,11 @@ void Game::initModern(const Renderer& r) {
     }
 }
 std::string Game::nameOf(const BuildingType& t) const { const int m = modernOf(t); return isHome(t) ? "Homes" : m >= 0 ? kModern[m].name : t.name; }
-std::string Game::aboutOf(const BuildingType& t) const { const int m = modernOf(t); return m >= 0 ? kModern[m].about : t.about; }
+bool Game::done(const BuildingType& t) const { return t.terraform && sim_.breathable() && &t != sim_.data().buildings.data(); }
+std::string Game::aboutOf(const BuildingType& t) const { const int m = modernOf(t); return done(t) ? "It made the air. Not needed any more" : m >= 0 ? kModern[m].about : t.about; }
 std::string Game::storyOf(const BuildingType& t) const {
     const int m = modernOf(t);
+    if (done(t)) return "It filled the thin air of Mars until people could breathe outside. Now it stands still, and its crew, power and ice are free for other work. Take it down to make room, or keep it as a landmark.";
     if (isHome(t)) return "Family houses, town houses and apartments: nobody needs a dome any more. People arrive by themselves while there is a free home and food to spare. It needs heat at night.";
     return m >= 0 ? kModern[m].info : t.info.empty() ? t.about + "." : t.info;
 }

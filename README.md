@@ -102,6 +102,7 @@ controls (H) brings it back.
 | Outpost | Refinery, habitat dome, rover garage, research lab, drone pad, water pump | Trodden yards, lamps along the pipes |
 | Colony | Landing pad (new people come twice as fast), nuclear reactor (150 kW by day, night and storm), four more things to study | Paved streets, a mast with your flag |
 | Terraforming | Atmosphere plant: run it to win | The air of the planet thickens fastest now |
+| City (only once the air is at 100%) | Five more things to study: farms grow 50% more, trucks load 50% more, trucks and drones go 20% faster, homes hold 50% more people, new people come 50% faster | Houses, streets and trucks, as described below |
 
 6. A **habitat dome** brings new people, one every 45 seconds, while there is oxygen to spare.
    A **refinery** turns regolith into metals; a **storage** is a nearer place to unload and holds more.
@@ -145,6 +146,8 @@ The meter above the build menu shows how far it has come and what the next chang
   lander a town hall with the old ship on show, greenhouses farms, storages warehouses, batteries substations, refineries factories, the
   rover garage a truck depot and the research lab a university. Streets get asphalt, pavements and lamps. Only looks and names change:
   everything costs, makes and carries what it did before.
+- **Atmosphere plants** shut down at 100%. Their crews, power and ice are free for other work, no new ones can be built, and air scrubbers
+  are no longer studied. The **City age** can begin: it needs 18 buildings, 24 people, 7 studies and supplies. Computer rivals go there too.
 - After a win, "Keep playing" goes on with the same planet. Alone, 100% is also the moment you win by air, so that is where the houses are seen.
 
 Rain gathers in the low ground. **Rivers** run after the first shower and **lakes** rise step by step; about 60 mm of rain, three or
@@ -403,7 +406,7 @@ hold 60 frames/s; text and panels stay sharp. The target machine, an M1, has not
 - The computer players rarely win by key sites; you can.
 - A building that has stopped at a limit (too little ice, or full stores) waits for 5 units more, or 5% room, before it goes on.
   Before, it switched up to 16 times a second and the numbers flickered.
-- Saved games of version 0.4.0 and earlier cannot be loaded, and both sides of a shared match need the same version.
+- Saved games of version 0.5.0 can be loaded, those of 0.4.0 and earlier cannot, and both sides of a shared match need the same version.
 - Damaged buildings wait for you to send rovers; only rovers that have just finished a building nearby go on to them by
   themselves. The computer players send theirs.
 - The computer players may build a nuclear reactor, but in six matches looked at none ever did.

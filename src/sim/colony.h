@@ -56,7 +56,8 @@ struct Colony {
 
 enum class Placing : u8 { Ok, Outside, Occupied, Uneven, OnDeposit, NeedsIce, TooFar, BlocksWay, Locked, Ice, Regolith, Metals, Unseen, KeySite,
     ThinAir, Planted, TooFarOut, // for plants
-    RiverBed, NeedsWater };
+    RiverBed, NeedsWater,
+    AirDone }; // atmosphere plants, once the air can be breathed
 enum class EventType : u8 { Refused, Finished, DepositEmpty, Arrived, Lost, Lacking, AgeReached, TechDone, RoverBuilt, StormSoon, StormBegan, StormOver, Nightfall,
     MeteorSoon, MeteorFell, Damaged, // sky news has player kNobody: it is for everyone. Damaged: object is the building, player its owner
     SiteTaken, SiteLost, HoldsAll, ColonyOut, GameOver,

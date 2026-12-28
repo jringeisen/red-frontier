@@ -27,7 +27,7 @@ struct Command {
 };
 template <class A> void archive(A& a, Command& c); // for Writer and Reader
 template <class A> void archive(A& a, Building& b);
-constexpr u32 kSaveVersion = 4;
+constexpr u32 kSaveVersion = 5; // 4, of version 0.5.0, can still be read
 
 enum class UnitState : u8 { Idle, Moving };
 struct Unit {
@@ -99,7 +99,7 @@ public:
     bool meteors() const { return data_.sky.dayTicks && data_.sky.meteorGapMax; }
     const Meteor& meteor() const { return meteor_; }
     bool meteorComing() const { return meteors() && tick_ < meteor_.at && meteor_.at - tick_ < static_cast<u32>(data_.sky.meteorWarning); } // its place is known
-    enum class Blocked : u8 { No, Last, Busy, Supplies, Buildings, People, Techs, Age, Known, After, NoLab };
+    enum class Blocked : u8 { No, Last, Busy, Supplies, Buildings, People, Techs, Age, Known, After, NoLab, Air, Needless }; // Needless: oxygen is free
     Blocked canAdvance(u8 player) const;
     Blocked canResearch(u8 player, size_t tech) const;
     bool holdsLake(u8 type, Vec2i p) const { return onLakeBed(footprint(type, snap(type, p))); } // a building here keeps a lake from rising
@@ -108,6 +108,7 @@ public:
     Placing canPlace(u8 player, u8 type, Vec2i p, bool quick) const; // quick leaves out the slow check that the way stays open
     // Climate (climate.cpp): the same air and weather for everyone
     i32 air() const;                                    // per mille of breathable
+    i32 beds(u8 player, const BuildingType& t) const { return &t == data_.buildings.data() ? t.housing : t.housing * (100 + colonies_[player].perks[PHousing]) / 100; } // the lander stays as it is
     bool breathable() const { return data_.climate.on() && air() >= 1000; } // people need no oxygen from the tanks
     bool stage(Stage s) const { return climate_.stages >> s & 1; }
     const std::vector<Plant>& plants() const { return climate_.plants; } // squares like the fog of war; empty without a climate
