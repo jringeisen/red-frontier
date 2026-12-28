@@ -6,7 +6,7 @@
 #include <glm/gtc/constants.hpp>
 
 namespace rf {
-static const uint32_t kPanel = rgba(0x120d0b, 0.82f), kSolid = rgba(0x120d0b, 0.94f), kText = rgba(0xf6ece4), kDim = rgba(0xcdb9ab), kAccent = rgba(0x7dffd0), kWarn = rgba(0xffc861), kBad = rgba(0xff8a70);
+static const uint32_t kText = rgba(0xf6ece4), kDim = rgba(0xdacabf), kAccent = rgba(0x7dffd0), kWarn = rgba(0xffc861), kBad = rgba(0xff8a70);
 constexpr float kPage = 8.5f, kSwing = 4.5f, kAfter = 2.6f, kFade = 0.7f, kPanelAfter = 1.4f, kStage = 36, kFrozen = 2000;
 struct Page { Backdrop::Kind where; const char* text; };
 static const Page kPages[] = {
@@ -309,13 +309,13 @@ void Game::drawVoyageUi(UiCanvas& ui) {
                     was[0] = e[0]; was[1] = e[1]; p += dir(a) * len;
                 }
             }
-            ui.rect(x, y, w, ph, kPanel); ui.rect(x, y, w, 2 * s, rgba(0xe08a50, 0.55f));
+            ui.panel(x, y, w, ph, s, 0.90f, rgba(0xe08a50, 0.55f));
             cell(0, "Height", l.pos.y < 1000 ? num(l.pos.y) + " m" : one(l.pos.y / 1000) + " km", kText);
             cell(1, "Speed", l.speed < 1000 ? num(l.speed) + " m/s" : one(l.speed / 1000) + " km/s", kText);
             course(l.off, 0.6f, std::abs(l.off) > 0.6f ? kWarn : kAccent);
             gauge(l.part == Launch::Part::Second ? "Stage 2 fuel" : "Stage 1 fuel", l.fuel, l.fuel < 0.15f ? kWarn : kAccent);
             if (l.part == Launch::Part::Ready) hint = "Press Space to start the engines", c = kAccent;
-            else if (l.part == Launch::Part::Countdown) ui.rect(size_.x * 0.70f, size_.y * 0.24f, 96 * s, 104 * s, kPanel), ui.text(size_.x * 0.70f + 48 * s - ui.textWidth(74 * s, num(std::max(1.f, std::ceil(l.count)))) / 2, size_.y * 0.24f + 8 * s, 74 * s, kText, num(std::max(1.f, std::ceil(l.count)))), hint = "Get ready: A and D turn the rocket";
+            else if (l.part == Launch::Part::Countdown) ui.panel(size_.x * 0.70f, size_.y * 0.24f, 96 * s, 104 * s, s, 0.90f), ui.text(size_.x * 0.70f + 48 * s - ui.textWidth(74 * s, num(std::max(1.f, std::ceil(l.count)))) / 2, size_.y * 0.24f + 8 * s, 74 * s, kText, num(std::max(1.f, std::ceil(l.count)))), hint = "Get ready: A and D turn the rocket";
             else if (l.end == Launch::End::Space) hint = "You are in space", c = kAccent;
             else if (l.part == Launch::Part::Drop) hint = "The first stage is empty. Press Space to drop it", c = kWarn;
             else if (l.off > 0.35f) hint = "Too far right: turn left with A", c = l.off > 0.6f ? kBad : kWarn;
@@ -334,7 +334,7 @@ void Game::drawVoyageUi(UiCanvas& ui) {
                 const float side = -t.off * 0.30f; glm::vec2 m;
                 if (cam_.project(cam_.eye + glm::vec3(std::sin(side), 0.10f, -std::cos(side)) * 1000.f, m)) for (int i = 0; i < 4; i++) { const float a = float(i) * glm::half_pi<float>(); const glm::vec2 d(std::cos(a), std::sin(a)); ui.line(m + d * (5 * s), m + d * (13 * s), 2.5f * s, kText); }
             }
-            ui.rect(x, y, w, ph, kPanel); ui.rect(x, y, w, 2 * s, rgba(0xe08a50, 0.55f));
+            ui.panel(x, y, w, ph, s, 0.90f, rgba(0xe08a50, 0.55f));
             cell(0, "Day", num(std::floor(t.days())), kText);
             cell(1, "Planned", num(t.rules().days) + " days", kText);
             course(t.off, t.rules().ring, t.onCourse() ? kAccent : kWarn);
@@ -346,23 +346,23 @@ void Game::drawVoyageUi(UiCanvas& ui) {
         }
         if (!hint.empty() && !v.paused && !lost) {
             const float tw = ui.textWidth(18 * s, hint) + 2 * pad;
-            ui.rect((size_.x - tw) / 2, y - 48 * s, tw, 38 * s, kPanel); ui.text((size_.x - tw) / 2 + pad, y - 40 * s, 18 * s, c, hint);
+            ui.panel((size_.x - tw) / 2, y - 48 * s, tw, 38 * s, s, 0.90f); ui.text((size_.x - tw) / 2 + pad, y - 40 * s, 18 * s, c, hint);
         }
         const std::string head = v.part == VoyagePart::Launch ? "Fly the rocket into space" : "Steer the ship to Mars";
-        ui.rect(pad, pad, ui.textWidth(17 * s, head) + 2 * pad, 38 * s, kPanel); ui.rect(pad, pad, 3 * s, 38 * s, kAccent); ui.text(pad * 2, pad + 8 * s, 17 * s, kText, head);
+        ui.panel(pad, pad, ui.textWidth(17 * s, head) + 2 * pad, 38 * s, s, 0.90f, kAccent, true); ui.text(pad * 2, pad + 8 * s, 17 * s, kText, head);
         cover(1 - v.age / 0.7f);
         cover(v.part == VoyagePart::Launch ? (l.end == Launch::End::Space ? (v.after - kAfter) / kFade : 0.f) : (v.after - 1.6f) / kFade);
     }
     if (!v.paused && !lost) {
         if (v.part == VoyagePart::Story) buttons_.push_back({{0, 0, size_.x, size_.y}, VoyagePage}); // a click anywhere; the later buttons win
         const float y = pad;
-        for (int i = 0; i < 2; i++) { const glm::vec4 b{size_.x - pad - (i ? 130.f : 276.f) * s, y, (i ? 130.f : 138.f) * s, 34 * s}; ui.rect(b.x, b.y, b.z, b.w, kPanel); menuButton(ui, {b.x, b.y, b.z, b.w}, i ? "Menu (Esc)" : skips[int(v.part)], i ? int(LandingPause) : int(VoyageSkip), false, 14.5f * s); }
+        for (int i = 0; i < 2; i++) { const glm::vec4 b{size_.x - pad - (i ? 130.f : 276.f) * s, y, (i ? 130.f : 138.f) * s, 34 * s}; ui.panel(b.x, b.y, b.z, b.w, s, 0.90f); menuButton(ui, {b.x, b.y, b.z, b.w}, i ? "Menu (Esc)" : skips[int(v.part)], i ? int(LandingPause) : int(VoyageSkip), false, 14.5f * s); }
     }
     if (!v.paused && (!lost || v.after < kPanelAfter)) return;
     ui.rect(0, 0, size_.x, size_.y, rgba(0x080504, 0.45f));
     buttons_.clear();
     const float bw = 420 * s, bh = 308 * s, bx = (size_.x - bw) / 2, by = (size_.y - bh) / 2, in = 24 * s;
-    ui.rect(bx, by, bw, bh, kSolid); ui.rect(bx, by, bw, 3 * s, lost ? rgba(0xff6a55) : rgba(0xe08a50));
+    ui.panel(bx, by, bw, bh, s, 0.97f, lost ? rgba(0xff6a55) : rgba(0xe08a50));
     ui.text(bx + in, by + 18 * s, 28 * s, kText, lost ? "That went wrong" : "Paused");
     ui.text(bx + in, by + 56 * s, 15 * s, kDim, lost ? "The rocket strayed too far from its path. Nobody was hurt" : "The match has not begun yet");
     const struct { const char* t; int a; } rows[4] = {{lost ? "Try again" : "Go on", lost ? LandingRetry : LandingGo}, {skips[int(v.part)], VoyageSkip}, {"Skip everything, start on Mars", LandingSkip}, {"Main menu", ToMain}};

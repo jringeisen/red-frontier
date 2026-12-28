@@ -5,7 +5,7 @@
 #include <glm/gtc/constants.hpp>
 
 namespace rf {
-static const uint32_t kSolid = rgba(0x120d0b), kEdge = rgba(0xe08a50, 0.55f), kText = rgba(0xf6ece4), kDim = rgba(0xcdb9ab), kAccent = rgba(0x7dffd0);
+static const uint32_t kEdge = rgba(0xe08a50, 0.55f), kText = rgba(0xf6ece4), kDim = rgba(0xdacabf), kAccent = rgba(0x7dffd0);
 static const char* const kLower[kResources] = {"ice", "regolith", "metals"};
 enum Icon { IIce = 7, IPower = 10, IOxygen = 11, IPeople = 12, IRover = 13, IFood = 19, ISun = 20, IResearch = 24, IFlag = 27 };
 static std::string num(i64 v) { return std::to_string(v); }
@@ -186,8 +186,7 @@ void Game::drawInfo(UiCanvas& ui) {
     for (i32 c : k.cost) costs = costs || c;
     const float h = 92 * s + float(text.size()) * 19 * s + (rows ? 14 * s + float(rows) * 18 * s + float(facts.size()) * 3 * s : 0) + (costs ? 32 * s : 0) + 10 * s;
     const float x = progress_ ? pad : std::max(pad, rightEdge(top + h) - w), y = top; // the ages panel is on the right
-    ui.rect(x, y, w, h, kSolid);
-    ui.rect(x, y, w, 2 * s, kAccent);
+    ui.panel(x, y, w, h, s, 0.97f, kAccent);
     panels_.push_back({x, y, w, h});
     infoRect_ = {x, y, w, h};
     infoFirst_ = buttons_.size();

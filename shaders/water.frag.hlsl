@@ -5,10 +5,11 @@ Texture2D ripple : register(t1, space2); SamplerState rippleSmp : register(s1, s
 Texture2D deep : register(t2, space2); SamplerState deepSmp : register(s2, space2);
 Texture2D lamps : register(t3, space2); SamplerState lampSmp : register(s3, space2);
 Texture2D fog : register(t4, space2); SamplerState fogSmp : register(s4, space2);
+float2 onMap(float2 xz) { float2 q = xz - 512.0; return 512.0 + q * (512.0 / max(512.0, max(abs(q.x), abs(q.y)))); } // beyond the edge the depth of water is that at the edge
 float2 waves(float2 uv) { return ripple.Sample(rippleSmp, uv).rg * 2.0 - 1.0; }
 // Lakes and rivers. The sky they mirror is calculated; the scene is not drawn a second time.
 float4 main(float4 sp : SV_Position, float3 wp : TEXCOORD0, float2 flow : TEXCOORD1) : SV_Target0 {
-    float d = deep.Sample(deepSmp, (wp.xz + 0.5) / 1024.0).r;
+    float d = deep.Sample(deepSmp, (onMap(wp.xz) + 0.5) / 1024.0).r;
     if (d <= 0.0) discard;
     float3 v = camPos.xyz - wp; float dist = length(v); v /= dist;
     float t = camPos.w, speed = saturate(length(flow));
@@ -26,16 +27,16 @@ float4 main(float4 sp : SV_Position, float3 wp : TEXCOORD0, float2 flow : TEXCOO
     float3 r = reflect(-v, n); r.y = abs(r.y);
     float3 mirror = skyGlow(r, 0.0);
     if (life.x > 0.0) mirror = lerp(mirror, skyLow.rgb * 0.86 + sunColor.rgb * 0.06, cloudAt(wp.xz + r.xz / (r.y + 0.08) * 230.0, 0.0) * 0.75);
-    float glint = pow(saturate(dot(r, sunDir.xyz)), 700.0) * 1.3 * s * (1.0 - life.x * life.x);
+    float glint = pow(saturate(dot(r, sunDir.xyz)), 700.0) * 1.3 * s * saturate(d * 4.0) * (1.0 - life.x * life.x);
     // Shallow water shows the ground; deeper it turns from teal to dark blue
     float3 tone = lerp(float3(0.060, 0.115, 0.095), float3(0.014, 0.046, 0.062), 1.0 - exp(-d * 0.55));
     float3 light = float3(0.50, 0.50, 0.50) * ambient.rgb + sunColor.rgb * saturate(sunDir.y) * 0.30 * s;
-    float murk = 1.0 - exp(-d * 1.25);
+    float murk = 1.0 - exp(-d * (1.25 + 3.0 * step(0.05, speed) * saturate(1.0 - speed))); // brooks are too shallow to show otherwise
     float3 c = tone * (light + lampLight(lamps, lampSmp, wp, float3(0, 1, 0)) * 0.8) * murk * (1.0 - fresnel) + mirror * fresnel + sunColor.rgb * glint;
     float cover = murk + fresnel - murk * fresnel;
     // Foam: a broken line along the shore, more of it where a river runs
-    float edge = smoothstep(0.17, 0.03, d + w.x * 0.6 + 0.03 * sin(t * 0.9 + wp.x * 0.7 + wp.z * 0.5));
-    float foam = edge * (0.14 + 0.20 * speed);
+    float edge = smoothstep(0.05 + 0.12 * saturate(speed * 1.5 - 0.2), 0.03 * speed, d + w.x * 0.6 + 0.03 * sin(t * 0.9 + wp.x * 0.7 + wp.z * 0.5));
+    float foam = edge * (0.10 + 0.24 * speed * speed);
     c += float3(0.52, 0.52, 0.50) * light * foam; cover = saturate(cover + foam);
     c = applyHaze(c / max(cover, 0.02), wp);
     return float4(fogOfWar(fog, fogSmp, c, wp), cover * smoothstep(0.0, 0.10, d));

@@ -478,7 +478,7 @@ void Game::render(Renderer& r, bool present) {
 
 void Game::buildUi(UiCanvas& ui, const RenderStats& st) {
     const float s = uiScale(), pad = 16 * s;
-    const uint32_t panel = rgba(0x120d0b, 0.78f), edge = rgba(0xe08a50, 0.55f), text = rgba(0xf6ece4), dim = rgba(0xcdb9ab), accent = rgba(0x7dffd0);
+    const uint32_t panel = rgba(0x120d0b, 0.78f), edge = rgba(0xe08a50, 0.55f), text = rgba(0xf6ece4), dim = rgba(0xdacabf), accent = rgba(0x7dffd0);
     panels_.clear(); buttons_.clear(); trayTop_ = size_.y;
     if (voyage_) { drawVoyageUi(ui); return; }
     if (flight_) { drawLanding(ui); return; }
@@ -521,9 +521,8 @@ void Game::buildUi(UiCanvas& ui, const RenderStats& st) {
     title = word(title); sub = word(sub);
     const float w = std::max(200 * s, std::max(ui.textWidth(17 * s, title), ui.textWidth(13.5f * s, sub)) + 50 * s), h = 52 * s;
     if (card == 0 && !ids.empty()) {
-        ui.rect(pad, size_.y - pad - h, w, h, panel);
+        ui.panel(pad, size_.y - pad - h, w, h, s, 0.90f, accent, true);
         panels_.push_back({pad, size_.y - pad - h, w, h});
-        ui.rect(pad, size_.y - pad - h, 3 * s, h, accent);
         ui.text(pad + 13 * s, size_.y - pad - h + 7 * s, 17 * s, text, title);
         ui.text(pad + 13 * s, size_.y - pad - h + 29 * s, 13.5f * s, dim, sub);
     }
@@ -539,13 +538,12 @@ void Game::buildUi(UiCanvas& ui, const RenderStats& st) {
         if (sim_.isMatch()) rows.insert(rows.begin() + 2, {"Click the small map", "Look there. Right-click: drive there"}), rows.push_back({"N, or its corner", "Small map: small, large, folded"});
         const float line = std::clamp((size_.y - pad - top - 50 * s - 160 * s) / float(rows.size()), 15 * s, 20 * s); // closer together in a low window
         const float pw = 366 * s, ph = float(rows.size()) * line + 50 * s, y = pad + top, x = rightEdge(y + ph) - pw;
-        ui.rect(x, y, pw, ph, rgba(0x120d0b, 0.96f)); // it may lie over the build menu, whose buttons then rest
+        ui.panel(x, y, pw, ph, s, 0.97f, edge); // it may lie over the build menu, whose buttons then rest
         panels_.push_back({x, y, pw, ph}); buttons_.push_back({{x, y, pw, ph}, 0});
-        ui.rect(x, y, pw, 2 * s, edge);
         ui.text(x + pad, y + 13 * s, 16 * s, text, "Controls");
         if (guideOn && !settings.guide && sim_.hasColony()) {
             const Rect q{x + pw - 122 * s, y + 9 * s, 106 * s, 22 * s};
-            ui.rect(q.x, q.y, q.w, q.h, rgba(0x1f5c4c, 0.95f));
+            ui.button(q.x, q.y, q.w, q.h, s, rgba(0x1f7a62, 0.95f), false);
             ui.text(q.x + (q.w - ui.textWidth(13 * s, "Show first steps")) / 2, q.y + 4 * s, 13 * s, text, "Show first steps");
             buttons_.push_back({q, GuideOn});
         }
@@ -557,12 +555,12 @@ void Game::buildUi(UiCanvas& ui, const RenderStats& st) {
         std::snprintf(b[0], 96, "%.0f frames/s · %.1f ms", double(gpuFps), double(frameMs));
         std::snprintf(b[1], 96, "Simulation step %.2f ms · step %u", double(simMs), sim_.tick());
         std::snprintf(b[2], 96, "%u of %zu rovers in view · %.2f M triangles", st.unitsDrawn, size_t(roversShown()), double(st.triangles) / 1e6);
-        ui.rect(pad, pad + top, 390 * s, 84 * s, panel);
+        ui.panel(pad, pad + top, 390 * s, 84 * s, s, 0.90f);
         for (int i = 0; i < 3; i++) ui.text(pad * 2, top + pad + (10 + float(i) * 22) * s, 15 * s, i ? dim : text, b[i]);
     }
     if (toastAge_ < 2) {
         const float a = std::min(1.f, (2 - toastAge_) * 2), tw = ui.textWidth(16 * s, toast_) + 2 * pad, high = std::min(trayTop_, size_.y - 100 * s) - 46 * s;
-        ui.rect((size_.x - tw) / 2, high, tw, 32 * s, rgba(0x120d0b, 0.78f * a));
+        ui.panel((size_.x - tw) / 2, high, tw, 32 * s, s, 0.90f * a);
         ui.text((size_.x - tw) / 2 + pad, high + 6.5f * s, 16 * s, rgba(0xf6ece4, a), toast_);
     }
     drawInfo(ui);

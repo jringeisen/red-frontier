@@ -5,7 +5,7 @@
 #include <glm/gtc/constants.hpp>
 
 namespace rf {
-static const uint32_t kPanel = rgba(0x120d0b, 0.86f), kText = rgba(0xf6ece4), kDim = rgba(0xcdb9ab), kAccent = rgba(0x7dffd0), kWarn = rgba(0xffc861);
+static const uint32_t kText = rgba(0xf6ece4), kDim = rgba(0xdacabf), kAccent = rgba(0x7dffd0), kWarn = rgba(0xffc861);
 static glm::vec2 squareAt(i32 i) { return (glm::vec2(i % Sim::kFog, i / Sim::kFog) + 0.5f) * kTile; }
 static glm::vec4 yaw(float a) { return {0, std::sin(a / 2), 0, std::cos(a / 2)}; }
 
@@ -230,7 +230,7 @@ void Game::drawMeteorLabel(UiCanvas& ui) {
     const float s = uiScale();
     const std::string t = std::to_string((sim_.meteor().at - sim_.tick() + kTicksPerSecond - 1) / kTicksPerSecond) + " s";
     const float w = ui.textWidth(17 * s, t) + 42 * s;
-    ui.rect(q.x - w / 2, q.y - 30 * s, w, 29 * s, rgba(0x3a120b, 0.9f));
+    ui.panel(q.x - w / 2, q.y - 30 * s, w, 29 * s, s, 0.92f, kWarn);
     ui.icon(31, q.x - w / 2 + 7 * s, q.y - 26 * s, 21 * s);
     ui.text(q.x - w / 2 + 34 * s, q.y - 25 * s, 17 * s, kWarn, t);
 }
@@ -272,8 +272,7 @@ float Game::drawGuide(UiCanvas& ui, float y) {
     float z = 16 * s;
     if (const float w = ui.textWidth(z, text); w > room - 52 * s) z *= (room - 52 * s) / w;
     const float w = ui.textWidth(z, text) + 52 * s;
-    ui.rect(pad, y, w, h, kPanel);
-    ui.rect(pad, y, 3 * s, h, kAccent);
+    ui.panel(pad, y, w, h, s, 0.90f, kAccent, true);
     panels_.push_back({pad, y, w, h});
     ui.text(pad + 13 * s, y + 6 * s, 12.5f * s, kAccent, "First steps, " + std::to_string(step + 1) + " of " + std::to_string(kStepCount));
     ui.text(pad + 13 * s, y + 22 * s, z, kText, text);

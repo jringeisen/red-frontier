@@ -576,7 +576,7 @@ void livingPart(Player& first, const std::string& data, u64 seed, uint32_t w, ui
     Player p{&g, r, first.dir};
     g.camera().lookAt(toMetres(g.sim().terrain().start()), 200, 0.55f); p.frames(60);
     const auto picture = [&](const std::string& name) { p.shot(name); std::ifstream f(p.dir + "/" + name + ".png", std::ios::binary); return std::string(std::istreambuf_iterator<char>(f), {}); };
-    const auto green = [&] { greenWorld(r, g.sim().terrain(), g.ground(), 1000, 0.9f, {}); };
+    const auto green = [&] { greenWorld(r, g.sim().terrain(), g.sim().waterPlan(), 1000, 0.9f, {}); };
     const auto clear = [&] { r.setPlants({}); r.setWater({}, {}); r.climate = {}; r.snapClimate(); };
     clear(); // the game before had weather of its own
     const std::string red = picture("47_before_green");
@@ -620,6 +620,12 @@ void waterPart(Player& first, const std::string& data, u64 seed, uint32_t w, uin
     p.check(p.wait(400, [&] { return rises() == all; }), "in the end every lake is full");
     p.wait(200, [&] { return !sim.raining(); }); p.wait(12, never);
     p.shot("62_lake_full");
+    { // where a river begins: brooks, and no wide water out of nothing
+        const Stream* thin = nullptr;
+        for (size_t i = 0; i + plan.rivers().size() < g.streams().size(); i++) if (const Stream& k = g.streams()[i]; k.points.size() > 12 && (!thin || glm::length(glm::vec2(k.points[0].x, k.points[0].z) - toMetres(home)) < glm::length(glm::vec2(thin->points[0].x, thin->points[0].z) - toMetres(home)))) thin = &k;
+        p.check(g.streams().size() > plan.rivers().size() + 5 && thin && thin->points[0].w < 1, "rivers begin as thin brooks");
+        if (thin) { const glm::vec4 m = thin->points[thin->points.size() / 2]; g.camera().lookAt({m.x, m.z}, 90, 0.6f); p.frames(12); p.shot("62b_brook"); g.camera().lookAt(toMetres(lake), 170, 0.6f); p.frames(12); }
+    }
     // A pump on the shore
     const u8 pump = typeId(g, "pump");
     Vec2i spot{-1, -1};

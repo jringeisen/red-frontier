@@ -5,7 +5,7 @@
 #include <filesystem>
 
 namespace rf {
-static const uint32_t kSolid = rgba(0x120d0b, 0.94f), kText = rgba(0xf6ece4), kDim = rgba(0xcdb9ab), kAccent = rgba(0x7dffd0), kWarn = rgba(0xffc861);
+static const uint32_t kText = rgba(0xf6ece4), kDim = rgba(0xdacabf), kAccent = rgba(0x7dffd0), kWarn = rgba(0xffc861);
 enum Typing { TName = 1, TAddress = 2 };
 static std::string num(i64 v) { return std::to_string(v); }
 static i64 nowMs() { SDL_Time t = 0; SDL_GetCurrentTime(&t); return i64(t / 1000000); }
@@ -226,8 +226,7 @@ bool Game::handleScreen(const SDL_Event& e) { // true: dealt with here
 void Game::menuButton(UiCanvas& ui, Rect r, const std::string& t, int action, bool on, float size, bool usable) {
     const float s = r.h / 40;
     const bool over = usable && mouse_.x >= r.x && mouse_.x < r.x + r.w && mouse_.y >= r.y && mouse_.y < r.y + r.h;
-    ui.rect(r.x, r.y, r.w, r.h, on ? rgba(0x1f7a62, over ? 1.f : usable ? 0.92f : 0.45f) : rgba(0xffffff, over ? 0.17f : usable ? 0.09f : 0.04f));
-    if (on && usable) ui.rect(r.x, r.y, r.w, 2 * s, kAccent);
+    ui.button(r.x, r.y, r.w, r.h, s, on ? rgba(0x1f7a62, usable ? 0.96f : 0.45f) : rgba(0xffffff, usable ? 0.09f : 0.04f), over);
     ui.text(r.x + (r.w - ui.textWidth(size, t)) / 2, r.y + (r.h - size * 1.25f) / 2, size, usable || on ? kText : rgba(0xcdb9ab, 0.4f), t);
     if (usable) buttons_.push_back({r, action});
 }
@@ -253,8 +252,9 @@ void Game::drawMenu(UiCanvas& ui) {
     const float x = screen_ == Screen::Main ? std::min(size_.x * 0.08f, size_.x - w - 10 * s) : (size_.x - w) / 2, y = (size_.y - h) / 2;
     buttons_.clear(); infoRect_ = {};
     panels_.push_back({0, 0, size_.x, size_.y});
-    ui.rect(0, 0, size_.x, size_.y, rgba(0x080504, screen_ == Screen::Main ? 0.18f : 0.5f));
-    ui.rect(x, y, w, h, kSolid); ui.rect(x, y, w, 3 * s, rgba(0xe08a50));
+    if (screen_ == Screen::Main) ui.fade(0, 0, std::min(size_.x, 760 * s), size_.y, rgba(0x080504, 0.72f), rgba(0x080504, 0));
+    else ui.rect(0, 0, size_.x, size_.y, rgba(0x080504, 0.5f));
+    ui.panel(x, y, w, h, s, 0.97f, rgba(0xe08a50));
     const auto title = [&](const char* t) { ui.text(x + in, y + 20 * s, 28 * s, kText, t); };
     const auto label = [&](float at, const std::string& t) { ui.text(x + in, y + at * s, 15 * s, kDim, t); };
     const float full = w - 2 * in;
@@ -285,7 +285,7 @@ void Game::drawMenu(UiCanvas& ui) {
             const SaveInfo& f = saves_[size_t(page_ * 6 + i)];
             const Rect r{x + in, y + (68 + float(i) * 50) * s, full - 46 * s, 44 * s};
             const bool ask = asked_ == page_ * 6 + i, over = !ask && mouse_.x >= r.x && mouse_.x < r.x + r.w && mouse_.y >= r.y && mouse_.y < r.y + r.h;
-            ui.rect(r.x, r.y, ask ? full : r.w, r.h, rgba(ask ? 0xff6a55 : 0xffffff, ask ? 0.20f : over ? 0.17f : 0.09f));
+            ui.button(r.x, r.y, ask ? full : r.w, r.h, s, rgba(ask ? 0xff6a55 : 0xffffff, ask ? 0.20f : 0.09f), over);
             if (ask) {
                 ui.text(r.x + 12 * s, r.y + 12 * s, 16 * s, kText, "Delete this saved game for good?");
                 menuButton(ui, {x + in + full - 176 * s, r.y + 6 * s, 80 * s, 32 * s}, "Delete", SlotDeleteYes, false, 14.5f * s);
@@ -356,8 +356,8 @@ void Game::drawMenu(UiCanvas& ui) {
         for (size_t i = 0; i < 4; i++) {
             const float ry = y + (90 + float(i) * 34) * s;
             const bool person = i < people.size(), robot = !person && i < people.size() + m.computers;
-            ui.rect(x + in, ry, full, 30 * s, rgba(0xffffff, person ? 0.10f : 0.04f));
-            ui.rect(x + in, ry, 5 * s, 30 * s, rgba(kTeamUi[i], person || robot ? 1.f : 0.25f));
+            ui.button(x + in, ry, full, 30 * s, s, rgba(0xffffff, person ? 0.10f : 0.04f), false);
+            ui.rect(x + in + 5 * s, ry + 6 * s, 4 * s, 18 * s, rgba(kTeamUi[i], person || robot ? 1.f : 0.25f));
             ui.text(x + in + 18 * s, ry + 5 * s, 16 * s, person ? kText : kDim, person ? people[i] : robot ? "Computer" : "Free");
             if (person) { const std::string t = i == net_->me() ? "You" : i == 0 ? "Host" : ""; ui.text(x + in + full - 12 * s - ui.textWidth(14 * s, t), ry + 6 * s, 14 * s, kAccent, t); }
         }

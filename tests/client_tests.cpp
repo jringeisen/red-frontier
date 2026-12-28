@@ -1,5 +1,7 @@
 #include "check.h"
 #include "client/autoscale.h"
+#include "client/brooks.h"
+#include "sim/sim.h"
 #include "client/mixer.h"
 #include "client/selection.h"
 #include "client/field.h"
@@ -134,6 +136,49 @@ int main(int argc, char** argv) {
             CHECK(fast.scale == AutoScale::kLow);
             fast.most = 1; play(fast, 8, 60);
             CHECK(fast.scale == 1);
+        }},
+        {"rivers begin as brooks that run together, always downhill", [] {
+            const GameData d = GameData::load(RF_SOURCE_DIR "/data");
+            int springs = 0, led = 0, sides = 0, bad = 0, cutOff = 0;
+            for (u64 seed = 1; seed <= 12; seed++) {
+                SimConfig c; c.seed = seed; c.colony = c.sandbox = true;
+                const Sim sim(d, c);
+                const WaterPlan& w = sim.waterPlan();
+                const Terrain& t = sim.terrain();
+                const std::vector<Brook> brooks = findBrooks(t, w);
+                std::vector<int> count(w.rivers().size(), 0);
+                for (size_t n = 0; n < brooks.size(); n++) {
+                    const Brook& b = brooks[n];
+                    if (b.river < 0 || size_t(b.river) >= w.rivers().size() || b.into >= i32(n) || b.points.size() < 3) { bad++; continue; }
+                    count[size_t(b.river)]++; sides += b.into >= 0;
+                    for (size_t i = 0; i < b.points.size(); i++) {
+                        const glm::vec4 p = b.points[i];
+                        const float h = float(t.heightAt(toSim({p.x, p.z}))) / kMetre;
+                        bad += !std::isfinite(p.y) || !(p.w > 0) || p.w > 3;
+                        if (i + 1 < b.points.size()) bad += p.y > h || h - p.y > 2.3f || b.points[i + 1].y > p.y + 0.001f || w.riverBed(Terrain::cellIndex(int(p.x) / 2, int(p.z) / 2) ) > (b.points.size() - i < 12);
+                    }
+                    // The end lies in what it runs into, and not below it
+                    const glm::vec4 e = b.points.back();
+                    if (b.into >= 0) { const glm::vec4 q = brooks[size_t(b.into)].points[size_t(b.at)]; bad += glm::length(glm::vec2(e.x - q.x, e.z - q.z)) > 0.1f || e.y < q.y - 0.001f; }
+                    else { const RiverPoint& q = w.rivers()[size_t(b.river)].points[size_t(b.at)]; bad += glm::length(glm::vec2(e.x, e.z) - toMetres(q.pos)) > 0.1f || e.y < float(q.surface) / kMetre - 0.001f; }
+                }
+                for (size_t r = 0; r < w.rivers().size(); r++) if (w.rivers()[r].from < 0) springs++, led += count[r] > 0;
+                const WaterState full = w.at(kWaterFull);
+                const std::vector<Stream> free = streamsOf(w, full, brooks, {});
+                CHECK(free.size() == brooks.size() + w.rivers().size());
+                CHECK(streamsOf(w, w.dry(), brooks, {}).size() == w.rivers().size());
+                for (const Stream& s : streamsOf(w, w.dry(), brooks, {})) bad += !s.points.empty();
+                // A house on a brook: nothing of it is left above, and the rest runs on
+                for (size_t n = 0; n < brooks.size() && n < 6; n++) {
+                    const glm::vec4 m = brooks[n].points[brooks[n].points.size() / 2], house{m.x - 4, m.z - 4, m.x + 4, m.z + 4};
+                    const std::vector<Stream> now = streamsOf(w, full, brooks, {house});
+                    CHECK(now != free);
+                    for (size_t i = 0; i + w.rivers().size() < now.size(); i++) for (const glm::vec4& p : now[i].points) cutOff += p.x > house.x && p.x < house.z && p.z > house.y && p.z < house.w;
+                }
+                for (const Stream& s : free) if (!s.points.empty()) bad += s.points[0].w > 3.2f && s.points.size() > 30 && w.lakes().empty();
+            }
+            std::printf("  %d springs, %d with a brook, %d side brooks, %d wrong\n", springs, led, sides, bad);
+            CHECK(bad == 0); CHECK(cutOff == 0); CHECK(led * 10 >= springs * 9); CHECK(sides > 10);
         }},
         {"sounds: every file loads, is loud enough, clean, and loops without a click", [] {
             Mixer m; m.load(RF_SOURCE_DIR "/assets/sounds");

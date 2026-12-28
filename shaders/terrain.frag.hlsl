@@ -9,6 +9,7 @@ Texture2D town : register(t5, space2); SamplerState townSmp : register(s5, space
 #ifdef LIVING
 Texture2D contact : register(t8, space2); SamplerState contactSmp : register(s8, space2);
 Texture2D deep : register(t6, space2); SamplerState deepSmp : register(s6, space2);   // metres of water over the ground, below 0 on the shore
+float2 onMap(float2 xz) { float2 q = xz - 512.0; return 512.0 + q * (512.0 / max(512.0, max(abs(q.x), abs(q.y)))); } // beyond the edge the depth of water is that at the edge
 Texture2D cover : register(t7, space2); SamplerState coverSmp : register(s7, space2); // green, shade under plants
 #else
 Texture2D contact : register(t6, space2); SamplerState contactSmp : register(s6, space2);
@@ -95,7 +96,7 @@ float4 main(float4 sp : SV_Position, float3 wp : TEXCOORD0, float4 nao : TEXCOOR
     float smoothest = 0.88;
 #ifdef LIVING
     float2 grown = cover.Sample(coverSmp, xz / 1024.0).rg;
-    float under = deep.Sample(deepSmp, (xz + 0.5) / 1024.0).r;
+    float under = deep.Sample(deepSmp, (onMap(xz) + 0.5) / 1024.0).r;
     float far = distance(wp, camPos.xyz);
     float g1 = 0.0;
     if (grown.r > 0.004) {

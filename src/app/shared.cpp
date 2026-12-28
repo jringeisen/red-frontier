@@ -94,7 +94,7 @@ void Game::drawWaiting(UiCanvas& ui) {
     const float s = uiScale();
     const std::string who = net_->slowest(), t = who.empty() || who == settings.name ? "Waiting for the others" : "Waiting for " + who;
     const float w = ui.textWidth(18 * s, t) + 40 * s;
-    ui.rect((size_.x - w) / 2, size_.y * 0.3f, w, 42 * s, rgba(0x120d0b, 0.9f));
+    ui.panel((size_.x - w) / 2, size_.y * 0.3f, w, 42 * s, s, 0.94f);
     ui.text((size_.x - w) / 2 + 20 * s, size_.y * 0.3f + 10 * s, 18 * s, rgba(0xffc861), t);
 }
 } // namespace rf

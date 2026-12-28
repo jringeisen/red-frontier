@@ -59,7 +59,7 @@ static void makeGreen(Renderer& r, Game& g, const Options& o, bool city = true) 
     const auto keep = [&](Vec2i at, glm::vec2 half) { const glm::vec2 c = toMetres(at); built.push_back({c - half, c + half}); };
     for (const Building& b : g.sim().buildings()) keep(b.pos, halfOf(g.sim().typeOf(b), b.turn) + 1.5f);
     for (const Deposit& d : g.sim().deposits()) keep(d.pos, glm::vec2(5));
-    greenWorld(r, g.sim().terrain(), g.ground(), o.green, o.rain, std::move(built));
+    greenWorld(r, g.sim().terrain(), g.sim().waterPlan(), o.green, o.rain, std::move(built));
 }
 
 // Everyone digs at the four deposits nearest to the lander. Returns the place in the middle of them.

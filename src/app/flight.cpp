@@ -6,7 +6,7 @@
 #include <glm/gtc/constants.hpp>
 
 namespace rf {
-static const uint32_t kPanel = rgba(0x120d0b, 0.82f), kSolid = rgba(0x120d0b, 0.94f), kText = rgba(0xf6ece4), kDim = rgba(0xcdb9ab), kAccent = rgba(0x7dffd0), kWarn = rgba(0xffc861), kBad = rgba(0xff8a70);
+static const uint32_t kText = rgba(0xf6ece4), kDim = rgba(0xdacabf), kAccent = rgba(0x7dffd0), kWarn = rgba(0xffc861), kBad = rgba(0xff8a70);
 constexpr float kSettle = 2.4f, kFade = 0.6f, kPanelAfter = 1.3f;
 
 
@@ -128,7 +128,7 @@ void Game::drawLanding(UiCanvas& ui) {
         const std::string t = "Land here";
         const float tw = ui.textWidth(14 * s, t) + 18 * s;
         if (ahead && q.x > lo.x && q.y > lo.y && q.x < hi.x && q.y < hi.y) {
-            if (h > 25) { ui.rect(q.x - tw / 2, q.y - 44 * s, tw, 24 * s, kPanel); ui.text(q.x - tw / 2 + 9 * s, q.y - 41 * s, 14 * s, kAccent, t); ui.line({q.x, q.y - 20 * s}, {q.x, q.y - 6 * s}, 2 * s, kAccent); }
+            if (h > 25) { ui.panel(q.x - tw / 2, q.y - 44 * s, tw, 24 * s, s, 0.90f); ui.text(q.x - tw / 2 + 9 * s, q.y - 41 * s, 14 * s, kAccent, t); ui.line({q.x, q.y - 20 * s}, {q.x, q.y - 6 * s}, 2 * s, kAccent); }
         } else {
             glm::vec2 c(0), d(0);
             if (cam_.project(f.way.world(l.pos), c)) d = q - c;
@@ -136,13 +136,13 @@ void Game::drawLanding(UiCanvas& ui) {
             const glm::vec2 e = glm::clamp(q, lo, hi), n(-d.y, d.x), tip = e + d * 16.f * s;
             for (float m : {-1.f, 1.f}) ui.line(tip, e - d * 6.f * s + n * m * 14.f * s, 4 * s, kAccent);
             const float tx = std::clamp(e.x - tw / 2, 6 * s, size_.x - tw - 6 * s);
-            ui.rect(tx, e.y - 46 * s, tw, 24 * s, kPanel); ui.text(tx + 9 * s, e.y - 43 * s, 14 * s, kAccent, t);
+            ui.panel(tx, e.y - 46 * s, tw, 24 * s, s, 0.90f); ui.text(tx + 9 * s, e.y - 43 * s, 14 * s, kAccent, t);
         }
     }
     if (f.fadeIn > 0) ui.rect(0, 0, size_.x, size_.y, rgba(0x000000, f.fadeIn));
     // Instruments
     const float w = 500 * s, ph = 74 * s, x = (size_.x - w) / 2, y = size_.y - pad - ph;
-    ui.rect(x, y, w, ph, kPanel); ui.rect(x, y, w, 2 * s, rgba(0xe08a50, 0.55f));
+    ui.panel(x, y, w, ph, s, 0.90f, rgba(0xe08a50, 0.55f));
     const float safe = l.safeFall(h);
     const bool fast = fall > safe * 1.05f;
     const bool near = h < 40;
@@ -166,15 +166,15 @@ void Game::drawLanding(UiCanvas& ui) {
         else if (near) t = "Gently now: touch down slower than " + num(k.clean.fall) + " m/s";
         else t = "Good. Let it fall, and brake when the number turns yellow", c = kAccent;
         const float tw = ui.textWidth(18 * s, t) + 2 * pad;
-        ui.rect((size_.x - tw) / 2, y - 48 * s, tw, 38 * s, kPanel);
+        ui.panel((size_.x - tw) / 2, y - 48 * s, tw, 38 * s, s, 0.90f);
         ui.text((size_.x - tw) / 2 + pad, y - 40 * s, 18 * s, c, t);
     }
     if (flying && !f.paused) {
         const std::string t = "Menu (Esc)";
-        ui.rect(size_.x - pad - 130 * s, pad, 130 * s, 34 * s, kPanel);
+        ui.panel(size_.x - pad - 130 * s, pad, 130 * s, 34 * s, s, 0.90f);
         menuButton(ui, {size_.x - pad - 130 * s, pad, 130 * s, 34 * s}, t, LandingPause, false, 14.5f * s);
         const std::string head = "Land the ship in the circle";
-        ui.rect(pad, pad, ui.textWidth(17 * s, head) + 2 * pad, 38 * s, kPanel); ui.rect(pad, pad, 3 * s, 38 * s, kAccent);
+        ui.panel(pad, pad, ui.textWidth(17 * s, head) + 2 * pad, 38 * s, s, 0.90f, kAccent, true);
         ui.text(pad * 2, pad + 8 * s, 17 * s, kText, head);
     }
     if (l.end == Landing::End::Clean || l.end == Landing::End::Rough) {
@@ -184,7 +184,7 @@ void Game::drawLanding(UiCanvas& ui) {
         if (clean) { for (size_t i = 0; i < kResources; i++) if (k.reward[i]) u += (u.empty() ? "" : ", ") + std::to_string(k.reward[i]) + names[i]; u = u.empty() ? "Nothing was damaged" : "Nothing was damaged: " + u + " extra"; }
         else u = l.why == Landing::Why::Fall ? "A little slower next time earns extra supplies" : l.why == Landing::Why::Drift ? "Less speed sideways next time earns extra supplies" : "Straighter next time earns extra supplies";
         const float tw = std::max(ui.textWidth(30 * s, t), ui.textWidth(16 * s, u)) + 3 * pad, tx = (size_.x - tw) / 2, ty = y - 100 * s; // under the ship
-        ui.rect(tx, ty, tw, 84 * s, kSolid); ui.rect(tx, ty, tw, 3 * s, clean ? kAccent : rgba(0xe08a50));
+        ui.panel(tx, ty, tw, 84 * s, s, 0.97f, clean ? kAccent : rgba(0xe08a50));
         ui.text(tx + (tw - ui.textWidth(30 * s, t)) / 2, ty + 12 * s, 30 * s, clean ? kAccent : kText, t);
         ui.text(tx + (tw - ui.textWidth(16 * s, u)) / 2, ty + 53 * s, 16 * s, kDim, u);
         if (f.after > kSettle) ui.rect(0, 0, size_.x, size_.y, rgba(0x080504, std::min(1.f, (f.after - kSettle) / kFade)));
@@ -195,7 +195,7 @@ void Game::drawLanding(UiCanvas& ui) {
     ui.rect(0, 0, size_.x, size_.y, rgba(0x080504, 0.45f));
     buttons_.clear();
     const float bw = 420 * s, bh = 258 * s, bx = (size_.x - bw) / 2, by = (size_.y - bh) / 2, in = 24 * s;
-    ui.rect(bx, by, bw, bh, kSolid); ui.rect(bx, by, bw, 3 * s, flying ? rgba(0xe08a50) : rgba(0xff6a55));
+    ui.panel(bx, by, bw, bh, s, 0.97f, flying ? rgba(0xe08a50) : rgba(0xff6a55));
     std::string why = "The match has not begun yet";
     if (!flying) switch (l.why) {
         case Landing::Why::Missed: why = "It came down outside the circle"; break;

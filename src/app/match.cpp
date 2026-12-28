@@ -4,7 +4,7 @@
 #include <cmath>
 
 namespace rf {
-static const uint32_t kPanel = rgba(0x120d0b, 0.78f), kSolid = rgba(0x120d0b, 0.94f), kEdge = rgba(0xe08a50, 0.55f), kText = rgba(0xf6ece4), kDim = rgba(0xcdb9ab), kAccent = rgba(0x7dffd0), kWarn = rgba(0xffc861);
+static const uint32_t kEdge = rgba(0xe08a50, 0.55f), kText = rgba(0xf6ece4), kDim = rgba(0xdacabf), kAccent = rgba(0x7dffd0), kWarn = rgba(0xffc861);
 enum Icon { IPeople = 12, IFlag = 27, IPlanet = 28, ICup = 29 };
 static std::string num(i64 v) { return std::to_string(v); }
 static std::string minutes(i32 ticks) { const int s = ticks / kTicksPerSecond; return s % 60 ? num(s / 60) + ":" + (s % 60 < 10 ? "0" : "") + num(s % 60) : num(s / 60) + " min"; }
@@ -140,7 +140,7 @@ void Game::drawSiteLabels(UiCanvas& ui) {
         if (k.owner != me_ && sim_.colony(me_).age < m.siteAge && std::any_of(sim_.units().begin(), sim_.units().end(), [&](const Unit& u) { return u.owner == me_ && !sim_.flies(u) && dist(u.pos, k.pos) <= m.siteRadius; }))
             t += ". You can claim it from the " + sim_.data().ages[size_t(m.siteAge)].name + " age on";
         const float w = ui.textWidth(13.5f * s, t) + 62 * s;
-        ui.rect(q.x - w / 2, q.y - 28 * s, w, 26 * s, kPanel);
+        ui.panel(q.x - w / 2, q.y - 28 * s, w, 26 * s, s, 0.90f);
         ui.icon(IFlag, q.x - w / 2 + 6 * s, q.y - 25 * s, 19 * s, 1, uiColour(by));
         ui.text(q.x - w / 2 + 29 * s, q.y - 23.5f * s, 13.5f * s, kText, t);
         infoDot(ui, q.x + w / 2 - 14 * s, q.y - 15 * s, InfoSite, 0.85f);
@@ -178,14 +178,14 @@ void Game::drawMap(UiCanvas& ui) {
     const Rect fold = settings.map ? Rect{m.x + m.w - 19 * s, m.y, 19 * s, 19 * s} : f; // small, large, folded away, small...
     const bool on = mouse_.x >= fold.x && mouse_.x < fold.x + fold.w && mouse_.y >= fold.y && mouse_.y < fold.y + fold.h;
     if (!settings.map) {
-        ui.rect(f.x, f.y, f.w, f.h, on ? rgba(0x3a2e28, 0.95f) : kPanel);
+        ui.panel(f.x, f.y, f.w, f.h, s, on ? 1.f : 0.90f);
         ui.text(f.x + 9 * s, f.y + 5.5f * s, 14 * s, kText, "Map");
         ui.rect(f.x + 41 * s, f.y + 6 * s, 15 * s, 15 * s, rgba(0xffffff, 0.14f));
         ui.text(f.x + 44.5f * s, f.y + 7 * s, 11.5f * s, kDim, "N");
         panels_.push_back(f); buttons_.push_back({fold, MapSize});
         return;
     }
-    ui.rect(m.x - 3 * s, m.y - 3 * s, m.w + 6 * s, m.h + 6 * s, rgba(0x120d0b, 0.9f));
+    ui.panel(m.x - 3 * s, m.y - 3 * s, m.w + 6 * s, m.h + 6 * s, s, 0.95f);
     ui.picture(m.x, m.y, m.w, m.h);
     panels_.push_back({m.x - 3 * s, m.y - 3 * s, m.w + 6 * s, m.h + 6 * s});
     const auto at = [&](glm::vec2 metres) { return glm::vec2(m.x, m.y) + metres / 1024.f * m.w; };
@@ -224,8 +224,7 @@ float Game::scoresHeight() const { return (sim_.players() == 1 ? 27.f : 29 + 18 
 void Game::drawScores(UiCanvas& ui) {
     const float s = uiScale(), w = 176 * s, row = 18 * s, h = scoresHeight(), y = scoresTop(), x = size_.x - 16 * s - w;
     const MatchParams& m = sim_.data().match;
-    ui.rect(x, y, w, h, kPanel);
-    ui.rect(x, y, w, 1.5f * s, kEdge);
+    ui.panel(x, y, w, h, s, 0.90f, kEdge);
     panels_.push_back({x, y, w, h});
     const float col[3] = {x + 71 * s, x + 109 * s, x + 159 * s};
     const std::string goal[3] = {num(m.people), "100%", num(i64(sim_.sites().size()))};
@@ -268,7 +267,7 @@ void Game::drawScores(UiCanvas& ui) {
     if (over >= 0) {
         const std::string t = over == 0 ? "First to " + num(m.people) + " people wins" : over == 1 ? "First to make its full share of the air wins: run atmosphere plants" : "Hold all key sites for " + minutes(m.holdTicks) + " to win";
         const float tw = ui.textWidth(14 * s, t) + 20 * s, tx = std::min(x, size_.x - 16 * s - tw), ty = mapWide() ? y - 32 * s : y + h + 5 * s;
-        ui.rect(tx, ty, tw, 27 * s, kSolid);
+        ui.panel(tx, ty, tw, 27 * s, s, 0.97f);
         ui.text(tx + 10 * s, ty + 5 * s, 14 * s, kText, t);
     }
 }
@@ -310,8 +309,7 @@ void Game::drawScreen(UiCanvas& ui) {
     ui.rect(0, 0, size_.x, size_.y, rgba(0x080504, 0.55f));
     const auto button = [&](float x, float y, float bw, float bh, const std::string& t, int action, bool on, float size) {
         const bool over = mouse_.x >= x && mouse_.x < x + bw && mouse_.y >= y && mouse_.y < y + bh;
-        ui.rect(x, y, bw, bh, on ? rgba(0x1f7a62, over ? 1.f : 0.92f) : rgba(0xffffff, over ? 0.17f : 0.09f));
-        if (on) ui.rect(x, y, bw, 2 * s, kAccent);
+        ui.button(x, y, bw, bh, s, on ? rgba(0x1f7a62, 0.96f) : rgba(0xffffff, 0.09f), over);
         ui.text(x + (bw - ui.textWidth(size, t)) / 2, y + (bh - size * 1.25f) / 2, size, kText, t);
         buttons_.push_back({{x, y, bw, bh}, action});
     };
@@ -322,7 +320,7 @@ void Game::drawScreen(UiCanvas& ui) {
     };
     if (screen_ == Screen::Start) {
         const float h = (494 + more) * s, x = (size_.x - w) / 2, y = (size_.y - h) / 2;
-        ui.rect(x, y, w, h, kSolid); ui.rect(x, y, w, 3 * s, rgba(0xe08a50));
+        ui.panel(x, y, w, h, s, 0.97f, rgba(0xe08a50));
         ui.text(x + in, y + 20 * s, 32 * s, kText, "Red Frontier");
         drawSpeaker(ui, x + w - in - 10 * s, y + 38 * s, s);
         ui.text(x + in, y + 64 * s, 15 * s, kDim, "Build a colony on Mars. The first to reach one of these goals wins:");
@@ -350,7 +348,7 @@ void Game::drawScreen(UiCanvas& ui) {
     }
     const Result& res = sim_.result();
     const bool won = res.winner == me_, over = res.how != Win::None;
-    const float h = (206 + 27 * float(sim_.players())) * s, x = (size_.x - w) / 2, y = (size_.y - h) / 2;
+    const float h = (230 + 27 * float(sim_.players())) * s, x = (size_.x - w) / 2, y = (size_.y - h) / 2;
     const std::string who = over && res.winner < 4 ? colonyName(res.winner) : "";
     std::string why = "Everyone in your colony has died, and no more help can come.";
     if (over) switch (res.how) {
@@ -362,20 +360,21 @@ void Game::drawScreen(UiCanvas& ui) {
     }
     std::string next;
     if (won && sim_.data().climate.on()) next = sim_.air() < 1000 ? "Keep playing, and Mars goes on turning green." : "Keep playing: the base becomes a city, and a new age can begin.";
-    ui.rect(x, y, w, h, kSolid); ui.rect(x, y, w, 3 * s, won ? kAccent : rgba(0xff6a55));
+    ui.panel(x, y, w, h, s, 0.97f, won ? kAccent : rgba(0xff6a55));
     if (won) ui.icon(ICup, x + in, y + 18 * s, 52 * s);
     const float tx = x + in + (won ? 66 * s : 0);
     ui.text(tx, y + 18 * s, 32 * s, won ? kAccent : rgba(0xff8a70), won ? "Victory" : over ? "Defeat" : "Your colony is lost");
-    ui.text(tx, y + 55 * s, 15 * s, kText, why);
-    ui.text(tx, y + 72 * s, 13.5f * s, kDim, next);
+    ui.text(tx, y + 59 * s, 15 * s, kText, why);
+    ui.text(tx, y + 80 * s, 13.5f * s, kDim, next);
     endFits_ = tx + std::max(ui.textWidth(15 * s, why), ui.textWidth(13.5f * s, next)) <= x + w - in / 2;
     const float col[4] = {x + in + 190 * s, x + in + 290 * s, x + in + 400 * s, x + in + 490 * s};
     static const char* const head[4] = {"People", "Share of air", "Key sites", "Buildings"};
-    for (int i = 0; i < 4; i++) ui.text(col[i], y + 92 * s, 13 * s, kDim, head[i]);
-    ui.text(x + in, y + 92 * s, 13 * s, kDim, "After " + num(sim_.tick() / (60 * kTicksPerSecond)) + " min");
+    for (int i = 0; i < 4; i++) ui.text(col[i], y + 115 * s, 13 * s, kDim, head[i]);
+    ui.rect(x + in, y + 107 * s, w - 2 * in, std::max(1.f, s), rgba(0xffe9d8, 0.12f));
+    ui.text(x + in, y + 115 * s, 13 * s, kDim, "After " + num(sim_.tick() / (60 * kTicksPerSecond)) + " min");
     for (size_t p = 0; p < sim_.players(); p++) {
         const Colony& c = sim_.colony(u8(p));
-        const float ry = y + 114 * s + 27 * s * float(p);
+        const float ry = y + 137 * s + 27 * s * float(p);
         i32 held = 0; int stand = 0;
         for (const KeySite& k : sim_.sites()) held += k.owner == p;
         for (const Building& b : sim_.buildings()) stand += b.owner == p && b.done;

@@ -119,6 +119,7 @@ public:
     bool onInterface(glm::vec2 p) const { return overPanel(p * density_); } // p in window points
     Rect mapRect() const;                     // the small map, in pixels; w = 0 without a match
     glm::vec2 mapPoint(Vec2i p) const { const Rect m = mapRect(); return (glm::vec2(m.x, m.y) + toMetres(p) / 1024.f * m.w) / density_; } // on the small map, in window points
+    const std::vector<Stream>& streams() const { return streams_; } // rivers and brooks as drawn
     const std::vector<Building>& shownBuildings() const { return shown_; }
     int roversShown() const { int n = 0; for (const View& v : views_) n += v.seen; return n; }
     // Menus, saved games and shared matches (menus.cpp, shared.cpp)
@@ -487,6 +488,8 @@ private:
     void drawWater(Renderer& r);
     const Renderer* drawnOn_ = nullptr;       // knows how deep the rivers have cut
     float bed(glm::vec2 q) const { return ground_.height(q.x, q.y) - (drawnOn_ ? drawnOn_->carved(q.x, q.y) : 0); } // the ground as drawn
+    std::vector<Brook> brooks_; bool brooksFound_ = false; // above the springs of this map
+    std::vector<Stream> streams_; u64 streamsFor_ = 0;     // as last drawn, and the buildings they had to give way to
     WaterState wetShown_; bool wetSent_ = false; float wetAge_ = 99; // what the picture was last given, and when
     u64 greenFor_ = 0, livingFor_ = 0;        // what was seen, and what the picture was last given
     float thunderSince_ = 99;                 // seconds since the last flash
@@ -505,7 +508,7 @@ private:
     std::vector<Bit> bits_;                   // stones thrown up by a meteor
     std::vector<glm::vec2> scorches_;
     float smokeDebt_ = 0;
-    void clearMars() { townFor_ = 0; townAge_.clear(); bits_.clear(); scorches_.clear(); burst_.age = 99; falling_ = seenAges_ = false; greenShown_ = 0; plantsSeen_.clear(); grass_ = {}; turf_.clear(); grassAir_ = -1; greenFor_ = livingFor_ = 0; wetSent_ = false; planting_ = 0; stroke_ = false; seeds_.clear(); sownOut_ = 0; cam_.shake = {}; }
+    void clearMars() { townFor_ = 0; townAge_.clear(); bits_.clear(); scorches_.clear(); burst_.age = 99; falling_ = seenAges_ = false; greenShown_ = 0; plantsSeen_.clear(); grass_ = {}; turf_.clear(); grassAir_ = -1; greenFor_ = livingFor_ = 0; wetSent_ = brooksFound_ = false; brooks_.clear(); planting_ = 0; stroke_ = false; seeds_.clear(); sownOut_ = 0; cam_.shake = {}; }
     bool falling_ = false;                    // its sound has begun
     u64 pipesFor_ = 0;
     u8 placing_ = 0, turn_ = 0;               // building type being placed; 0 none

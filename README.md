@@ -165,7 +165,9 @@ The meter above the build menu shows how far it has come and what the next chang
 - After a win, "Keep playing" goes on with the same planet. Alone, 100% is also the moment you win by air, so that is where the houses are seen.
 
 Rain gathers in the low ground. **Rivers** run after the first shower and **lakes** rise step by step; about 60 mm of rain, three or
-four showers, fill everything. The small map shows them.
+four showers, fill everything. The small map shows them. Rivers begin as thin brooks high in the valleys, which run together
+and grow on the way down, and they flow on beyond the edge of the map. Brooks are only looks: anyone can cross them, and they give way
+to what you build on them.
 
 - Rovers drive through rivers at 60% of their speed, and round lakes. Drones do not care.
 - A **water pump** (from the Outpost age) within 20 m of a lake or river brings 45 ice a minute and never runs dry.
@@ -327,7 +329,7 @@ macOS may reserve Ctrl+number for switching desktops; Option+number does the sam
 ctest --test-dir build -j 4
 ```
 
-168 tests, two to five minutes on mains power (macOS can slow them several times over on battery): the launch (30 flights by the computer, 400 by imitation players) and the trip, the landing (flown by the computer on 20 maps, and by 400 clumsy imitation players), rules and repeatability, 500 rovers through a gap, 500 rovers across
+169 tests, two to five minutes on mains power (macOS can slow them several times over on battery): the launch (30 flights by the computer, 400 by imitation players) and the trip, the landing (flown by the computer on 20 maps, and by 400 clumsy imitation players), rules and repeatability, 500 rovers through a gap, 500 rovers across
 30 random maps, crews, gathering, placing, building, power, batteries, needs, weather, meteors and repairs, ages, research, drones,
 camera and selection, a graphics check, sound files and mixing, fog, key sites, every way to win and to lose, fair landings on
 16 maps, whole matches between computer colonies at each difficulty, the air, planting, plants that spread, wild grass, dust and rain, lakes and rivers on 60 maps and in whole matches (nobody may drown or be cut off), pumps, fords, marinas and boats (which may not sail over land), airports, flights and cargo (planes may not fly through the ground), playing on after a win, saving and going on
@@ -451,6 +453,7 @@ models sooner. The rules of the game stay the same. The heaviest scene, 500 truc
 - Boats are decoration: the food comes in evenly, whatever each boat is doing. They cannot be chosen or sent anywhere, and now and then two pass
   through each other. Trucks may drive through the part of a jetty that stands on land.
 - Lakes and rivers never fall again, and routes do not avoid fords although they are slower.
+- Beyond the edge of the map rivers run straight on, without trees beside them.
 - River beds cut into the drawn ground only, so banks can look jagged at cliffs, and lakes have a hard red rim. Pines and birches show dark
   balls from very near, and rain at night is hard to see.
 - Tufts of grass are drawn up to about 150 m away; beyond that only the ground is green.

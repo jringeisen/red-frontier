@@ -5,7 +5,7 @@
 #include <glm/gtc/constants.hpp>
 
 namespace rf {
-static const uint32_t kText = rgba(0xf6ece4), kDim = rgba(0xcdb9ab);
+static const uint32_t kText = rgba(0xf6ece4), kDim = rgba(0xdacabf);
 static const char* const kPlants[kPlantKinds] = {"", "Moss", "Bushes", "Trees"};
 static std::string num(i64 v) { return std::to_string(v); }
 static std::string percent(i32 perMille) { return num(perMille / 10) + (perMille < 1000 ? "." + num(perMille % 10) : "") + "%"; }
@@ -143,8 +143,8 @@ void Game::drawGarden(UiCanvas& ui, float x, float y, float w) {
     const std::string what = next < 0 ? air < 1000 ? "Breathable at 100%" : "Breathable" : std::string(brings[next]) + " at " + percent(goal);
     const float ww = ui.textWidth(12.5f * s, what), bw = end - 34 * s - ww - bx;
     if (bw > 16 * s) {
-        ui.rect(bx, y + 11 * s, bw, 5 * s, rgba(0xffffff, 0.13f));
-        ui.rect(bx, y + 11 * s, bw * std::clamp(float(air - before) / float(std::max(1, goal - before)), 0.f, 1.f), 5 * s, rgba(0x73daff));
+        ui.box(bx, y + 11 * s, bw, 5 * s, 2.5f * s, rgba(0xffffff, 0.13f), rgba(0xffffff, 0.13f));
+        ui.box(bx, y + 11 * s, std::max(5 * s, bw * std::clamp(float(air - before) / float(std::max(1, goal - before)), 0.f, 1.f)), 5 * s, 2.5f * s, rgba(0x9be6ff), rgba(0x4fc0ee));
     }
     if (bw > -4 * s) ui.text(end - 27 * s - ww, y + 6.5f * s, 12.5f * s, kDim, what); // else the card behind the i says it
     infoDot(ui, end - 14 * s, y + 14 * s, InfoAir, 0.75f);
@@ -154,7 +154,7 @@ void Game::drawGarden(UiCanvas& ui, float x, float y, float w) {
         const bool can = kind >= kPlantKinds || sim_.stage(stageOf(kind)), in = mouse_.x >= q.x && mouse_.x < q.x + q.w && mouse_.y >= q.y && mouse_.y < q.y + q.h;
         bool pay = can;
         for (size_t r = 0; r < kResources; r++) pay = pay && sim_.colony(me_).whole(Resource(r)) >= cost[r];
-        ui.rect(q.x + s, q.y + 2.5f * s, chip - 2 * s, h - 4 * s, planting_ == kind ? rgba(0x7dffd0, 0.30f) : rgba(0xffffff, can && in ? 0.16f : can ? 0.07f : 0.03f));
+        ui.button(q.x + s, q.y + 2.5f * s, chip - 2 * s, h - 4 * s, s, planting_ == kind ? rgba(0x7dffd0, 0.30f) : rgba(0xffffff, can ? 0.07f : 0.03f), can && in);
         plantGlyph(ui, kind, q.x + 6 * s, q.y + 3 * s, 21 * s, pay ? 1.f : 0.35f);
         buttons_.push_back({q, PlantKind0 + kind});
         if (kind < kPlantKinds) cornerDot(ui, q, InfoAir + kind, in); // roads have no card: the hint says it all
@@ -302,26 +302,30 @@ float Game::leafy(glm::vec2 at) const {
 // Lakes and rivers. Working out a new surface takes a while, so several rises are shown together.
 void Game::drawWater(Renderer& r) {
     const bool none = voyage_ || !sim_.hasWater();
-    if (wetSent_ && (none || wetShown_ == sim_.waterNow() || (wetAge_ < 2.5f && !wetShown_.lake.empty()))) return;
+    u64 used = 7; // ground that brooks give way to
+    if (!none) {
+        const auto mix = [&](u64 v) { used = (used ^ v) * 0x100000001b3ull; };
+        for (const Building& b : shown_) mix(u64(b.id) << 32 | u64(b.pipeTo) << 1 | u64(city_.open()));
+        for (const Deposit& d : sim_.deposits()) mix(d.amount > 0);
+        mix(roadsFor_); mix(fleetsFor_);
+    }
+    const bool same = none || wetShown_ == sim_.waterNow();
+    if (wetSent_ && ((same && used == streamsFor_) || (wetAge_ < 2.5f && !wetShown_.lake.empty()))) return;
     const WaterState now = none ? WaterState{} : sim_.waterNow();
-    wetShown_ = now; wetSent_ = true; wetAge_ = 0; pipesFor_ = 0; mapStale_ = true;
     const auto some = [](const std::vector<u8>& v) { return std::any_of(v.begin(), v.end(), [](u8 n) { return n > 0; }); };
-    if (none || (!some(now.lake) && !some(now.river))) { r.setWater({}, {}); return; }
+    streamsFor_ = used;
     const WaterPlan& plan = sim_.waterPlan();
-    static_assert(i32(Renderer::kWaterSide) == kCells);
-    std::vector<float> top(size_t(kCells) * kCells, Renderer::kDry);
-    for (size_t l = 0; l < plan.lakes().size(); l++) {
-        const float y = float(plan.level(now, l)) / float(kMetre);
-        for (i32 c : plan.lakes()[l].cells) if (plan.lakeRise(c) <= now.lake[l]) top[size_t(c)] = y;
-    }
     std::vector<Stream> streams;
-    for (size_t i = 0; i < plan.rivers().size(); i++) {
-        const auto [a, b] = plan.shown(now, i);
-        Stream s;
-        for (size_t k = a; k < b; k++) { const RiverPoint& p = plan.rivers()[i].points[k]; const glm::vec2 m = toMetres(p.pos); s.points.push_back({m.x, float(p.surface) / float(kMetre), m.y, float(plan.width(now, i, k)) / float(kMetre)}); }
-        streams.push_back(std::move(s));
+    if (!none && some(now.river)) {
+        if (!brooksFound_) { brooks_ = findBrooks(sim_.terrain(), plan); brooksFound_ = true; }
+        streams = streamsOf(plan, now, brooks_, plantFree());
     }
-    r.setWater(std::move(top), std::move(streams));
+    if (wetSent_ && same && streams == streams_) return; // a new building, but no brook in its way
+    streams_ = streams;
+    wetShown_ = now; wetSent_ = true; wetAge_ = 0; pipesFor_ = 0; mapStale_ = true;
+    if (none || (!some(now.lake) && !some(now.river))) { r.setWater({}, {}); return; }
+    static_assert(i32(Renderer::kWaterSide) == kCells);
+    r.setWater(lakesOf(plan, now, Renderer::kDry), std::move(streams));
 }
 void Game::drawLiving(Renderer& r) {
     if (!ownLiving) {                             // made-up plants give way to a city too

@@ -8,7 +8,7 @@
 #include <tuple>
 
 namespace rf {
-static const uint32_t kPanel = rgba(0x120d0b, 0.78f), kEdge = rgba(0xe08a50, 0.55f), kText = rgba(0xf6ece4), kDim = rgba(0xcdb9ab), kAccent = rgba(0x7dffd0), kBad = rgba(0xff8a70), kWarn = rgba(0xffc861);
+static const uint32_t kEdge = rgba(0xe08a50, 0.55f), kText = rgba(0xf6ece4), kDim = rgba(0xdacabf), kAccent = rgba(0x7dffd0), kBad = rgba(0xff8a70), kWarn = rgba(0xffc861);
 static const char* const kNames[kResources] = {"Ice", "Regolith", "Metals"};
 static const char* const kLower[kResources] = {"ice", "regolith", "metals"};
 enum Icon { IIce = 7, IPower = 10, IOxygen = 11, IPeople = 12, IRover = 13, IFood = 19, ISun = 20, IMoon = 21, IStorm = 22, ILock = 23, IResearch = 24, IAge = 25, IRain = 99 }; // IRain is drawn, not a picture
@@ -469,19 +469,19 @@ float Game::drawSiteCard(UiCanvas& ui) {
         if (lines.empty() || ui.textWidth(12.5f * s, next) > w - ic - 22 * s) lines.push_back(f); else lines.back() = next;
     }
     const bool keys = b && b->owner == me_ && b->type != 0;
+    const auto over = [&](const Rect& q) { return mouse_.x >= q.x && mouse_.x < q.x + q.w && mouse_.y >= q.y && mouse_.y < q.y + q.h; };
     const float h = (54 + 15 * float(lines.size()) + (keys ? 26 : 0)) * s, y = size_.y - pad - h;
-    ui.rect(x, y, w, h, kPanel);
-    ui.rect(x, y, 3 * s, h, kAccent);
+    ui.panel(x, y, w, h, s, 0.90f, kAccent, true);
     panels_.push_back({x, y, w, h});
     if (d) {
-        ui.icon(IIce + int(d->kind), x + 6 * s, y + 4 * s, ic);
+        ui.icon(IIce + int(d->kind), x + 10 * s, y + 5 * s, ic);
         ui.text(tx, y + 8 * s, 17 * s, kText, std::string(kNames[d->kind]) + " deposit");
         ui.text(tx, y + 30 * s, 13.5f * s, kDim, num(depositSeen_[size_t(d - sim_.deposits().data())].first) + " of " + num(d->full) + (sim_.visible(me_, d->pos) ? " left" : " left when last seen"));
         infoDot(ui, x + w - 15 * s, y + 16 * s, InfoIce + int(d->kind));
         return h;
     }
     const BuildingType& t = sim_.typeOf(*b);
-    ui.icon(iconOf(t), x + 6 * s, y + 4 * s, ic);
+    ui.icon(iconOf(t), x + 10 * s, y + 5 * s, ic);
     ui.text(tx, y + 8 * s, 17 * s, kText, nameOf(t));
     infoDot(ui, x + w - 15 * s, y + 16 * s, InfoBuilding + int(b->type));
     if (b->owner != me_) { // rivals keep the rest to themselves
@@ -496,13 +496,13 @@ float Game::drawSiteCard(UiCanvas& ui) {
     for (size_t i = 0; i < lines.size(); i++) ui.text(tx, y + (48 + 15 * float(i)) * s, 12.5f * s, kDim, lines[i]);
     if (keys) {
         const Rect q{x + w - 88 * s, y + h - 26 * s, 80 * s, 20 * s};
-        ui.rect(q.x, q.y, q.w, q.h, rgba(0x6b2a1c, 0.85f));
+        ui.button(q.x, q.y, q.w, q.h, s, rgba(0x6b2a1c, 0.92f), over(q));
         const std::string label = b->progress ? "Take down" : "Cancel";
         ui.text(q.x + (q.w - ui.textWidth(13 * s, label)) / 2, q.y + 3 * s, 13 * s, kText, label);
         buttons_.push_back({q, TakeDown});
         const auto extra = [&](const std::string& text, int action, float width) {
             const Rect e{x + w - 94 * s - width, y + h - 26 * s, width, 20 * s};
-            ui.rect(e.x, e.y, e.w, e.h, rgba(0x1f5c4c, 0.95f));
+            ui.button(e.x, e.y, e.w, e.h, s, rgba(0x1f7a62, 0.95f), over(e));
             ui.text(e.x + 8 * s, e.y + 3 * s, 13 * s, kText, text);
             buttons_.push_back({e, action});
             return e.x + 8 * s + ui.textWidth(13 * s, text);
@@ -518,7 +518,7 @@ float Game::drawSiteCard(UiCanvas& ui) {
                 const float cw = (r == 1 ? 72 : 60) * s;
                 const Rect e{cx, y + h - 26 * s, cw, 20 * s};
                 const bool on = f->cargo == r;
-                ui.rect(e.x, e.y, e.w, e.h, on ? rgba(0x2a8a6e, 0.98f) : rgba(0x2b1b15, 0.95f));
+                ui.button(e.x, e.y, e.w, e.h, s, on ? rgba(0x2a8a6e, 0.98f) : rgba(0x2b1b15, 0.95f), false);
                 if (on) ui.rect(e.x, e.y + e.h - 2 * s, e.w, 2 * s, kAccent);
                 ui.icon(IIce + int(r), e.x + 2 * s, e.y + 2 * s, 16 * s);
                 ui.text(e.x + 19 * s, e.y + 3.5f * s, 12 * s, on ? kText : kDim, kNames[r]);
@@ -548,7 +548,7 @@ void Game::buildBaseUi(UiCanvas& ui) {
         const std::string st = word(stateText(b, sim_, bad));
         if (!b.done) {
             const float w = 74 * s, k = float(b.progress) / float(std::max(1, t.buildTicks * 100));
-            ui.rect(q.x - w / 2, q.y - 8 * s, w, 8 * s, kPanel);
+            ui.panel(q.x - w / 2, q.y - 8 * s, w, 8 * s, s, 0.90f);
             ui.rect(q.x - w / 2 + 1.5f * s, q.y - 6.5f * s, (w - 3 * s) * k, 5 * s, b.hurt ? kWarn : kAccent);
             if (b.hurt) {
                 const std::string l = "Damaged: needs repair";
@@ -568,8 +568,9 @@ void Game::buildBaseUi(UiCanvas& ui) {
     }
 
     // Supplies
-    ui.rect(0, 0, size_.x, bar, rgba(0x120d0b, 0.86f));
-    ui.rect(0, bar - 1.5f * s, size_.x, 1.5f * s, kEdge);
+    ui.shadow(-20 * s, -20 * s, size_.x + 40 * s, bar + 20 * s, 0, 14 * s, 0.36f);
+    ui.box(-20 * s, -20 * s, size_.x + 40 * s, bar + 20 * s, 0, rgba(0x2a211d, 0.93f), rgba(0x15100f, 0.93f));
+    ui.rect(0, bar - 1.2f * s, size_.x, 1.2f * s, rgba(0xffe9d8, 0.16f));
     panels_.push_back({0, 0, size_.x, bar});
     int idle = 0;
     for (const Unit& u : sim_.units()) idle += u.owner == me_ && u.state == UnitState::Idle && u.work.job == Job::None;
@@ -631,8 +632,7 @@ void Game::buildBaseUi(UiCanvas& ui) {
         const std::string t = word(said);
         const Rect map = mapFrame(); // in a narrow window the small map is on this side: step round it
         const float w = ui.textWidth(13.5f * s, t) + 20 * s, x0 = map.w > 0 && !mapWide() && y + 26 * s > map.y ? map.x + map.w + 10 * s : pad;
-        ui.rect(x0, y, w, 23 * s, rgba(0x120d0b, 0.78f * a));
-        ui.rect(x0, y, 3 * s, 23 * s, color);
+        ui.panel(x0, y, w, 23 * s, s, 0.86f * a, (color & 0xffffff) | uint32_t(float(color >> 24) * a) << 24, true);
         ui.text(x0 + 11 * s, y + 4 * s, 13.5f * s, (color == kEdge ? rgba(0xf6ece4, a) : (color & 0xffffff) | uint32_t(a * 255) << 24), t);
         y += 26 * s;
     };
@@ -677,8 +677,7 @@ void Game::buildBaseUi(UiCanvas& ui) {
     const float cw = std::min(std::max((named ? 74 : 46) * s, least), (room - fold) / float(across)), ch = named ? 62 * s : std::min(cw, 46 * s), build = 84 * s;
     const float w = std::min(room, open ? std::max(fold + cw * float(across), airy ? 400 * s : 0) : airy ? 400 * s + build : build), h = open ? ch * float(rows) + strip : std::max(strip, 27 * s);
     const float mx = std::max(left, std::min((size_.x - w) / 2, right - w)), my = size_.y - pad - h;
-    ui.rect(mx, my, w, h, kPanel);
-    ui.rect(mx, my, w, 1.5f * s, kEdge);
+    ui.panel(mx, my, w, h, s, 0.90f, kEdge);
     panels_.push_back({mx, my, w, h});
     const auto inside = [&](const Rect& q) { return mouse_.x >= q.x && mouse_.x < q.x + q.w && mouse_.y >= q.y && mouse_.y < q.y + q.h; };
     const Rect flap = open ? Rect{mx, my + strip, fold, h - strip} : Rect{mx, my, build, h};
@@ -703,8 +702,8 @@ void Game::buildBaseUi(UiCanvas& ui) {
         if (in) over = type;
         bool pay = true;
         for (size_t r = 0; r < kResources; r++) pay = pay && c.whole(Resource(r)) >= t.cost[r];
-        if (placing_ == type) ui.rect(q.x + s, q.y + s, cw - 2 * s, ch - 2 * s, rgba(0x7dffd0, 0.26f));
-        else if (in) ui.rect(q.x + s, q.y + s, cw - 2 * s, ch - 2 * s, rgba(0xffffff, 0.12f));
+        if (placing_ == type) ui.button(q.x + s, q.y + s, cw - 2 * s, ch - 2 * s, s, rgba(0x7dffd0, 0.26f), true);
+        else if (in) ui.button(q.x + s, q.y + s, cw - 2 * s, ch - 2 * s, s, rgba(0xffffff, 0.12f), false);
         const float ic = named ? 42 * s : ch - 5 * s;
         ui.icon(iconOf(t), q.x + (cw - ic) / 2, q.y + 2.5f * s, ic, pay ? 1.f : 0.42f);
         if (named) { const float z = std::min(11.5f * s, 11.5f * s * (cw - 4 * s) / ui.textWidth(11.5f * s, nameOf(t))); ui.text(q.x + (cw - ui.textWidth(z, nameOf(t))) / 2, q.y + 45 * s, z, pay ? kText : kDim, nameOf(t)); }
@@ -729,7 +728,7 @@ void Game::buildBaseUi(UiCanvas& ui) {
     bool bad = true;
     if (const std::string why = word(ghostOn_ && check_.ok != Placing::Ok ? reason(check_.ok, sim_, placing_, me_) : plantNote(bad)); !why.empty()) {
         const float wide = ui.textWidth(14.5f * s, why) + 18 * s, hx = std::min(mouse_.x + 18 * s, size_.x - wide - pad), hy = std::max(bar + 4 * s, mouse_.y - 34 * s);
-        ui.rect(hx, hy, wide, 26 * s, bad ? rgba(0x3a120b, 0.9f) : rgba(0x120d0b, 0.9f));
+        ui.panel(hx, hy, wide, 26 * s, s, 0.92f, bad ? kBad : 0);
         ui.text(hx + 9 * s, hy + 4.5f * s, 14.5f * s, bad ? kBad : kText, why);
     }
     const auto place = [&](float wide) { return std::clamp(mx + (w - wide) / 2, pad, std::max(pad, size_.x - pad - wide)); };
@@ -739,8 +738,7 @@ void Game::buildBaseUi(UiCanvas& ui) {
         float need = ui.textWidth(16 * s, nameOf(t)) + 12 * s;
         for (size_t r = 0; r < kResources; r++) if (t.cost[r]) need += 24 * s + ui.textWidth(14 * s, num(t.cost[r]));
         const float tw = std::max(need, ui.textWidth(13.5f * s, about)) + 24 * s, th = 48 * s, tx = place(tw), ty = my - th - 4 * s;
-        ui.rect(tx, ty, tw, th, rgba(0x120d0b, 0.92f));
-        ui.rect(tx, ty, tw, 1.5f * s, kAccent);
+        ui.panel(tx, ty, tw, th, s, 0.95f, kAccent);
         float cx = tx + 12 * s + ui.text(tx + 12 * s, ty + 6 * s, 16 * s, kText, nameOf(t)) + 12 * s;
         for (size_t r = 0; r < kResources; r++) if (t.cost[r]) { ui.icon(IIce + int(r), cx, ty + 7 * s, 17 * s); cx += 18 * s + ui.text(cx + 18 * s, ty + 7.5f * s, 14 * s, c.whole(Resource(r)) >= t.cost[r] ? kDim : kBad, num(t.cost[r])) + 6 * s; }
         ui.text(tx + 12 * s, ty + 27 * s, 13.5f * s, kDim, about);
@@ -748,7 +746,7 @@ void Game::buildBaseUi(UiCanvas& ui) {
     } else if (!hint.empty()) {
         hint = word(hint);
         const float tw = ui.textWidth(13.5f * s, hint) + 20 * s, tx = place(tw);
-        ui.rect(tx, my - 28 * s, tw, 24 * s, kPanel);
+        ui.panel(tx, my - 28 * s, tw, 24 * s, s, 0.90f);
         ui.text(tx + 10 * s, my - 24 * s, 13.5f * s, kText, hint);
         trayTop_ = my - 28 * s;
     }
@@ -771,8 +769,7 @@ void Game::drawProgress(UiCanvas& ui) {
     }
     const float rows = float((list.size() + 1) / 2), rowH = std::min(50 * s, (size_.y - y - 134 * s) / std::max(1.f, rows)); // a small window and much to study: closer together
     const float h = 118 * s + rows * rowH + 8 * s, x = std::max(pad, rightEdge(y + h) - w);
-    ui.rect(x, y, w, h, rgba(0x120d0b, 0.92f));
-    ui.rect(x, y, w, 2 * s, kEdge);
+    ui.panel(x, y, w, h, s, 0.95f, kEdge);
     panels_.push_back(progressRect_ = {x, y, w, h});
     const auto costs = [&](float cx, float cy, const Amounts& cost, float z) {
         for (size_t r = 0; r < kResources; r++) if (cost[r]) { ui.icon(IIce + int(r), cx, cy, 16 * z); cx += 17 * z + ui.text(cx + 17 * z, cy + 1.5f * z, 12.5f * z, c.whole(Resource(r)) >= cost[r] ? kDim : kBad, num(cost[r])) + 6 * z; }
@@ -802,7 +799,7 @@ void Game::drawProgress(UiCanvas& ui) {
         const std::string label = c.advancing ? "On the way: " + num((c.advancing + kTicksPerSecond - 1) / kTicksPerSecond) + " s" : "Advance to " + a.name;
         const float bw = ui.textWidth(14.5f * s, label) + 24 * s;
         const Rect q{x + w - in - bw, y + 10 * s, bw, 26 * s};
-        ui.rect(q.x, q.y, q.w, q.h, b == Sim::Blocked::No ? rgba(0x1f7a62, over(q) ? 1.f : 0.9f) : rgba(0x3a322e, 0.9f));
+        ui.button(q.x, q.y, q.w, q.h, s, b == Sim::Blocked::No ? rgba(0x1f7a62, 0.95f) : rgba(0x3a322e, 0.9f), b == Sim::Blocked::No && over(q));
         if (c.advancing) ui.rect(q.x, q.y, q.w * (1 - float(c.advancing) / float(std::max(1, a.ticks))), q.h, rgba(0x1f7a62, 0.9f));
         ui.text(q.x + 12 * s, q.y + 5 * s, 14.5f * s, b == Sim::Blocked::No || c.advancing ? kText : kDim, label);
         buttons_.push_back({q, Advance});
@@ -818,9 +815,9 @@ void Game::drawProgress(UiCanvas& ui) {
         const Rect q{x + in + float(k % 2) * (cw + 8 * s), y + 116 * s + float(k / 2) * rowH, cw, rowH - 5 * s};
         const Sim::Blocked b = sim_.canResearch(me_, i);
         const bool known = b == Sim::Blocked::Known, now = c.tech == int(i), can = b == Sim::Blocked::No;
-        ui.rect(q.x, q.y, q.w, q.h, known ? rgba(0x1f5c4c, 0.55f) : can ? rgba(0xffffff, over(q) ? 0.16f : 0.09f) : rgba(0xffffff, 0.035f));
-        if (now) ui.rect(q.x, q.y, q.w * float(c.techDone) / float(t.ticks) / 1000.f, q.h, rgba(0x2c6fa0, 0.55f));
-        if (can) ui.rect(q.x, q.y, 2.5f * s, q.h, kAccent);
+        ui.button(q.x, q.y, q.w, q.h, s, known ? rgba(0x1f5c4c, 0.55f) : can ? rgba(0xffffff, 0.10f) : rgba(0xffffff, 0.035f), can && over(q));
+        if (now) { const float done = std::clamp(float(c.techDone) / float(t.ticks) / 1000.f, 0.f, 1.f), z = q.w - 14 * s; const uint32_t rest = rgba(0xffffff, 0.14f), blue = rgba(0x73daff); ui.box(q.x + 7 * s, q.y + q.h - 5 * s, z, 3 * s, 1.5f * s, rest, rest); ui.box(q.x + 7 * s, q.y + q.h - 5 * s, std::max(3 * s, z * done), 3 * s, 1.5f * s, blue, blue); }
+        if (can) ui.box(q.x + 3 * s, q.y + 7 * s, 2.5f * s, q.h - 14 * s, 1.2f * s, kAccent, kAccent);
         ui.text(q.x + 9 * s, q.y + 5 * s, 14.5f * s, known || can || now ? kText : kDim, t.name);
         ui.text(q.x + 9 * s, q.y + 25 * s, 12 * s, kDim, word(t.about));
         if (known || now) { const std::string l = known ? "Done" : num(i64(c.techDone) / (t.ticks * 10)) + "%"; ui.text(q.x + q.w - 9 * s - ui.textWidth(13 * s, l), q.y + 6 * s, 13 * s, kAccent, l); }

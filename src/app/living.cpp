@@ -51,7 +51,7 @@ std::vector<uint8_t> Renderer::allDry() {
 void Renderer::clearLiving() {
     climate = {}; climateNew_ = true;
     cells_.clear(); cellsNew_.clear(); keepOut_.clear(); stood_.clear(); grown_.clear(); plantsNew_.clear(); plantCount_ = 0;
-    surface_.clear(); rivers_.clear(); deep_.clear(); carve_.clear(); cut_.clear(); deepNew_ = allDry(); coverNew_.assign(size_t(kPlantSide) * kPlantSide * 2, 0);
+    surface_.clear(); rivers_.clear(); sceneryCut_ = false; deep_.clear(); carve_.clear(); cut_.clear(); deepNew_ = allDry(); coverNew_.assign(size_t(kPlantSide) * kPlantSide * 2, 0);
     for (SDL_GPUBuffer* old : {water_.vb, water_.ib}) if (old) SDL_ReleaseGPUBuffer(gpu.dev, old);
     water_ = {};
     plantsStale_ = plantsAll_ = waterStale_ = false;
@@ -120,7 +120,7 @@ void Renderer::updateWater(const Ground& g) {
     const size_t n = size_t(kSide) * kSide;
     const auto at = [](int x, int z) { return size_t(z) * kSide + size_t(x); };
     // Rivers first: they cut a bed into the ground that is drawn. The rules know nothing of it.
-    struct Bank { float side = -99, top = 0; glm::vec2 flow{0}; }; // side: metres inside the bank, below 0 outside
+    struct Bank { float side = -99, top = 0; glm::vec2 flow{0}; float steep = 0.55f; }; // side: metres inside the bank, below 0 outside
     std::vector<Bank> bank;
     std::vector<glm::ivec3> cut;
     std::vector<float> carve;
@@ -140,7 +140,7 @@ void Renderer::updateWater(const Ground& g) {
                 const float side = half - glm::length(q - d * t) + (soft(float(x) / 5, float(z) / 5, 9) - 0.5f) * std::min(2.4f, half * 0.8f); // ragged banks
                 Bank& k = bank[at(x, z)];
                 if (side <= k.side || side < -reach) continue;
-                k = {side, glm::mix(a.y, b.y, t), d / len};
+                k = {side, glm::mix(a.y, b.y, t), d / len * std::clamp(half / 2, 0.3f, 1.f), half < 1.6f ? 1.3f - half * 0.47f : 0.55f}; // a brook has a narrow bed and little foam
                 row[size_t(z)] = {std::min(row[size_t(z)].x, x), std::max(row[size_t(z)].y, x)};
             }
         }
@@ -149,7 +149,7 @@ void Renderer::updateWater(const Ground& g) {
             for (int x = row[size_t(z)].x; x <= row[size_t(z)].y; x++) {
                 const Bank& k = bank[at(x, z)];
                 if (k.side < -90) continue;
-                const float h = g.verts[at(x, z)].pos.y, want = k.side > 0 ? k.top - std::min(1.1f, k.side * 0.55f) : k.top + 0.04f - k.side * 0.42f;
+                const float h = g.verts[at(x, z)].pos.y, want = k.side > 0 ? k.top - std::min(1.1f, k.side * k.steep) : k.top + 0.04f - k.side * 0.42f;
                 carve[at(x, z)] = std::clamp(h - want, 0.f, 6.f);
             }
             cut.push_back({z, std::max(0, row[size_t(z)].x - 1), std::min(kQuads, row[size_t(z)].y + 1)});
@@ -224,7 +224,7 @@ void Renderer::updateWater(const Ground& g) {
         const size_t i = at(x, z), c = size_t(std::min(z / 2, kWet - 1)) * kWet + size_t(std::min(x / 2, kWet - 1));
         const float h = g.verts[i].pos.y - (carve_.empty() ? 0 : carve_[i]);
         if (ring[c] < 4) { deep_[i] = std::min(top[c] - h, most[ring[c]]); isLake[i] = ring[c] < 2; }
-        if (!bank.empty() && bank[i].side > -90) deep_[i] = std::max(deep_[i], std::min(bank[i].top - h, bank[i].side * 0.45f));
+        if (!bank.empty() && bank[i].side > -90) deep_[i] = std::max(deep_[i], std::min(bank[i].top - h, bank[i].side * bank[i].steep * 0.82f));
     }
     deepNew_.resize(size_t(kQuads) * kQuads * 2);
     for (int z = 0; z < kQuads; z++) for (int x = 0; x < kQuads; x++) { const uint16_t h = glm::packHalf1x16(std::min(deep_[at(x, z)], 60.f)); std::memcpy(&deepNew_[(size_t(z) * kQuads + size_t(x)) * 2], &h, 2); }
@@ -254,6 +254,40 @@ void Renderer::updateWater(const Ground& g) {
         if (!in) continue;
         const uint32_t a = corner(x, z), b = corner(x + 1, z), c = corner(x, z + 1), d = corner(x + 1, z + 1);
         for (uint32_t k : {a, c, b, b, c, d}) idx.push_back(k);
+    }
+    // Beyond the edge of the map: the river flows on through a valley, until the far hills hide it
+    constexpr int per = 4 * kQuads, last = 15;
+    std::vector<GroundVertex> scenery;
+    const auto border = [&](int i) { const glm::vec3 p = g.outerVerts[size_t(i)].pos; return at(int(p.x), int(p.z)); };
+    if (!bank.empty()) for (int i = 0; i < per; i++) if (bank[border(i)].side > 0) {
+        if (scenery.empty()) scenery = g.outerVerts;
+        const Bank& k = bank[border(i)];
+        const auto out = [&](int ring_, int j) -> glm::vec3 { return g.outerVerts[size_t(ring_) * per + size_t((j + per) % per)].pos; };
+        for (int q = 0; q <= last + 3; q++) for (int j = i - 260; j <= i + 260; j++) { // slopes on either side; at the end the valley floor rises
+            const glm::vec3 p = out(q, j);
+            const float away = glm::length(p - out(q, i)), rise = glm::smoothstep(float(last - 3), float(last + 3), float(q)) * 60;
+            const size_t b = border((j + per) % per);
+            float want = k.top + rise + (j == i ? 0 : 0.05f + std::max(0.f, away - 2) * 0.24f);
+            if (bank[b].side > -7) want = std::min(want, g.verts[b].pos.y - carve_[b] + rise);
+            GroundVertex& v2 = scenery[size_t(q) * per + size_t((j + per) % per)];
+            if (q || bank[b].side > -7) v2.pos.y = std::min(v2.pos.y, q ? want : g.verts[b].pos.y - carve_[b]);
+        }
+        if (bank[border((i + 1) % per)].side > 0) for (int q = 0; q < last; q++) {
+            const uint32_t n0 = uint32_t(v.size());
+            for (const glm::ivec2 e : {glm::ivec2(q, i), {q, i + 1}, {q + 1, i}, {q + 1, i + 1}}) v.push_back({{out(e.x, e.y).x, k.top, out(e.x, e.y).z}, k.flow});
+            for (uint32_t t : {0u, 1u, 2u, 2u, 1u, 3u}) idx.push_back(n0 + t);
+        }
+    }
+    if (!scenery.empty()) for (int q = 1; q <= last + 4; q++) for (int i = 0; i < per; i++) {
+        const auto P = [&](int ring_, int j) { return scenery[size_t(ring_) * per + size_t((j + per) % per)].pos; };
+        const glm::vec3 m = glm::cross(P(q, i + 3) - P(q, i - 3), P(q + 1, i) - P(q - 1, i));
+        if (glm::length(m) > 0) scenery[size_t(q) * per + size_t(i)].normal = glm::normalize(m.y < 0 ? -m : m);
+    }
+    if (!scenery.empty() || sceneryCut_) {
+        sceneryCut_ = !scenery.empty();
+        const std::vector<GroundVertex>& use = sceneryCut_ ? scenery : g.outerVerts;
+        SDL_ReleaseGPUBuffer(gpu.dev, outer_.vb);
+        outer_.vb = gpu.buffer(SDL_GPU_BUFFERUSAGE_VERTEX, use.data(), use.size() * sizeof(GroundVertex));
     }
     if (idx.empty()) return;
     water_ = {gpu.buffer(SDL_GPU_BUFFERUSAGE_VERTEX, v.data(), v.size() * sizeof(WaterVertex)), gpu.buffer(SDL_GPU_BUFFERUSAGE_INDEX, idx.data(), idx.size() * 4), uint32_t(idx.size())};

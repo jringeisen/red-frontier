@@ -1,5 +1,6 @@
 #pragma once
 #include "app/gpu.h"
+#include "client/brooks.h"
 #include "client/camera.h"
 #include <array>
 #include <deque>
@@ -36,7 +37,6 @@ struct Backdrop {
 // A Mars that comes alive. All zero is the red Mars, which then costs nothing extra.
 struct Living { float air = 0, cloud = 0, rain = 0, thunder = 0; }; // 0..1 each. The picture eases towards them
 struct PlantCell { uint8_t kind = 0, growth = 0, grass = 0; }; // a square of 8 m. kind: 0 none, 1 moss, 2 bushes, 3 trees; grass: how well it grows there besides
-struct Stream { std::vector<glm::vec4> points; };    // x, height of the surface, z, width, in metres; from the spring down
 struct DecalVertex { glm::vec3 pos; glm::vec4 uvk; glm::vec4 color; };
 struct DustSprite { glm::vec4 a, b; };
 struct UiVertex { glm::vec2 pos, uv; uint32_t color; };
@@ -48,6 +48,13 @@ public:
     void begin() { verts.clear(); pictureAt = SIZE_MAX; }
     void rect(float x, float y, float w, float h, uint32_t rgba);
     void frame(float x, float y, float w, float h, float t, uint32_t rgba);
+    void box(float x, float y, float w, float h, float r, uint32_t top, uint32_t bottom);         // round corners, smooth edges
+    void ring(float x, float y, float w, float h, float r, float t, uint32_t top, uint32_t bottom); // the outline of one
+    void shadow(float x, float y, float w, float h, float r, float blur, float alpha);
+    // Everything that floats over the scene looks alike. s: size of the interface. accent: colour of a line on top, or down the left side
+    void panel(float x, float y, float w, float h, float s, float alpha, uint32_t accent = 0, bool left = false);
+    void button(float x, float y, float w, float h, float s, uint32_t colour, bool over);
+    void fade(float x, float y, float w, float h, uint32_t left, uint32_t right);
     float text(float x, float y, float size, uint32_t rgba, const std::string& utf8); // y = top. Returns width.
     float textWidth(float size, const std::string& utf8) const;
     std::vector<UiVertex> verts;
@@ -191,6 +198,7 @@ private:
     bool plantsStale_ = false, plantsAll_ = false, waterStale_ = false;
     std::vector<float> surface_, deep_, carve_;  // deep_: metres of water over each vertex of the drawn ground, below 0 on land; carve_: how far rivers cut into it
     std::vector<Stream> rivers_;
+    bool sceneryCut_ = false;                  // rivers run on beyond the edge of the map
     std::vector<uint8_t> deepNew_, coverNew_;
     std::vector<glm::ivec3> cut_;              // rows of the ground changed for rivers: z, first x, last x
     RenderStats stats_;
