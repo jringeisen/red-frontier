@@ -65,6 +65,7 @@ template <class A> void Sim::archiveAll(A& a) {
     a(version);
     if ((version < 4 || version > kSaveVersion)) throw std::runtime_error("it was saved by another version of the game");
     a(seed_); a(tick_); a(nextOrder_); a(sandbox_); a(match_); a(nextBuilding_);
+    if (version >= 9) a(team_);
     a(weather_.from); a(weather_.to); a(weather_.rng);
     a(meteor_.at); a(meteor_.where); a(meteor_.rng);
     Climate& k = climate_;
@@ -146,6 +147,7 @@ void Sim::checkLoaded(const std::vector<i32>& goals) const {
     const auto inMap = [](Vec2i p) { return p.x >= 0 && p.y >= 0 && p.x < kWorldSize && p.y < kWorldSize; };
     const auto someone = [&](u8 p) { return p == kNobody || p < colonies_.size(); };
     const auto site = [&](u32 id) { return !(id & kDepositSite) || findDeposit(id & ~kDepositSite); };
+    must(!team_ || match_);
     must(!match_ || (sight_.size() == colonies_.size() && !colonies_.empty() && data_.match.levels.size()));
     for (size_t i = 0; i < deposits_.size(); i++) must(deposits_[i].id == i + 1 && deposits_[i].kind < kResources && inMap(deposits_[i].pos) && deposits_[i].full > 0);
     must(inMap(meteor_.where) && climateSound());

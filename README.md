@@ -253,9 +253,19 @@ Saves from 0.5.0 on can be loaded, older ones cannot.
 
 ## Playing with others
 
+**You settle Mars as one team.** Everybody has a settlement of their own, but nobody wins against anybody:
+
+- You see everything your partners see. A click on a partner's building tells how it is doing.
+- Everybody works on the same air. People count together: 80 for each settlement is a milestone, and the city wants 120 for each.
+- Anyone can light an old relay mast. It stays lit for all.
+- The panel by the small map shows how many people each settlement has, its chapter, and what it lacks.
+- If a settlement loses everyone, help always comes again.
+- Computers can fill free places as partners. Matches against computer rivals are for playing alone.
+
+
 2 to 4 people, each on their own computer with the same version of the game:
 
-1. One chooses "Play with others", then "Host a game", and picks the map and any computer rivals.
+1. One chooses "Play with others", then "Host a game", and picks the map and any computer partners.
 2. The others choose "Play with others". The game shows up in the list if they are on the same network;
    otherwise they type the address shown on the host's screen.
 3. The host presses Start.
@@ -334,7 +344,7 @@ macOS may reserve Ctrl+number for switching desktops; Option+number does the sam
 ctest --test-dir build -j 4
 ```
 
-168 tests, two to five minutes on mains power (macOS can slow them several times over on battery): the launch (30 flights by the computer, 400 by imitation players) and the trip, the landing (flown by the computer on 20 maps, and by 400 clumsy imitation players), rules and repeatability, 500 rovers through a gap, 500 rovers across
+170 tests, two to five minutes on mains power (macOS can slow them several times over on battery): the launch (30 flights by the computer, 400 by imitation players) and the trip, the landing (flown by the computer on 20 maps, and by 400 clumsy imitation players), rules and repeatability, 500 rovers through a gap, 500 rovers across
 30 random maps, crews, gathering, placing, building, power, batteries, needs, weather, meteors and repairs, ages, research, drones,
 camera and selection, a graphics check, sound files and mixing, fog, key sites, every way to win and to lose, fair landings on
 16 maps, whole matches between computer colonies at each difficulty, the air, planting, plants that spread, wild grass, dust and rain, lakes and rivers on 60 maps and in whole matches (nobody may drown or be cut off), pumps, fords, marinas and boats (which may not sail over land), airports, flights and cargo (planes may not fly through the ground), playing on after a win, saving and going on
@@ -443,7 +453,7 @@ models sooner. The rules of the game stay the same. The heaviest scene, 500 truc
 - The computer players rarely win by key sites; you can.
 - A building that has stopped at a limit (too little ice, or full stores) waits for 5 units more, or 5% room, before it goes on.
   Before, it switched up to 16 times a second and the numbers flickered.
-- Saved games of version 0.5.0 can be loaded, those of 0.4.0 and earlier cannot. Games saved in 0.6.0 or 0.7.0 do not open in 0.5.0; those two open each other's. Both sides of a shared match need the same version.
+- Saved games of version 0.5.0 can be loaded, those of 0.4.0 and earlier cannot. Games saved in 0.6.0 or 0.7.0 do not open in 0.5.0; those two open each other's. Games saved by this version do not open in any older one. Both sides of a shared match need the same version.
 - Damaged buildings wait for you to send rovers; only rovers that have just finished a building nearby go on to them by
   themselves. The computer players send theirs.
 - The computer players may build a nuclear reactor, but in six matches looked at none ever did.

@@ -369,7 +369,8 @@ private:
     bool storyOn() const { return guideOn && playing_ && sim_.isMatch() && !sim_.colony(me_).out; }
     std::vector<Goal> goals() const;          // of the chapter; none when there is no story
     void chapterBegins(int chapter);
-    void milestone(Win how);                  // alone, what would win a match is a step on the way
+    void milestone(Win how);                  // alone or in a team, what would win a match is a step on the way
+    void milestones(bool tell);               // those reached by now; tell: with a card for each new one
     float drawGuide(UiCanvas& ui, float y);   // the next goal, or the card of a chapter; returns the height used
     float drawCard(UiCanvas& ui, float y);
     struct { std::string title, text, next; float age = 0; } card_;
@@ -558,7 +559,7 @@ private:
     std::vector<glm::vec3> mapBase_;
     bool fogDirty_ = true, mapDirty_ = true, fogSnap_ = true, mapDrag_ = false;
     float mapAge_ = 9;
-    u32 warned_ = 0;                          // one bit for each warning given; the last: went on after the match was won
+    u32 warned_ = 0;                          // one bit for each warning given, from 16 for each milestone; the last: went on after the match was won
     Atmosphere air_;
     float skyTime_ = -1, stormShown_ = 0; bool skyStorm_ = false;
     std::string toast_; float toastAge_ = 99;

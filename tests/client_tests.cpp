@@ -243,6 +243,19 @@ int main(int argc, char** argv) {
             CHECK(chapter == 4 && seen.size() == 5); CHECK(year >= kFirstYear + 100 && year < kFirstYear + 130); // about a century until the air is made
             for (int c = 0; c < kChapters; c++) CHECK(*chapterText(c).name && *chapterText(c).won && *chapterText(c).next && *chapterText(c).question);
         }},
+        {"the story in a team: masts and the city are goals for all together", [] {
+            GameData d = GameData::load(RF_SOURCE_DIR "/data");
+            for (auto& a : d.ages) { a.ticks = 5; a.buildings = a.people = a.techs = a.air = 0; a.cost = {}; }
+            SimConfig c; c.seed = 3; c.colony = c.match = true; c.rivals = 1; c.humans = 2; c.team = true;
+            Sim s(d, c); c.team = false; Sim apart(d, c);
+            const auto has = [](const Sim& x, const char* t) { for (const Goal& g : goalsOf(x, 0)) if (g.text.find(t) != std::string::npos) return true; return false; };
+            const auto on = [](Sim& x) { Command o; o.tick = x.tick(); o.type = CommandType::Advance; x.queue(o); for (int i = 0; i < 10; i++) x.step(); };
+            for (int i = 0; i < 2; i++) { on(s); on(apart); }
+            CHECK(chapterOf(s, 0) == 2 && has(s, "relay masts") && !has(apart, "relay masts"));
+            for (int i = 0; i < 2; i++) { on(s); on(apart); }
+            CHECK(chapterOf(s, 0) == 4 && has(s, "240 people") && has(apart, "120 people") && !has(apart, "240 people"));
+            for (const Goal& g : goalsOf(s, 0)) if (g.text.find("Grow to") == 0) CHECK(g.have == s.colony(0).people + s.colony(1).people);
+        }},
         {"zoom and pan stay inside limits", [] {
             World& w = world(); w.cam.lookAt({512, 512}, 90, 0);
             for (int i = 0; i < 300; i++) { w.cam.zoom(1, {10, 10}, w.g); w.cam.pan({-1, 1}, 0.05f); w.cam.update(0.016f, w.g, {1600, 1000}); }

@@ -11,7 +11,7 @@ static std::string minutes(i32 ticks) { const int s = ticks / kTicksPerSecond; r
 static uint32_t uiColour(u8 player) { return player < 4 ? kTeamUi[player] : 0xf6ece4; }
 
 void Game::begin() {
-    cfg_.seed = setup_.seed; cfg_.rivals = setup_.rivals; cfg_.level = setup_.level; cfg_.humans = 1; cfg_.gift = {};
+    cfg_.seed = setup_.seed; cfg_.rivals = setup_.rivals; cfg_.level = setup_.level; cfg_.humans = 1; cfg_.team = false; cfg_.gift = {};
     me_ = 0; names_ = {};
     restart(Sim(GameData(sim_.data()), cfg_));
     playing_ = true;
@@ -31,6 +31,7 @@ void Game::restart(Sim s, const Bytes* view) {
     if (me_) for (const Unit& u : sim_.units()) if (u.owner == me_) { look += toMetres(u.pos); own += 1; }
     cam_.lookAt(own > 0 ? look / own : toMetres(sim_.terrain().start()), 62, 0.55f); // where the rovers stand
     if (view) readView(*view);
+    milestones(false); // what was reached before needs no news
     tickViews(); tickViews();
     updateViews(10);
 }
@@ -233,11 +234,27 @@ void Game::drawScores(UiCanvas& ui) {
     const auto held = [&](size_t p) { i32 n = 0; for (const KeySite& k : sim_.sites()) n += k.owner == p; return n; };
     const auto air = [&](const Colony& c) { return float(c.terraform / 1000) / float(std::max<i64>(1, i64(m.terraform) * kSupply / 1000)); };
     const auto part = [&](float a, float b) { return mouse_.x >= a && mouse_.x < b && mouse_.y >= y && mouse_.y < y + h; };
-    if (sim_.players() == 1) { // nobody to compare with: one line
+    if (!sim_.contest()) { // nobody to beat: one line, and in a team how the others are
         const Colony& c = sim_.colony(me_);
-        const float share[3] = {float(c.people) / float(std::max(1, m.people)), air(c), float(held(me_)) / float(std::max<size_t>(1, sim_.sites().size()))};
-        const std::string v[3] = {num(c.people) + "/" + goal[0], num(std::min(100, int(share[1] * 100))) + "%", num(held(me_)) + "/" + goal[2]};
-        const float at[4] = {x + 7 * s, x + 74 * s, x + 128 * s, x + w};
+        const i32 people = sim_.peopleOf(me_), crowd = std::max(1, m.people * (sim_.team() ? i32(sim_.players()) : 1));
+        const float share[3] = {float(people) / float(crowd), sim_.team() ? float(sim_.air()) / 1000 : air(c), float(sim_.sitesOf(me_)) / float(std::max<size_t>(1, sim_.sites().size()))};
+        const std::string v[3] = {num(people) + "/" + num(crowd), num(std::min(100, int(share[1] * 100))) + "%", num(sim_.sitesOf(me_)) + "/" + goal[2]};
+        const float at[4] = {x + 7 * s, x + 80 * s, x + 132 * s, x + w};
+        if (sim_.team()) for (size_t p = 0; p < sim_.players(); p++) {
+            const Colony& o = sim_.colony(u8(p));
+            const float ry = y + 25 * s + row * float(p);
+            ui.rect(x + 8 * s, ry + 4 * s, 8 * s, 8 * s, rgba(kTeamUi[p]));
+            std::string who = p == me_ ? "You" : names_[p].empty() ? std::string(kColony[p]).substr(0, std::string(kColony[p]).find(' ')) : names_[p];
+            while (who.size() > 3 && ui.textWidth(12.5f * s, who) > 42 * s) who.pop_back();
+            ui.text(x + 19 * s, ry + 1 * s, 12.5f * s, p == me_ ? kText : rgba(kTeamUi[p]), who);
+            ui.text(x + 65 * s, ry + 1 * s, 12.5f * s, kText, num(o.people) + "/" + num(o.housing));
+            static const char* const lacks[kNeeds] = {"no oxygen", "no water", "no food", "no heat"};
+            std::string how = "Chapter " + num(chapterOf(sim_, u8(p)) + 1);
+            bool bad = !o.people;
+            if (bad) how = "nobody left";
+            else for (size_t n = kNeeds; n-- > 0;) if (o.lack[n]) { how = lacks[n]; bad = true; }
+            ui.text(x + 110 * s, ry + 1 * s, 12.5f * s, bad ? rgba(0xff8a70) : kDim, how);
+        }
         for (int i = 0; i < 3; i++) {
             ui.icon(icons[i], at[i], y + 5.5f * s, 16 * s);
             ui.text(at[i] + 18 * s, y + 6 * s, 13 * s, share[i] >= 0.8f ? kAccent : kText, v[i]);
@@ -265,7 +282,7 @@ void Game::drawScores(UiCanvas& ui) {
     }
     }
     if (over >= 0) {
-        const std::string t = sim_.players() == 1 ? std::string(over == 0 ? "People in your colony" : over == 1 ? "How far the air is" : "Key sites you hold") + ", on the way to a milestone" : over == 0 ? "First to " + num(m.people) + " people wins" : over == 1 ? "First to make its full share of the air wins: run atmosphere plants" : "Hold all key sites for " + minutes(m.holdTicks) + " to win";
+        const std::string t = !sim_.contest() ? std::string(over == 0 ? sim_.team() ? "People in all settlements" : "People in your colony" : over == 1 ? "How far the air is" : sim_.team() ? "Old masts that are lit" : "Key sites you hold") + ", on the way to a milestone" : over == 0 ? "First to " + num(m.people) + " people wins" : over == 1 ? "First to make its full share of the air wins: run atmosphere plants" : "Hold all key sites for " + minutes(m.holdTicks) + " to win";
         const float tw = ui.textWidth(14 * s, t) + 20 * s, tx = std::min(x, size_.x - 16 * s - tw), ty = mapWide() ? y - 32 * s : y + h + 5 * s;
         ui.panel(tx, ty, tw, 27 * s, s, 0.97f);
         ui.text(tx + 10 * s, ty + 5 * s, 14 * s, kText, t);
@@ -277,20 +294,20 @@ void Game::matchEvent(const Event& e) {
     const bool me = e.player == me_;
     const std::string who = colonyName(e.player);
     switch (e.type) {
-    case EventType::SiteTaken: say(me ? "You have claimed a key site" : who + " has claimed a key site", !me); break;
+    case EventType::SiteTaken: sim_.team() ? say((me ? "You have" : who + " has") + " lit an old mast. It shines for all of you") : say(me ? "You have claimed a key site" : who + " has claimed a key site", !me); break;
     case EventType::SiteLost: say(me ? "Your hold on a key site is broken" : who + " has lost a key site", me); break;
     case EventType::AgeReached: if (!me) say(who + " has reached the " + sim_.data().ages[e.detail].name + " age"); break;
     case EventType::ColonyOut:
         if (!me) say(who + " has been lost");
-        else if (sim_.result().how == Win::None || sim_.players() == 1) screen_ = Screen::End;
+        else if (sim_.result().how == Win::None || !sim_.contest()) screen_ = Screen::End;
         break;
     case EventType::GameOver:
-        if (sim_.players() == 1) { milestone(sim_.result().how); break; } // nobody to beat: the story goes on
+        if (!sim_.contest()) break; // nobody to beat: the story goes on, see milestones()
         screen_ = Screen::End; placing_ = planting_ = 0; stroke_ = false; leftDown_ = dragging_ = mapDrag_ = false; break;
     default: break;
     }
     // Somebody is close to winning
-    for (size_t p = 0; p < sim_.players(); p++) {
+    if (sim_.contest()) for (size_t p = 0; p < sim_.players(); p++) {
         if (p == me_) continue;
         const Colony& c = sim_.colony(u8(p));
         const MatchParams& m = sim_.data().match;
@@ -349,7 +366,7 @@ void Game::drawScreen(UiCanvas& ui) {
         return;
     }
     const Result& res = sim_.result();
-    const bool won = res.winner == me_ && sim_.players() > 1, over = res.how != Win::None && sim_.players() > 1;
+    const bool won = res.winner == me_ && sim_.contest(), over = res.how != Win::None && sim_.contest();
     const float h = (230 + 27 * float(sim_.players())) * s, x = (size_.x - w) / 2, y = (size_.y - h) / 2;
     const std::string who = over && res.winner < 4 ? colonyName(res.winner) : "";
     std::string why = "Everyone in your colony has died, and no more help can come.";

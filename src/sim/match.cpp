@@ -5,6 +5,7 @@ namespace rf {
 void Sim::foundMatch(const SimConfig& cfg, size_t far) {
     if (data_.match.levels.empty()) return;
     match_ = true;
+    team_ = cfg.team;
     Rng rng{cfg.seed * 0xA24BAED4963EE407ull + 991}; // its own numbers: the map and the first colony stay as they are
     const i32 half = data_.buildings[0].size * kCellSize / 2, rovers = static_cast<i32>(units_.size());
     const auto roomy = [&](Vec2i p, i32 cells) { // drivable all round
@@ -117,13 +118,14 @@ void Sim::foundMatch(const SimConfig& cfg, size_t far) {
 void Sim::stepSight() {
     for (auto& s : sight_) for (u8& v : s) v &= Explored;
     const auto look = [&](u8 player, Vec2i p, i32 far) {
-        std::vector<u8>& s = sight_[player];
+        std::vector<u8>& s = sight_[team_ ? 0 : player]; // a team sees with everybody's eyes
         const i32 x0 = std::max(0, (p.x - far) / kFogCell), x1 = std::min(kFog - 1, (p.x + far) / kFogCell), y0 = std::max(0, (p.y - far) / kFogCell), y1 = std::min(kFog - 1, (p.y + far) / kFogCell);
         for (i32 y = y0; y <= y1; y++) for (i32 x = x0; x <= x1; x++)
             if (dist2({x * kFogCell + kFogCell / 2, y * kFogCell + kFogCell / 2}, p) <= i64(far) * far) s[static_cast<size_t>(y * kFog + x)] = Explored | Visible;
     };
     for (const Unit& u : units_) if (!colonies_[u.owner].out) look(u.owner, u.pos, typeOf(u).sight);
     for (const Building& b : buildings_) if (!colonies_[b.owner].out) look(b.owner, b.pos, b.done ? typeOf(b).sight : 20 * kMetre);
+    if (team_) for (size_t p = 1; p < sight_.size(); p++) sight_[p] = sight_[0];
 }
 
 void Sim::stepMatch() {
@@ -131,7 +133,7 @@ void Sim::stepMatch() {
     if (tick_ % 5 == 0) stepSight();
     for (size_t p = 0; p < colonies_.size(); p++) {
         Colony& c = colonies_[p];
-        if (c.out || c.people > 0 || c.reliefs < m.relief) continue;
+        if (team_ || c.out || c.people > 0 || c.reliefs < m.relief) continue; // a team never gives anybody up
         c.out = true;
         c.powerUse = c.speed = 0;
         for (Unit& u : units_) if (u.owner == p) { u.work = Work{}; u.state = UnitState::Idle; u.speed = 0; u.slot = u.pos; u.field.reset(); }
@@ -143,6 +145,17 @@ void Sim::stepMatch() {
     for (size_t i = 0; i < sites_.size(); i++) {
         KeySite& s = sites_[i];
         std::array<i32, 4> n{};
+        if (team_) { // anybody lights a mast, and it stays lit for all
+            if (s.owner != kNobody) continue;
+            for (const Unit& u : units_) if (!flies(u) && colonies_[u.owner].age >= m.siteAge && dist(u.pos, s.pos) <= m.siteRadius) n[u.owner]++;
+            const auto top = std::max_element(n.begin(), n.end());
+            if (!*top) { if (s.claim) s.claim--; continue; }
+            s.claimant = static_cast<u8>(top - n.begin());
+            if (++s.claim < m.claimTicks) continue;
+            s.owner = s.claimant;
+            tell(EventType::SiteTaken, s.owner, static_cast<u32>(i));
+            continue;
+        }
         for (const Unit& u : units_) if (!flies(u) && !colonies_[u.owner].out && dist(u.pos, s.pos) <= m.siteRadius) n[u.owner]++;
         u8 top = 0;
         for (u8 p = 1; p < 4; p++) if (n[p] > n[top]) top = p;
@@ -164,12 +177,12 @@ void Sim::stepMatch() {
         }
     }
     for (size_t p = 0; p < colonies_.size(); p++) {
-        bool all = !sites_.empty() && !colonies_[p].out;
+        bool all = !team_ && !sites_.empty() && !colonies_[p].out;
         for (const KeySite& s : sites_) all = all && s.owner == p;
         if (all && !colonies_[p].holding) tell(EventType::HoldsAll, static_cast<u8>(p));
         colonies_[p].holding = all ? colonies_[p].holding + 1 : 0;
     }
-    if (result_.how == Win::None) {
+    if (result_.how == Win::None && !team_) {
         size_t left = 0, last = 0;
         for (size_t p = 0; p < colonies_.size(); p++) if (!colonies_[p].out) { left++; last = p; }
         const auto wins = [&](size_t p, Win how) { if (result_.how == Win::None) { result_ = {how, static_cast<u8>(p), tick_}; tell(EventType::GameOver, static_cast<u8>(p), 0, static_cast<u8>(how)); } };
@@ -189,6 +202,7 @@ void Sim::stepMatch() {
 }
 
 void Sim::hashMatch(Hasher& h) const {
+    if (team_) h.add(u64(0x7EA7));
     for (const auto& s : sight_) for (size_t i = 0; i < s.size(); i += 8) { u64 v = 0; for (size_t k = 0; k < 8; k++) v |= u64(s[i + k]) << (k * 8); h.add(v); }
     for (const KeySite& s : sites_) { h.add(s.pos.x); h.add(s.pos.y); h.add(u64(s.owner) | u64(s.claimant) << 8 | u64(static_cast<u32>(s.claim)) << 32); }
     for (const Colony& c : colonies_) { h.add(u64(c.out) | u64(static_cast<u32>(c.reliefs)) << 8); h.add(static_cast<u64>(c.terraform)); h.add(c.holding); }

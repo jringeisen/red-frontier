@@ -1853,7 +1853,7 @@ void sharedCity(Player& first, const std::string& data, u64 seed, uint32_t w, ui
     std::unique_ptr<Game> g[2]; std::vector<Player> p;
     for (int i = 0; i < 2; i++) {
         g[i] = std::make_unique<Game>(data, seed, 0, Game::Mode::Match, change, Game::Setup{1, 1, false, false, true, seed});
-        g[i]->resize(w, h, density); g[i]->edgePan = false; g[i]->showHelp = false; g[i]->start(first.r); g[i]->netHere = true; g[i]->settings.name = i ? "Bob" : "Ann";
+        g[i]->resize(w, h, density); g[i]->edgePan = false; g[i]->showHelp = false; g[i]->guideOn = true; g[i]->start(first.r); g[i]->netHere = true; g[i]->settings.name = i ? "Bob" : "Ann";
         p.push_back({g[i].get(), first.r, first.dir});
     }
     Game &a = *g[0], &b = *g[1];
@@ -1887,12 +1887,12 @@ void sharedCity(Player& first, const std::string& data, u64 seed, uint32_t w, ui
         }
         both(1, [] { return false; });
     }
-    p[0].check(both(90, [&] { return a.screen() == S::End && b.screen() == S::End; }) && a.sim().breathable() && b.sim().breathable(), "the air can be breathed on both computers");
-    a.render(first.r, false); p[0].click(a.buttonPoint(131)); // Ann plays on; Bob still reads
+    p[0].check(both(90, [&] { return !a.chapterCard().empty() && !b.chapterCard().empty(); }) && a.sim().breathable() && b.sim().breathable() && a.sim().result().how == Win::None, "the air can be breathed on both computers, for both, and nobody has won");
+    b.render(first.r, false); p[1].shot("49a_shared_milestone"); p[1].check(b.panelsApart(), "with a card for each");
+    a.render(first.r, false); p[0].click(a.buttonPoint(151)); a.render(first.r, false); b.render(first.r, false); p[1].click(b.buttonPoint(151));
     const u32 at = b.sim().tick();
     both(5, [] { return false; });
-    p[0].check(a.screen() == S::None && b.screen() == S::End && a.net() && b.net() && b.sim().tick() > at + 60, "one plays on while the other still reads the result");
-    b.render(first.r, false); p[1].click(b.buttonPoint(131));
+    p[0].check(a.screen() == S::None && b.screen() == S::None && a.net() && b.net() && b.sim().tick() > at + 60 && a.sim().breathable(), "and the game goes on for both");
     p[1].check(both(City::kSpread + City::kDown + City::kUp + 5, [&] { return a.homesShown() == b.homesShown() && a.homesShown() >= 2 && a.pipesDrawn() + b.pipesDrawn() == 0; }), "domes turn into houses for both");
     p[1].check(both(60, [&] { return !a.residentsOut().empty() && !b.residentsOut().empty(); }), "and residents walk in both cities");
     b.camera().lookAt(toMetres(home[1]), 75, 0.55f); for (int i = 0; i < 12; i++) both(0.1f, [] { return false; });
@@ -1939,9 +1939,16 @@ void sharedPart(Player& first, const std::string& data, u64 seed, uint32_t w, ui
     pa.click(a.buttonPoint(514));
     pb.check(both(30, [&] { return a.playing() && b.playing() && b.sim().tick() > 40; }) && b.me() == 1 && a.sim().players() == 3 && b.sim().computer(2) && !b.sim().computer(1), "the match starts on both, with a computer as the third");
     if (!b.playing() || !b.net()) return;
+    const auto landerOf = [&](u8 who) { for (const Building& o : b.sim().buildings()) if (o.owner == who && o.type == 0) return o; return Building{}; };
+    pb.check(a.sim().team() && b.sim().team() && b.sim().visible(1, landerOf(0).pos) && a.sim().visible(0, landerOf(1).pos), "they are one team: each sees what the other sees");
+    b.guideOn = true; b.camera().lookAt(toMetres(landerOf(0).pos), 70, 0.55f); pb.frames(12);
+    pb.click(b.screenPoint(b.sitePoint(landerOf(0).pos) + glm::vec3(0, 2, 0))); pb.frames(3);
+    pb.check(b.selectedBuilding() == landerOf(0).id && b.panelsApart() && b.buttonPoint(100).x < 0, "Bob can look at Ann's lander, but not take it down");
+    pb.shot("42b_team"); pb.tap(SDL_SCANCODE_ESCAPE); b.guideOn = false;
+    b.camera().lookAt(toMetres(landerOf(1).pos), 62, 0.55f); pb.frames(3);
     // Bob plays with the mouse
     const Vec2i home = [&] { for (const Building& o : b.sim().buildings()) if (o.owner == 1 && o.type == 0) return o.pos; return Vec2i{}; }();
-    pb.check(glm::length(b.camera().focus - toMetres(home)) < 40 && b.roversShown() == 6, "Bob looks at his own colony");
+    pb.check(glm::length(b.camera().focus - toMetres(home)) < 40 && b.roversShown() == 18, "Bob looks at his own colony, and knows where everybody's rovers are");
     pb.frames(2); pb.tap(SDL_SCANCODE_A, SDL_KMOD_LCTRL);
     pb.check(b.selection().ids().size() == 6 && b.sim().find(b.selection().ids()[0])->owner == 1, "and commands his own rovers");
     const Deposit* near = nullptr;

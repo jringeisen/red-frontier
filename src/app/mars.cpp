@@ -255,11 +255,22 @@ void Game::chapterBegins(int chapter) {
     card_ = {"Chapter " + std::to_string(chapter + 1) + ": " + t.name, t.won, t.next};
     goalList_ = false; goalsLeft_ = -1;
 }
+void Game::milestones(bool tell) {
+    if (!sim_.isMatch() || sim_.contest()) return;
+    const MatchParams& m = sim_.data().match;
+    const i32 crowd = m.people * (sim_.team() ? i32(sim_.players()) : 1);
+    const bool lit = sim_.team() ? !sim_.sites().empty() && sim_.sitesOf(me_) == i32(sim_.sites().size()) : sim_.colony(me_).holding >= m.holdTicks;
+    const bool now[3] = {sim_.data().climate.on() && sim_.air() >= 1000, sim_.peopleOf(me_) >= crowd, lit};
+    static const Win how[3] = {Win::Terraform, Win::People, Win::Sites};
+    for (int i = 0; i < 3; i++) if (now[i] && !(warned_ >> (16 + i) & 1)) { warned_ |= 1u << (16 + i); if (tell) milestone(how[i]); }
+}
 void Game::milestone(Win how) {
+    hear(Sound::Win, 0.8f);
     if (!storyOn()) return;
-    const std::string people = std::to_string(sim_.data().match.people);
-    card_ = {how == Win::Terraform ? sim_.breathable() ? "Mars can breathe" : "The air is made" : how == Win::People ? people + " people on Mars" : "All of the old masts are yours",
-        how == Win::Terraform ? "Nobody will ever need a suit outdoors again. Four people began this." : how == Win::People ? "Your colony began with four. It is a town now." : "The relay masts speak again, and all of them for you.",
+    const bool team = sim_.team();
+    const std::string people = std::to_string(sim_.data().match.people * (team ? i32(sim_.players()) : 1));
+    card_ = {how == Win::Terraform ? sim_.breathable() ? "Mars can breathe" : "The air is made" : how == Win::People ? people + " people on Mars" : team ? "All the old masts are lit" : "All of the old masts are yours",
+        how == Win::Terraform ? team ? "Nobody will ever need a suit outdoors again. It took all of you." : "Nobody will ever need a suit outdoors again. Four people began this." : how == Win::People ? team ? "Every settlement began with four. Together you are a town now." : "Your colony began with four. It is a town now." : "The relay masts speak again. All of Mars can hear you.",
         "", 0};
     const auto all = goals(); // the story goes on
     if (const int i = nextGoal(all); i >= 0) card_.next = "Next: " + all[size_t(i)].text;

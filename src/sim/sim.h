@@ -27,7 +27,7 @@ struct Command {
 };
 template <class A> void archive(A& a, Command& c); // for Writer and Reader
 template <class A> void archive(A& a, Building& b);
-constexpr u32 kSaveVersion = 8; // from 4, of version 0.5.0, on they can be read
+constexpr u32 kSaveVersion = 9; // from 4, of version 0.5.0, on they can be read
 
 enum class UnitState : u8 { Idle, Moving };
 struct Unit {
@@ -63,6 +63,7 @@ struct SimConfig {
     bool watch = false;        // the computer plays colony 0 as well (tests)
     Amounts gift{};            // added to the first colony's supplies at the start
     i32 humans = 1;            // the first colonies are people's; rivals counts all but the first
+    bool team = false;         // all colonies settle Mars together: shared sight, nobody wins, nobody is lost
 };
 
 class Sim {
@@ -151,6 +152,10 @@ public:
     i32 waiting(u8 player) const;                       // people who will be on the next plane
     // Matches
     bool isMatch() const { return match_; }
+    bool team() const { return team_; }
+    bool contest() const { return match_ && !team_ && colonies_.size() > 1; } // somebody can win
+    i32 peopleOf(u8 player) const { if (!team_) return colonies_[player].people; i32 n = 0; for (const Colony& c : colonies_) n += c.people; return n; } // in a team, everybody's
+    i32 sitesOf(u8 player) const { i32 n = 0; for (const KeySite& s : sites_) n += team_ ? s.owner != kNobody : s.owner == player; return n; }
     size_t players() const { return colonies_.size(); }
     const std::vector<KeySite>& sites() const { return sites_; }
     const Result& result() const { return result_; }
@@ -280,7 +285,7 @@ private:
     u32 nextOrder_ = 1;
     std::vector<u32> gridStart_, gridItems_;
 
-    bool sandbox_ = false, match_ = false;
+    bool sandbox_ = false, match_ = false, team_ = false;
     std::vector<Harbour> harbours_;
     std::vector<u8> roads_;
     std::vector<Airfield> airfields_;

@@ -30,6 +30,10 @@ std::vector<Goal> goalsOf(const Sim& s, u8 player, Told told) {
     const Colony& c = s.colony(player);
     const GameData& d = s.data();
     const int chapter = chapterOf(s, player);
+    const i64 crowd = s.team() ? 120 * i64(s.players()) : 120; // in a team the city is everybody's
+    i64 room = 0;
+    for (size_t p = 0; p < s.players(); p++) if (s.team() || p == player) room += std::max(s.colony(u8(p)).housing, s.colony(u8(p)).people); // homes are few for a moment while taller ones go up
+    const std::string all = s.team() ? ", all of you together" : "";
     const auto count = [&](const char* id) { i64 n = 0; for (const Building& b : s.buildings()) n += b.owner == player && s.typeOf(b).id == id; return n; };
     // Also when it still has to be finished: there is something else to do meanwhile. Not on offer in these rules: left out
     const auto build = [&](const char* id, std::string text, std::string why, i64 want = 1) {
@@ -66,6 +70,7 @@ std::vector<Goal> goalsOf(const Sim& s, u8 player, Told told) {
     } else if (chapter == 2) {
         build("reactor", "Build a nuclear reactor", "Power through night and dust storms, so that nobody has to fear the dark");
         build("pad", "Build a landing pad", "Ships from Earth can land, and people come twice as fast");
+        if (s.team() && !s.sites().empty()) reach("Light the old relay masts: send rovers to the flags", "Any of you can do it, and they stay lit for all", s.sitesOf(player), i64(s.sites().size()));
         needs("Homes first, then air and food for all of them", "Better tools let few people do the work of many", "A community needs more than one of most things");
     } else if (chapter == 3) {
         build("atmosphere", "Build an atmosphere plant", "It breathes out the air Mars has lost");
@@ -77,15 +82,15 @@ std::vector<Goal> goalsOf(const Sim& s, u8 player, Told told) {
         if (d.climate.on()) {
             g.push_back({"Wait for the first rain", "It fills rivers and lakes that have been dry for three billion years", s.climateWet(), 1, "", true});
             g.push_back({"Plant trees: press V and choose the tree", "They give more air than anything else that grows", std::min<i64>(squares(Trees), 10), 10, "", false, s.stage(STrees)});
-            g.push_back({"Make the air breathable", "Atmosphere plants and everything green work on it", std::min(s.air() / 10, 100), 100, "", true, true, true});
+            g.push_back({"Make the air breathable", s.team() ? "Everything you and your partners build and plant works on it" : "Atmosphere plants and everything green work on it", std::min(s.air() / 10, 100), 100, "", true, true, true});
         }
     } else {
         bool tall = false; // or not in these rules
         for (size_t i = 0; i < d.techs.size(); i++) tall = tall || (d.techs[i].id == "tall" && !c.has(i));
-        reach("Make room for 120 people", tall ? "More homes, or study Tall houses: they hold half as many again" : "A free home and enough food, and somebody will come", std::max(c.housing, c.people), 120, "dome"); // homes are few for a moment while taller ones go up
+        reach("Make room for " + num(crowd) + " people" + all, tall ? "More homes, or study Tall houses: they hold half as many again" : "A free home and enough food, and somebody will come", room, crowd, "dome");
         build("airport", "Build an airport", "People come by plane in groups, and cargo comes free");
         if (!s.waterPlan().lakes().empty()) build("marina", "Build a marina beside a lake", "Fishing boats bring food without using up ice");
-        reach("Grow to 120 people", "Everyone who finds a home here has left a crowded Earth behind", c.people, 120, "", true);
+        reach("Grow to " + num(crowd) + " people" + all, "Everyone who finds a home here has left a crowded Earth behind", s.peopleOf(player), crowd, "", true);
     }
     if (next && chapter + 1 < kChapters) {
         Goal a{"", chapterText(chapter + 1).question, 0, 1, ""};

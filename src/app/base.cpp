@@ -273,6 +273,7 @@ void Game::readEvents() {
         default: break; // the match itself: matchEvent
         }
     }
+    milestones(true);
 }
 void Game::updateBase(float dt) {
     if (!sim_.hasColony()) return;
@@ -486,6 +487,13 @@ float Game::drawSiteCard(UiCanvas& ui) {
     ui.icon(iconOf(t), x + 10 * s, y + 5 * s, ic);
     ui.text(tx, y + 8 * s, 17 * s, kText, nameOf(t));
     infoDot(ui, x + w - 15 * s, y + 16 * s, InfoBuilding + int(b->type));
+    if (b->owner != me_ && sim_.team()) { // partners have no secrets
+        const float after = tx + ui.text(tx, y + 30 * s, 13.5f * s, rgba(kTeamUi[b->owner % 4]), colonyName(b->owner));
+        bool bad = false;
+        const std::string st = "  ·  " + word(stateText(*b, sim_, bad));
+        ui.text(after, y + 30 * s, std::min(13.5f * s, 13.5f * s * (x + w - 12 * s - after) / std::max(1.f, ui.textWidth(13.5f * s, st))), bad ? kBad : kDim, st);
+        return h;
+    }
     if (b->owner != me_) { // rivals keep the rest to themselves
         const float after = tx + ui.text(tx, y + 30 * s, 13.5f * s, rgba(kTeamUi[b->owner % 4]), colonyName(b->owner));
         ui.text(after, y + 30 * s, 13.5f * s, kDim, !sim_.visible(me_, b->pos) ? " · as last seen" : b->done ? " · in use" : " · under construction");

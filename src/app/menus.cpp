@@ -74,7 +74,7 @@ bool Game::loadGame(const std::string& file) {
         for (u8 p = 0; p < sim_.players(); p++) if (p != me_ && !sim_.computer(p)) { Command c; c.type = CommandType::Handover; c.tick = sim_.tick(); c.player = p; c.building = u8(setup_.level); sim_.queue(c); }
         note_.clear();
         toast("Game loaded");
-        if (sim_.players() > 1 && sim_.result().how != Win::None && !(warned_ >> 31)) screen_ = Screen::End; // unless they had chosen to go on
+        if (sim_.contest() && sim_.result().how != Win::None && !(warned_ >> 31)) screen_ = Screen::End; // unless they had chosen to go on
         return true;
     } catch (const std::runtime_error& e) { note_ = e.what(); return false; }
 }
@@ -140,7 +140,7 @@ void Game::pressMenu(int a) {
         if (net_ && net_->hosting() && net_->people().size() > 1) {
             const MatchSetup& m = net_->setup();
             SimConfig c = cfg_;
-            c.seed = m.seed; c.humans = i32(net_->people().size()); c.rivals = c.humans + m.computers - 1; c.level = m.level;
+            c.seed = m.seed; c.humans = i32(net_->people().size()); c.team = true; c.rivals = c.humans + m.computers - 1; c.level = m.level;
             const size_t room = Sim(GameData(sim_.data()), c).players(); // a rare map has fewer good landing places
             if (room < net_->people().size()) note_ = "Map " + num(i64(m.seed)) + " has room for only " + num(i64(room)) + ". Choose another map";
             else { note_.clear(); net_->begin(); }
@@ -294,7 +294,7 @@ void Game::drawMenu(UiCanvas& ui) {
             }
             buttons_.push_back({r, Slot + i});
             ui.text(r.x + 12 * s, r.y + 4 * s, 16 * s, kText, "Map " + num(i64(f.seed)) + ", " + f.age + " age");
-            ui.text(r.x + 12 * s, r.y + 24 * s, 13 * s, kDim, num(f.tick / (60 * kTicksPerSecond)) + " min played, " + num(f.people) + " people, " + (f.players > 1 ? num(f.players - 1) + (f.players > 2 ? " rivals" : " rival") : "no rivals"));
+            ui.text(r.x + 12 * s, r.y + 24 * s, 13 * s, kDim, num(f.tick / (60 * kTicksPerSecond)) + " min played, " + num(f.people) + " people, " + (f.players > 1 ? num(f.players) + " colonies" : "one colony"));
             const std::string when = dateText(f.when), kind = f.kind == SaveKind::Automatic ? "Automatic" : f.kind == SaveKind::Quick ? "Quick save (F5)" : "";
             ui.text(r.x + r.w - 12 * s - ui.textWidth(14 * s, when), r.y + (kind.empty() ? 13 : 5) * s, 14 * s, kText, when);
             ui.text(r.x + r.w - 12 * s - ui.textWidth(12.5f * s, kind), r.y + 24 * s, 12.5f * s, kDim, kind);
@@ -333,7 +333,7 @@ void Game::drawMenu(UiCanvas& ui) {
         if (settings.large && uiScale() < std::max(density_, size_.y / 1080.f) * 1.24f) ui.text(x + in + 146 * s, y + h - 48 * s, 13.5f * s, kDim, "Limited by the size of this window");
     } else if (screen_ == Screen::Shared) {
         title("Play with others");
-        label(64, "2 to 4 people, each on their own computer. Computer rivals can fill the rest.");
+        label(64, "2 to 4 people settle Mars together, each on their own computer. Computers can fill in.");
         label(102, "Your name");
         textField(ui, {x + in + 130 * s, y + 94 * s, 220 * s, 34 * s}, settings.name, TypeName, typing_ == TName, 16 * s);
         menuButton(ui, {x + in + 366 * s, y + 94 * s, full - 366 * s, 34 * s}, "Host a game", HostGame, true, 16 * s);
@@ -362,9 +362,9 @@ void Game::drawMenu(UiCanvas& ui) {
             if (person) { const std::string t = i == net_->me() ? "You" : i == 0 ? "Host" : ""; ui.text(x + in + full - 12 * s - ui.textWidth(14 * s, t), ry + 6 * s, 14 * s, kAccent, t); }
         }
         const float half = x + in + 130 * s, g = 8 * s, room = full - 130 * s;
-        label(246, "Computer rivals");
+        label(246, "Computer partners");
         for (int i = 0; i < 4; i++) menuButton(ui, {half + float(i) * (room + g) / 4, y + 238 * s, (room + g) / 4 - g, 34 * s}, i ? num(i) : "None", Computers + i, m.computers == i, 15 * s, mine && size_t(i) + people.size() <= 4);
-        label(288, "Difficulty");
+        label(288, "Their skill");
         const auto& levels = sim_.data().match.levels;
         for (int i = 0; i < int(levels.size()) && i < 3; i++) menuButton(ui, {half + float(i) * (room + g) / 3, y + 280 * s, (room + g) / 3 - g, 34 * s}, levels[size_t(i)].name, Level + i, m.level == i && m.computers, 15 * s, mine);
         label(330, "Map");

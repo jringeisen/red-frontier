@@ -165,7 +165,7 @@ void Sim::think(Brain& b) {
         fleet++;
         size_t post = sites_.size();
         for (size_t i = 0; i < sites_.size(); i++) if (u.work.job == Job::None && dist(u.slot, sites_[i].pos) <= data_.match.siteRadius) post = i;
-        if (post < sites_.size() && (!idle || post == threat || (sites_[post].owner != me && c.age >= data_.match.siteAge))) { posted[post]++; away++; continue; } // on duty at a key site
+        if (post < sites_.size() && (!idle || post == threat || ((team_ ? sites_[post].owner == kNobody : sites_[post].owner != me) && c.age >= data_.match.siteAge))) { posted[post]++; away++; continue; } // on duty at a key site
         if (u.work.job == Job::None && !idle) { away++; continue; }                                     // scouting
         if (u.work.job == Job::Gather) if (const Deposit* d = findDeposit(u.work.deposit)) digging[d->kind]++;
         hands.push_back({&u, idle});
@@ -245,10 +245,10 @@ void Sim::think(Brain& b) {
     if (level.siteRovers) for (size_t i = 0; i < sites_.size(); i++) {
         const KeySite& s = sites_[i];
         i32 others = 0; // only those it can see
-        for (const Unit& u : units_) others += u.owner != me && !flies(u) && dist(u.pos, s.pos) <= data_.match.siteRadius && visible(me, u.pos);
+        for (const Unit& u : units_) others += !team_ && u.owner != me && !flies(u) && dist(u.pos, s.pos) <= data_.match.siteRadius && visible(me, u.pos);
         const bool alarm = i == threat;
         if (c.age < data_.match.siteAge && !alarm) continue;
-        const i32 need = s.owner == me && !others ? 0 : std::min(level.siteRovers + 2 * alarm, others + 1 + alarm);
+        const i32 need = (team_ ? s.owner != kNobody : s.owner == me) && !others ? 0 : std::min(level.siteRovers + 2 * alarm, others + 1 + alarm);
         if (posted[i] >= need || (!alarm && tick_ < b.sent) || away >= (alarm ? fleet / 2 : fleet / 3)) continue;
         const auto who = take(s.pos, need - posted[i], false);
         if (who.empty()) continue;

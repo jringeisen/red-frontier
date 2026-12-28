@@ -208,6 +208,38 @@ int main(int argc, char** argv) {
             CHECK(until(s, 200, [&] { return s.sites()[0].owner == 1; }));
             run(s, 60); CHECK(s.sites()[0].owner == 1);
         }},
+        {"a team: shared sight, masts lit for all, nobody wins and nobody is lost", [] {
+            SimConfig c = cfg(3, 2); c.humans = 3; c.team = true;
+            GameData d = sleepy(); d.match.siteAge = 0; d.match.people = 3; d.match.holdTicks = 100; d.match.relief = 0; // a contest would be over at once
+            Sim s(d, c);
+            CHECK(s.team() && !s.contest() && s.players() == 3 && s.peopleOf(1) == 12);
+            for (u8 p = 0; p < 3; p++) for (u8 q = 0; q < 3; q++) CHECK(s.visible(p, home(s, q)));
+            // A mast stays lit, also when its rover has gone and others come in greater number
+            const Vec2i site = s.sites()[0].pos;
+            send(s, 0, CommandType::Move, {of(s, 0)[0]}, 0, site);
+            CHECK(until(s, 300, [&] { return s.sites()[0].owner == 0; }) && s.sitesOf(2) == 1);
+            for (u8 p = 0; p < 3; p++) CHECK(s.visible(p, site)); // all see what one rover sees
+            send(s, 0, CommandType::Move, {of(s, 0)[0]}, 0, home(s, 0));
+            send(s, 1, CommandType::Move, of(s, 1), 0, site);
+            run(s, 240); CHECK(s.sites()[0].owner == 0);
+            CHECK(s.result().how == Win::None);
+            // Without air and food people die, but help always comes again
+            bool empty = false, back = false;
+            for (int i = 0; i < 90 * 60 * kTicksPerSecond && s.colony(2).reliefs < 3; i++) { s.step(); if (!s.colony(2).people) empty = true; else back = back || empty; CHECK(!s.colony(2).out); }
+            CHECK(empty && back && s.colony(2).reliefs == 3 && s.result().how == Win::None);
+            // Saved and loaded it is still a team
+            Sim t = Sim::load(d, s.save());
+            CHECK(t.team() && t.hash() == s.hash());
+            run(t, 30); run(s, 30); CHECK(t.hash() == s.hash());
+        }},
+        {"a team of computers: every settlement grows, and the masts are lit once", [] {
+            SimConfig c = cfg(4, 2, 2, true); c.team = true;
+            Sim s(full(), c);
+            for (int i = 0; i < 60 * 60 * kTicksPerSecond && !(s.breathable() && s.sitesOf(0) == 3); i++) { s.step(); if (i % 1000 == 0) (void)s.takeEvents(); }
+            std::printf("  after %u min: air %d, %d masts, people %d %d %d, ages %d %d %d\n", s.tick() / 1200, s.air(), s.sitesOf(0), s.colony(0).people, s.colony(1).people, s.colony(2).people, s.colony(0).age, s.colony(1).age, s.colony(2).age);
+            CHECK(s.sitesOf(0) == 3 && s.result().how == Win::None);
+            for (u8 p = 0; p < 3; p++) CHECK(!s.colony(p).out && s.colony(p).age >= 3 && s.colony(p).people > 12);
+        }},
         {"drones: rivals build a pad, use them, and never send them to build or to key sites", [] {
             int used = 0, most = 0;
             for (u64 seed : {4, 9}) {

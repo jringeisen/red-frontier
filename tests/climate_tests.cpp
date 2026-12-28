@@ -342,8 +342,8 @@ int main(int argc, char** argv) {
             run(s, 30);
             const Bytes b = s.save();
             const auto refused = [&](const Bytes& x) { try { (void)Sim::load(d, x); return false; } catch (const std::runtime_error&) { return true; } };
-            // The climate stands after version, seed, tick, order, two flags, next building, weather and meteor
-            const size_t at = 4 + 8 + 4 + 4 + 1 + 1 + 4 + 16 + 4 + 8 + 8, leaves = at + 8 + 8 + 8 + 1 + 4 + 4 + 1, runs = leaves + 4 * 12 + 1;
+            // The climate stands after version, seed, tick, order, two flags, next building, the team flag, weather and meteor
+            const size_t at = 4 + 8 + 4 + 4 + 1 + 1 + 4 + 1 + 16 + 4 + 8 + 8, leaves = at + 8 + 8 + 8 + 1 + 4 + 4 + 1, runs = leaves + 4 * 12 + 1;
             CHECK(!refused(b) && b[runs - 1] == 1);
             const auto put = [&](size_t where, std::initializer_list<int> v) { Bytes x = b; for (int n : v) x[where++] = u8(n); return x; };
             CHECK(refused(put(at, {255, 255, 255, 255, 255, 255, 255, 127})));      // more air than there can be

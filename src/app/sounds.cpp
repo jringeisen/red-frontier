@@ -25,9 +25,9 @@ void Game::setVolume(int v) {
 void Game::hearEvent(const Event& e) {
     const bool me = e.player == me_;
     switch (e.type) {
-    case EventType::SiteTaken: hear(me ? Sound::Claimed : Sound::Warning, 0.6f); return;
+    case EventType::SiteTaken: hear(me || sim_.team() ? Sound::Claimed : Sound::Warning, 0.6f); return;
     case EventType::ColonyOut: if (me && sim_.result().how == Win::None) hear(Sound::Lose, 0.8f); return;
-    case EventType::GameOver: hear(me ? Sound::Win : Sound::Lose, 0.8f); return;
+    case EventType::GameOver: if (sim_.contest()) hear(me ? Sound::Win : Sound::Lose, 0.8f); return;
     default: break;
     }
     if (!me && !(e.player == kNobody && forEveryone(e.type))) return;

@@ -603,7 +603,7 @@ void Sim::stepColony() {
         // Newcomers need a free bed, a safe reserve of oxygen (or air outside) and something to eat. If everyone is
         // lost, a relief crew comes with its own supplies, so a colony can always recover.
         const bool relief = c.people == 0;
-        if (relief && match_ && c.reliefs >= data_.match.relief) continue; // stepMatch ends this colony
+        if (relief && match_ && !team_ && c.reliefs >= data_.match.relief) continue; // stepMatch ends this colony
         const bool welcome = relief || (c.people < c.housing && (breathable() || c.oxygen * 4 > c.oxygenCapacity * kSupply) && c.speed >= 500 && (!p.foodUse || c.food > i64(c.people) * kSupply) && met[NWater]);
         if (!relief) if (const Building* a = airportOf(player)) {
             if (a->running == Running::Working || airfield(a->id)->coming) { stepAirport(c, player, welcome); stepProgress(c, player); continue; }

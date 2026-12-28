@@ -32,7 +32,7 @@ void Game::updateNet(float dt) {
     case Session::Phase::Loading:
         if (!playing_) {
             const MatchSetup m = net_->setup();
-            cfg_.gift = {}; cfg_.seed = setup_.seed = m.seed; cfg_.humans = i32(net_->people().size());
+            cfg_.gift = {}; cfg_.seed = setup_.seed = m.seed; cfg_.humans = i32(net_->people().size()); cfg_.team = true;
             // The difficulty comes from the host over the network: keep it in range, or a bad host could read past the list.
             cfg_.level = setup_.level = std::clamp<i32>(m.level, 0, std::max(0, i32(sim_.data().match.levels.size()) - 1));
             cfg_.rivals = setup_.rivals = cfg_.humans + m.computers - 1;
