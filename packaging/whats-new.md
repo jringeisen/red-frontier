@@ -1,14 +1,14 @@
-## New in 0.5.0: Mars comes alive
+## New in 0.6.0: Your base becomes a city
 
-**Before you update:** saved games from 0.4.0 and earlier cannot be opened in this version. If you are in the middle of a match, finish it first. For matches with others, everybody needs 0.5.0.
+**Before you update:** your saved games from 0.5.0 still open. Games you save in 0.6.0 cannot be opened in 0.5.0 any more, and for matches with others everybody needs 0.6.0.
 
-- **Plants:** as the air thickens you can plant moss, then bushes, then trees. Click a square, or drag over a whole area and see what it costs before you let go. Plants spread by themselves and make more air and oxygen.
-- **Grass** comes up by itself, first on low ground and beside water.
-- **Weather:** clouds, rain and thunderstorms arrive as the air thickens. Rain makes plants grow faster, but dims solar fields.
-- **Lakes and rivers** fill with the rain. Rovers can drive through rivers, slowly, but must go round lakes.
-- **Water pump:** a new building that takes water from a lake or river and never runs dry.
-- **Cargo drones:** build a drone pad, and drones fly supplies home over cliffs and craters without a crew.
-- **Many more deposits**, and richer ones far from home.
-- **Winning by people** now takes 80 instead of 50. Computer rivals plant and use drones too.
-- **Longer battery life:** on battery the game draws 60 pictures a second, and fewer while you use another window.
-- Rovers that block each other in a narrow place now find a way past.
+Once the air is at 100%, people can breathe outside, and Mars changes. If you win at that moment, choose "Keep playing" to go on.
+
+- **Houses instead of domes:** people leave their space suits behind, domes give way to houses, and residents walk the streets. Oxygen is free from then on.
+- **Dump trucks** take the place of rovers, and the rest of the base is refitted too: a town hall, farms, warehouses, factories and more.
+- **City age:** a fifth age with five new things to study. Atmosphere plants shut down and free their crews and power.
+- **Roads:** lay them square by square, or drag. Bends and crossings join up by themselves. They are for the looks.
+- **Marina:** build it beside a lake, and fishing boats bring food by themselves.
+- **Airport:** new people arrive by plane in groups, and a cargo plane brings free ice, regolith or metals every two minutes. Planes wait while it storms. It needs a long, fairly level place; R turns it.
+- **More room to see the scene:** the build menu is one slim bar that folds away, and the other panels are smaller. N changes the size of the map.
+- Computer rivals reach the City age too, and may build marinas and airports.
