@@ -12,7 +12,8 @@ template <class A> static void list(A& a, GameData& d, bool numbers) { // what a
     each(a, d.units, 99, [&](A& b, UnitType& t) { b(t.id); rest(t.radius, t.speed, t.accel, t.sight, t.turnSin, t.turnCos, t.flies); });
     each(a, d.buildings, 255, [&](A& b, BuildingType& t) {
         b(t.id); b(t.size);
-        rest(t.buildTicks, t.powerMake, t.powerUse, t.crew, t.housing, t.store, t.oxygenStore, t.oxygenMake, t.age, t.solar, t.heat, t.battery, t.foodMake, t.foodStore, t.arrivePct, t.sight, t.terraform, t.cost, t.make, t.use, t.dropOff, t.onIce, t.atWater, t.garage, t.lab, t.drones, t.harbour, t.length, t.flat, t.airport, t.teach, t.care, t.launch);
+        rest(t.buildTicks, t.powerMake, t.powerUse, t.crew, t.housing, t.store, t.oxygenStore, t.oxygenMake, t.age, t.solar, t.heat, t.battery, t.foodMake, t.foodStore, t.arrivePct, t.sight, t.terraform, t.cost, t.make, t.use, t.dropOff, t.onIce, t.atWater, t.garage, t.lab, t.drones, t.harbour, t.length, t.flat, t.airport, t.teach, t.care, t.launch, t.likesPct, t.loud, t.quiet);
+        if (numbers) each(b, t.likes, 255, [](A& q, u8& v) { q(v); });
     });
     each(a, d.ages, 99, [&](A& b, AgeType& t) { b(t.id); rest(t.cost, t.ticks, t.buildings, t.people, t.techs, t.air, t.team); });
     each(a, d.techs, 32, [&](A& b, TechType& t) { b(t.id); rest(t.age, t.ticks, t.percent, t.after, t.effect, t.cost); });
@@ -21,7 +22,7 @@ template <class A> static void list(A& a, GameData& d, bool numbers) { // what a
     rest(m.people, m.terraform, m.relief, m.sites, m.siteAge, m.siteRadius, m.claimTicks, m.holdTicks, m.apart, m.depositsPct);
     if (numbers) each(a, m.plan, 9999, [](A& b, u8& v) { b(v); });
     ColonyParams& c = d.colony;
-    rest(c.start, c.startOxygen, c.startPeople, c.load, c.loadTicks, c.unloadTicks, c.nearAmount, c.farAmount, c.farDeposits, c.homeAmount, c.fieldDeposits, c.fieldNear, c.fieldFar, c.fieldFarPct, c.pipeRange, c.flat, c.startFood, c.oxygenUse, c.saveIce, c.saveRegolith, c.waterUse, c.foodUse, c.arriveTicks, c.lossTicks, c.grace, c.roverCost, c.roverTicks, c.roverMost, c.droneCost, c.droneTicks, c.droneMost, c.droneLoad, c.droneLoadTicks, c.dronePower, c.boatCost, c.boatTicks, c.boatMost, c.boatFood, c.boatWater, c.boatShore, c.roadCost, c.flightTicks, c.flightSeats, c.flightCargo);
+    rest(c.start, c.startOxygen, c.startPeople, c.load, c.loadTicks, c.unloadTicks, c.nearAmount, c.farAmount, c.farDeposits, c.homeAmount, c.fieldDeposits, c.fieldNear, c.fieldFar, c.fieldFarPct, c.pipeRange, c.flat, c.beside, c.startFood, c.oxygenUse, c.saveIce, c.saveRegolith, c.waterUse, c.foodUse, c.arriveTicks, c.lossTicks, c.grace, c.roverCost, c.roverTicks, c.roverMost, c.droneCost, c.droneTicks, c.droneMost, c.droneLoad, c.droneLoadTicks, c.dronePower, c.boatCost, c.boatTicks, c.boatMost, c.boatFood, c.boatWater, c.boatShore, c.roadCost, c.flightTicks, c.flightSeats, c.flightCargo);
     rest(c.cityAge, c.schoolFrom, c.clinicFrom, c.foodFrom, c.foodShare);
     rest(c.ship.need, c.ship.rate, c.ship.crew, c.ship.boardTicks, c.ship.keep);
     SkyParams& s = d.sky;
@@ -142,7 +143,7 @@ template <class A> void Sim::archiveAll(A& a) {
         if (!wetPlaces_.empty()) plan_ = WaterPlan::make(terrain_, wetPlaces_, data_.water);
         if (!plan_.fits(wetNow_)) throw std::runtime_error("bad data");
         for (const Harbour& h : harbours_) if (static_cast<size_t>(h.lake) >= plan_.lakes().size()) throw std::runtime_error("bad data");
-        if (hasColony()) blockGround();
+        if (hasColony()) { blockGround(); stepBeside(); }
         std::vector<i32> all;
         for (i32 g : goals) if (g >= 0) all.push_back(g);
         fields_.prepare(terrain_, std::move(all));

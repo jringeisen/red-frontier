@@ -8,7 +8,7 @@ namespace rf {
 // How loud something is from the camera: 1 right beside it, about half at the usual height
 float Game::nearness(glm::vec3 p) const { const float d = glm::length(p - cam_.eye) / 58; return 1 / (1 + d * d); }
 
-void Game::hear(Sound s, float volume) { if (audio && !quiet_) audio->play(s, volume); }
+void Game::hear(Sound s, float volume, float pitch) { if (audio && !quiet_) audio->play(s, volume, 0, pitch); }
 void Game::hearAt(Sound s, glm::vec3 p, float volume, float pitch) {
     if (!audio || quiet_) return;
     const float v = nearness(p) * volume;

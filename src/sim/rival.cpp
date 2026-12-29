@@ -3,11 +3,16 @@
 #include "sim/sim.h"
 
 namespace rf {
-// The free plot nearest to a point, with room to drive round it.
-Vec2i Sim::findSpot(u8 player, u8 type, Vec2i by, i32 turn) const {
-    const Vec2i n = data_.buildings[type].cells(turn);
-    i32 slow = 0;
-    for (i32 r = 0; r < 45; r++) for (i32 y = -r; y <= r; y++) for (i32 x = -r; x <= r; x += std::abs(y) == r ? 1 : std::max(1, 2 * r)) {
+// A free plot near a point, with room to drive round it: the nearest, or a little further out where neighbours suit it better.
+Vec2i Sim::findSpot(u8 player, u8 type, Vec2i by, i32 turn, i32 reach) const {
+    const BuildingType& t = data_.buildings[type];
+    const Vec2i n = t.cells(turn);
+    bool picky = !t.likes.empty() || t.loud; // does it matter who stands beside it?
+    for (const BuildingType& o : data_.buildings) picky = picky || likes(o, type);
+    const bool only = reach < 45;                                     // looking beside one building: only for a gain
+    struct Plot { i32 worth; Vec2i at; };
+    std::vector<Plot> plots;
+    for (i32 r = 0; r < reach; r++) for (i32 y = -r; y <= r; y++) for (i32 x = -r; x <= r; x += std::abs(y) == r ? 1 : std::max(1, 2 * r)) {
         const Vec2i want{by.x + x * 4 * kMetre, by.y + y * 4 * kMetre};
         if (want.x < 0 || want.y < 0 || want.x >= kWorldSize || want.y >= kWorldSize) continue;
         const Placing ok = canPlace(player, type, want, true, turn);
@@ -17,10 +22,18 @@ Vec2i Sim::findSpot(u8 player, u8 type, Vec2i by, i32 turn) const {
         bool lane = true;
         for (const Building& b : buildings_) { const Vec2i o = typeOf(b).cells(b.turn); lane = lane && (std::abs(b.pos.x - p.x) >= (n.x / 2 + o.x / 2 + 5) * kCellSize || std::abs(b.pos.y - p.y) >= (n.y / 2 + o.y / 2 + 5) * kCellSize); }
         if (!lane) continue;
-        if (onLakeBed(footprint(type, p, turn)) && !data_.buildings[type].atWater) continue; // it would hold the lake back
+        if (onLakeBed(footprint(type, p, turn)) && !t.atWater) continue; // it would hold the lake back
+        const i32 worth = picky ? fitAt(player, type, p, turn).score() : 0;
+        if (only && worth <= 0) continue;
+        if (plots.empty() && picky) reach = std::min(reach, r + (only ? 3 : 6)); // look a little further
+        plots.push_back({worth, p});
+        if (picky) continue;
         if (canPlace(player, type, p, false, turn) == Placing::Ok) return p;
-        if (++slow >= 4) return {-1, -1};
+        if (plots.size() >= 4) return {-1, -1};
     }
+    if (!picky) return {-1, -1};
+    std::stable_sort(plots.begin(), plots.end(), [](const Plot& a, const Plot& b) { return a.worth > b.worth; });
+    for (size_t i = 0; i < plots.size() && i < (only ? 1 : 4); i++) if (canPlace(player, type, plots[i].at, false, turn) == Placing::Ok) return plots[i].at;
     return {-1, -1};
 }
 
@@ -51,7 +64,7 @@ void Sim::think(Brain& b) {
         if (o.type == 0) home = o.pos;
         have[o.type]++; ready[o.type] += o.done; sites += !o.done;
         if (o.type) steady += t.powerMake;
-        store += t.store; housing += beds(me, t);
+        store += t.store; housing += homesIn(o);
         if (open && t.terraform && o.type) continue; // shut down for good
         use += t.powerUse; heat += t.heat; crew += t.crew;
         iceUse += t.use[Ice]; iceMake += t.make[Ice];
@@ -253,7 +266,17 @@ void Sim::think(Brain& b) {
                     if (spot.x < 0 && b.step < data_.match.plan.size() && data_.match.plan[b.step] == want) b.step++; // give up on it for now
                 }
             } else if (reach.x >= 0) spot = findSpot(me, static_cast<u8>(want), closer(reach));
-            else spot = findSpot(me, static_cast<u8>(want), at(want).atWater ? shore : by);
+            else {
+                // First beside something that suits it, another one each time
+                if (!t.likes.empty() && !t.atWater) {
+                    std::vector<const Building*> good;
+                    for (const Building& o : buildings_) if (o.owner == me && likes(t, o.type)) good.push_back(&o);
+                    for (size_t i = 0; i < std::min<size_t>(2, good.size()) && spot.x < 0; i++) {
+                        spot = findSpot(me, static_cast<u8>(want), good[(tick_ / kTicksPerSecond + i) % good.size()]->pos, 0, 8);
+                    }
+                }
+                if (spot.x < 0) spot = findSpot(me, static_cast<u8>(want), at(want).atWater ? shore : by);
+            }
             if (spot.x < 0 && t.airport) spot = findSpot(me, static_cast<u8>(want), by, turn = 1);
             if (spot.x < 0 && type == want && !t.onIce && !t.atWater && !t.airport && started) { // no room in the middle: beside another of its buildings, a different one each time
                 std::vector<Vec2i> own;

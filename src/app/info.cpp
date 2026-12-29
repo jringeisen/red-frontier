@@ -35,20 +35,20 @@ void Game::infoDot(UiCanvas& ui, float x, float y, int topic, float z) {
     disc(ui, {x, y - 4.2f * s}, 1.7f * s, kText);
     buttons_.push_back({{x - reach, y - reach, 2 * reach, 2 * reach}, topic});
 }
-std::vector<std::string> Game::factsOf(const BuildingType& t) const {
+std::vector<std::string> Game::factsOf(const BuildingType& t, i32 fit) const {
     std::vector<std::string> f;
     if (done(t)) return {"its " + num(t.crew) + " crew are free", "uses nothing any more"};
     for (size_t r = 0; r < kResources; r++) if (t.use[r]) f.push_back("uses " + num(t.use[r]) + " " + kLower[r] + "/min");
-    for (size_t r = 0; r < kResources; r++) if (t.make[r]) f.push_back("makes " + num(t.make[r]) + " " + kLower[r] + "/min");
-    if (t.oxygenMake) f.push_back("makes " + num(t.oxygenMake) + " oxygen/min");
-    if (t.foodMake) f.push_back("makes " + num(t.foodMake) + " food/min");
+    for (size_t r = 0; r < kResources; r++) if (t.make[r]) f.push_back("makes " + num(t.make[r] * (100 + fit) / 100) + " " + kLower[r] + "/min");
+    if (t.oxygenMake) f.push_back("makes " + num(t.oxygenMake * (100 + fit) / 100) + " oxygen/min");
+    if (t.foodMake) f.push_back("makes " + num(t.foodMake * (100 + fit) / 100) + " food/min");
     if (t.solar) f.push_back(num(t.solar) + " kW in sunlight");
     if (t.battery) f.push_back("holds " + num(t.battery) + " kW for a minute");
     if (t.arrivePct) f.push_back(t.airport ? "brings people twice as fast as a landing pad" : "arrivals " + num(t.arrivePct) + "% faster");
     if (t.heat) f.push_back("+" + num(t.heat) + " kW at night");
     if (t.powerMake) f.push_back("makes " + num(t.powerMake) + " kW");
     if (t.powerUse) f.push_back("uses " + num(t.powerUse) + " kW");
-    if (t.housing) f.push_back("homes for " + num(sim_.beds(me_, t)));
+    if (t.housing) f.push_back("homes for " + num(sim_.beds(me_, t) * (100 + fit) / 100));
     if (t.store) f.push_back("stores " + num(t.store));
     if (t.teach || t.care) f.push_back("enough for " + num(t.teach + t.care) + " people");
     return f;
@@ -88,6 +88,8 @@ Game::Card Game::cardOf(int topic) const {
         const BuildingType& t = d.buildings[size_t(topic - InfoBuilding)];
         k = {nameOf(t), "Building, " + d.ages[size_t(t.age)].name + " age", storyOf(t), iconOf(t), {}, t.cost};
         for (std::string f : factsOf(t)) { f[0] = char(std::toupper(static_cast<unsigned char>(f[0]))); k.facts.push_back(f); }
+        if (const std::string to = likesOf(t); !to.empty()) k.facts.push_back(gainOf(t, t.likesPct) + " beside " + to + (t.quiet ? ", if nothing loud is near" : ""));
+        if (t.loud) k.facts.push_back("Loud: homes beside it have no extra room");
         if (t.oxygenStore) k.facts.push_back("Stores " + num(t.oxygenStore) + " oxygen");
         if (t.foodStore) k.facts.push_back("Stores " + num(t.foodStore) + " food");
         if (t.crew && !done(t)) k.facts.push_back("Needs " + num(t.crew) + " people to work");

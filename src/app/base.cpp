@@ -249,8 +249,9 @@ void Game::placeHere(bool again) {
         std::sort(near.begin(), near.end());
         for (size_t i = 0; i < near.size() && i < 2; i++) c.units.push_back(near[i].second);
     }
+    placed(at, placing_, turn_);
     issue(c);
-    if (!again) { placing_ = 0; keys2_ = false; }
+    if (!again && !practice_) { placing_ = 0; keys2_ = false; }
     check_.age = 9;
 }
 void Game::sendSupplies(Resource kind) {
@@ -333,7 +334,12 @@ void Game::updateBase(float dt) {
         const Vec2i at = sim_.snap(placing_, toSim(glm::clamp(glm::vec2(hit.x, hit.z), glm::vec2(1), glm::vec2(Ground::kQuads - 1))));
         // The full check takes a few milliseconds, so at most ten a second
         const bool moved = !(at == check_.at) || check_.type != placing_ || check_.turn != turn_;
-        if (check_.age > 0.3f || (moved && check_.age > 0.1f)) { check_.ok = sim_.canPlace(me_, placing_, at, false, turn_); check_.age = 0; check_.type = placing_; check_.turn = turn_; }
+        if (moved) { // the quick check at once, so that the outline never shows what was true of the last place
+            const Placing quick = sim_.canPlace(me_, placing_, at, true, turn_);
+            if (quick != Placing::Ok) check_.ok = quick, deep_ = false;
+            else if (!deep_ || check_.type != placing_) check_.ok = Placing::Ok;
+        }
+        if (check_.age > 0.3f || (moved && check_.age > 0.1f)) { check_.ok = sim_.canPlace(me_, placing_, at, false, turn_); deep_ = check_.ok != Placing::Ok && sim_.canPlace(me_, placing_, at, true, turn_) == Placing::Ok; check_.age = 0; check_.type = placing_; check_.turn = turn_; }
         check_.at = at;
     }
 }
@@ -431,6 +437,7 @@ void Game::drawBase(Renderer& r) {
         const View& v = views_[i];
         r.models.push_back({depositModel_[w.cargoKind], cargoSpot(v), {v.rot.x, v.rot.y, v.rot.z, v.rot.w}, glm::vec3(1), (v.truck ? 1.3f : 1.f) * (0.10f + 0.10f * float(w.cargo) / float(sim_.data().colony.load)), 800, true, true});
     }
+    drawFit(r);
     if (ghostOn_) {
         const BuildingType& t = sim_.data().buildings[placing_];
         const bool ok = check_.ok == Placing::Ok;
@@ -514,10 +521,11 @@ float Game::drawSiteCard(UiCanvas& ui) {
     // As high as it has to be: name, state, what it does, and buttons if there are any
     const float w = 300 * s, x = pad, ic = 46 * s, tx = x + ic + 12 * s;
     std::vector<std::string> lines;
-    if (b && b->owner == me_) for (const std::string& f : b->done && sim_.typeOf(*b).harbour ? boatFacts(*b) : b->done && sim_.typeOf(*b).airport ? flightFacts(*b) : factsOf(sim_.typeOf(*b))) {
+    if (b && b->owner == me_) for (const std::string& f : b->done && sim_.typeOf(*b).harbour ? boatFacts(*b) : b->done && sim_.typeOf(*b).airport ? flightFacts(*b) : factsOf(sim_.typeOf(*b), b->done ? b->fit : 0)) {
         const std::string next = lines.empty() ? f : lines.back() + " · " + f;
         if (lines.empty() || ui.textWidth(12.5f * s, next) > w - ic - 22 * s) lines.push_back(f); else lines.back() = next;
     }
+    if (const std::string f = b && b->owner == me_ && b->done ? besideText(*b) : ""; !f.empty()) lines.insert(lines.begin(), f);
     const bool keys = b && b->owner == me_ && b->type != 0;
     const auto over = [&](const Rect& q) { return mouse_.x >= q.x && mouse_.x < q.x + q.w && mouse_.y >= q.y && mouse_.y < q.y + q.h; };
     const bool ship = b && b->done && sim_.typeOf(*b).launch && (b->owner == me_ || sim_.team());
@@ -670,6 +678,8 @@ void Game::buildBaseUi(UiCanvas& ui) {
         }
     }
 
+    drawFitLabels(ui);
+
     // Supplies
     ui.shadow(-20 * s, -20 * s, size_.x + 40 * s, bar + 20 * s, 0, 14 * s, 0.36f);
     ui.box(-20 * s, -20 * s, size_.x + 40 * s, bar + 20 * s, 0, rgba(0x2a211d, 0.93f), rgba(0x15100f, 0.93f));
@@ -805,7 +815,7 @@ void Game::buildBaseUi(UiCanvas& ui) {
         const bool in = inside(q);
         if (in) over = type;
         bool pay = true;
-        for (size_t r = 0; r < kResources; r++) pay = pay && c.whole(Resource(r)) >= t.cost[r];
+        for (size_t r = 0; r < kResources; r++) pay = pay && (practice_ || c.whole(Resource(r)) >= t.cost[r]);
         if (placing_ == type) ui.button(q.x + s, q.y + s, cw - 2 * s, ch - 2 * s, s, rgba(0x7dffd0, 0.26f), true);
         else if (in) ui.button(q.x + s, q.y + s, cw - 2 * s, ch - 2 * s, s, rgba(0xffffff, 0.12f), false);
         const float ic = named ? 42 * s : ch - 5 * s;
@@ -823,6 +833,7 @@ void Game::buildBaseUi(UiCanvas& ui) {
     else if (placing_) {
         hint = nameOf(types[placing_]) + (types[placing_].launch ? ": needs a large, fairly level place · R turns it · Esc cancels" : types[placing_].airport ? ": needs a long, fairly level place · R turns it · Esc cancels" : types[placing_].harbour ? ": click to place · it turns to the water by itself · Esc cancels" : ": click to place · R turns it · Esc cancels");
         if (ghostOn_ && check_.ok == Placing::Ok && sim_.holdsLake(placing_, check_.at, turn_)) hint = "Low ground: a lake would gather here. It stays lower for as long as you build here";
+        else if (ghostOn_ && check_.ok == Placing::Ok) if (const std::string to = likesOf(types[placing_]); !to.empty() && !fit_.pct && !fit_.noise) hint = nameOf(types[placing_]) + ": " + gainOf(types[placing_], types[placing_].likesPct) + " beside " + to + (types[placing_].quiet ? ", away from noise" : "");
     } else if (keys2_) hint = "Press the key in the corner of a picture to choose a building";
     else if (!sel_.ids().empty() && hoverDeposit_) hint = std::string("Right-click to gather ") + kLower[sim_.findDeposit(hoverDeposit_)->kind];
     else if (!sel_.ids().empty() && mine(hoverBuilding_) && !mine(hoverBuilding_)->done) hint = dronesIn(sel_.ids()) == int(sel_.ids().size()) ? "Drones cannot build: send rovers" : mine(hoverBuilding_)->hurt ? "Right-click to repair" : "Right-click to help build";
@@ -834,6 +845,7 @@ void Game::buildBaseUi(UiCanvas& ui) {
         for (UnitId id : sel_.ids()) loaded = loaded || (!sim_.flies(*sim_.find(id)) && sim_.find(id)->work.cargo);
         hint = !p->done ? "Right-click to help " + colonyName(p->owner) + " build" : loaded && sim_.typeOf(*p).dropOff ? "Right-click to give this load to " + colonyName(p->owner) : "Click it to send supplies to " + colonyName(p->owner);
     }
+    if (practice_ && hint.empty() && !over) hint = "Practice: everything is free and stands at once. Choose a building";
     bool bad = true;
     if (const std::string why = word(ghostOn_ && check_.ok != Placing::Ok ? reason(check_.ok, sim_, placing_, me_) : plantNote(bad)); !why.empty()) {
         const float wide = ui.textWidth(14.5f * s, why) + 18 * s, hx = std::min(mouse_.x + 18 * s, size_.x - wide - pad), hy = std::max(bar + 4 * s, mouse_.y - 34 * s);
@@ -849,7 +861,7 @@ void Game::buildBaseUi(UiCanvas& ui) {
         const float tw = std::max(need, ui.textWidth(13.5f * s, about)) + 24 * s, th = 48 * s, tx = place(tw), ty = my - th - 4 * s;
         ui.panel(tx, ty, tw, th, s, 0.95f, kAccent);
         float cx = tx + 12 * s + ui.text(tx + 12 * s, ty + 6 * s, 16 * s, kText, nameOf(t)) + 12 * s;
-        for (size_t r = 0; r < kResources; r++) if (t.cost[r]) { ui.icon(IIce + int(r), cx, ty + 7 * s, 17 * s); cx += 18 * s + ui.text(cx + 18 * s, ty + 7.5f * s, 14 * s, c.whole(Resource(r)) >= t.cost[r] ? kDim : kBad, num(t.cost[r])) + 6 * s; }
+        for (size_t r = 0; r < kResources; r++) if (t.cost[r]) { ui.icon(IIce + int(r), cx, ty + 7 * s, 17 * s); cx += 18 * s + ui.text(cx + 18 * s, ty + 7.5f * s, 14 * s, practice_ || c.whole(Resource(r)) >= t.cost[r] ? kDim : kBad, num(t.cost[r])) + 6 * s; }
         ui.text(tx + 12 * s, ty + 27 * s, 13.5f * s, kDim, about);
         trayTop_ = ty;
     } else if (!hint.empty()) {

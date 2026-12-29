@@ -124,6 +124,22 @@ yourself, and see what became of Earth and Mars. After that Mars goes on for as 
    12 seconds ahead. Buildings that are hit stop until rovers have repaired them (select rovers, right-click the building;
    it costs nothing but time). Rovers in the ring lose their load. The lander is never damaged.
 
+**Neighbours**: some buildings work better when they stand within 12 m of certain others, from edge to edge. One of them is
+enough; a second changes nothing.
+
+| Building | Beside | Gains |
+|---|---|---|
+| Greenhouse | Ice extractor or water pump | 25% more food and oxygen |
+| Refinery | Storage | 25% more metals |
+| Homes | Greenhouse, orchard, school or clinic | Room for 25% more people, unless a refinery, reactor, garage or airport is just as near: too loud |
+
+While you hold a building, thin frames show where it would be good (green) or bad (orange) to stand. Lines and labels show what
+you would gain or lose before you click, with a soft tick, a tone higher for each further neighbour. The card of a building says
+what it gains and thanks to whom. The numbers are in `data/buildings.ini` and `data/colony.ini`.
+
+**Practice placing** in the main menu is only that: everything is free and stands at once, nobody needs anything, no storms, no goals,
+and nothing is saved. A building stays in your hand until Esc or a right-click. Esc or F10 opens the menu, which leads back.
+
 Buildings within 50 m of each other join up by pipes. A building with no way back to the lander is
 cut off and does nothing. With too little power everything that needs it slows down equally.
 People need oxygen, water (they melt ice), food and warmth. After 30 seconds without oxygen, 60 in the
@@ -374,14 +390,14 @@ macOS may reserve Ctrl+number for switching desktops; Option+number does the sam
 ctest --test-dir build -j 4
 ```
 
-200 tests, two to five minutes on mains power (macOS can slow them several times over on battery): the launch (30 flights by the computer, 400 by imitation players) and the trip, the landing (flown by the computer on 20 maps, and by 400 clumsy imitation players), rules and repeatability, 500 rovers through a gap, 500 rovers across
-30 random maps, crews, gathering, placing, building, power, batteries, needs, weather, meteors and repairs, ages, research, drones,
+210 tests, two to five minutes on mains power (macOS can slow them several times over on battery): the launch (30 flights by the computer, 400 by imitation players) and the trip, the landing (flown by the computer on 20 maps, and by 400 clumsy imitation players), rules and repeatability, 500 rovers through a gap, 500 rovers across
+30 random maps, crews, gathering, placing, building, power, batteries, neighbours and noise, needs, weather, meteors and repairs, ages, research, drones,
 camera and selection, a graphics check, sound files and mixing, fog, key sites, every way to win and to lose, fair landings on
 16 maps, whole matches between computer colonies at each difficulty, the air, planting, plants that spread, wild grass, dust and rain, lakes and rivers on 60 maps and in whole matches (nobody may drown or be cut off), pumps, fords, marinas and boats (which may not sail over land), airports, flights and cargo (planes may not fly through the ground), what a city needs, playing on after a win, saving and going on
 exactly alike, damaged files, shared matches with delays, slow computers, people leaving and nonsense from strangers, a whole opening of 29 minutes on three maps played by commands
 (nobody may be lost), and a playtest that plays by itself with simulated clicks and keys (from landing
 to a small colony with research, then a night and a storm, then meteors, a repair, the reactor, the goals, the chapters and all ages, planting and the first rain, lakes, a pump and a ford, then matches with a win, a defeat and a lost colony, then every menu, saving,
-loading and deleting, then the way from Earth: the story, a lost rocket, the launch, the trip and every way to skip; the landing: crashed, tried again, flown cleanly and skipped; then a launch site and its ship, step by step; then a match shared by two games, with one ship for both) and saves pictures in `build/playtest`.
+loading and deleting, placing beside neighbours and the practice mode, then the way from Earth: the story, a lost rocket, the launch, the trip and every way to skip; the landing: crashed, tried again, flown cleanly and skipped; then a launch site and its ship, step by step; then a match shared by two games, with one ship for both) and saves pictures in `build/playtest`.
 
 A crowd passes if every rover stops and at least 98% are within 25 m of their own place.
 Late arrivals often stop at the edge of the group instead of driving right in: about one in eight
@@ -537,7 +553,8 @@ models sooner. The rules of the game stay the same. The heaviest scene, 500 truc
 - The Mac app on any other Mac, or on a macOS older than 27.2 (it is built for 13 and newer, and the compiler checks that).
 - Starting the signed app on somebody else's Mac. Versions 0.2.0 to 0.8.0 are signed and passed Apple's check, and macOS accepts
   a copy marked as downloaded on the Mac that made it.
-- An installed 0.7.0 replacing itself with 0.8.0. From 0.4.0 to 0.5.0 and from 0.6.0 to 0.7.0 it worked on one Mac.
+- Updating an installed copy on more than one Mac. From 0.4.0 to 0.5.0, 0.6.0 to 0.7.0 and 0.7.0 to 0.8.0 it worked on one.
+- Whether placing beside neighbours is fun for a person without any reward, and how its tick sounds. That is what the practice mode is for.
 - Automatic resolution and the low graphics on a machine slow enough to need them. The switching itself is tested.
 - The playtest with clicks builds its colony under a calm afternoon sky; it sees night and a storm on a
   ready-made base with a shortened day. The real day and storms were played by commands only.

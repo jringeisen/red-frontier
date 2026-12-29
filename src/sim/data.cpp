@@ -49,6 +49,7 @@ static i32 getInt(const std::string& file, const std::pair<std::string, IniSecti
 static void parseColony(GameData& d, const std::string& buildingsIni, const std::string& colonyIni) {
     static const char* const res[kResources] = {"ice", "regolith", "metals"};
     const std::string bf = "buildings.ini", cf = "colony.ini";
+    std::vector<std::string> liked; // names of buildings that may come later in the file
     for (const auto& s : parseIni(buildingsIni, bf)) {
         std::vector<std::string> known{"name", "about", "info"};
         const auto text = [&](const char* k) { const auto it = s.second.find(k); if (it == s.second.end()) throw std::runtime_error(bf + " [" + s.first + "] " + k + " is missing"); return it->second; };
@@ -76,10 +77,23 @@ static void parseColony(GameData& d, const std::string& buildingsIni, const std:
             b.make[r] = opt(std::string(res[r]) + "_make", 10000);
             b.use[r] = opt(std::string(res[r]) + "_use", 10000);
         }
+        known.push_back("likes"); liked.push_back(s.second.count("likes") ? text("likes") : "");
+        b.likesPct = opt("likes_pct", 100); b.loud = opt("loud", 1) != 0; b.quiet = opt("quiet", 1) != 0;
         for (const auto& kv : s.second) if (std::find(known.begin(), known.end(), kv.first) == known.end()) throw std::runtime_error(bf + " [" + s.first + "] unknown setting " + kv.first);
         d.buildings.push_back(b);
     }
     if (d.buildings.empty() || d.buildings[0].id != "lander" || d.buildings.size() > 255) throw std::runtime_error(bf + " must start with [lander]");
+    for (size_t i = 0; i < liked.size(); i++) {
+        BuildingType& b = d.buildings[i];
+        std::istringstream words(liked[i]);
+        for (std::string w; words >> w;) {
+            size_t k = 0;
+            while (k < d.buildings.size() && d.buildings[k].id != w) k++;
+            if (k == d.buildings.size()) throw std::runtime_error(bf + " [" + b.id + "] likes: unknown building " + w);
+            b.likes.push_back(static_cast<u8>(k));
+        }
+        if (b.likes.empty() != !b.likesPct) throw std::runtime_error(bf + " [" + b.id + "] likes and likes_pct belong together");
+    }
     ColonyParams& c = d.colony;
     int seen = 0;
     for (const auto& s : parseIni(colonyIni, cf)) {
@@ -98,7 +112,7 @@ static void parseColony(GameData& d, const std::string& buildingsIni, const std:
             if (c.fieldFar <= c.fieldNear) throw std::runtime_error(cf + " [gather] field_far_m must be more than field_near_m");
         } else if (s.first == "build") {
             seen |= 4;
-            c.pipeRange = get("pipe_range_m", 10, 500) * kMetre; c.flat = cm(get("flat_cm", 10, 2000));
+            c.pipeRange = get("pipe_range_m", 10, 500) * kMetre; c.flat = cm(get("flat_cm", 10, 2000)); c.beside = get("beside_m", 0, 100) * kMetre;
         } else if (s.first == "rover") {
             seen |= 16;
             for (size_t r = 0; r < kResources; r++) c.roverCost[r] = get(res[r], 0, 100000);

@@ -218,6 +218,7 @@ void Sim::buildingsChanged() {
         add->linked = true;
         add->pipeTo = to;
     }
+    stepBeside();
 
     reroute();
 }
@@ -515,6 +516,7 @@ void Sim::stepWorker(Unit& u) {
         if (it->progress < typeOf(*it).buildTicks * 100) return;
         it->done = true;
         it->hurt = false;
+        stepBeside();
         tell(EventType::Finished, it->owner, it->id);
         nextBuild(u);
         return;
@@ -569,7 +571,7 @@ void Sim::stepEconomy(Colony& c, u8 player) {
         const BuildingType& t = typeOf(b);
         c.buildings += b.type != 0; c.foodCapacity += t.foodStore; c.energyCapacity += t.battery * i64(60 * kTicksPerSecond) * 1000 * (100 + c.perks[PBattery]) / 100;
         solar += t.solar;
-        c.capacity += t.store; c.oxygenCapacity += t.oxygenStore; c.housing += beds(player, t); c.powerMake += t.powerMake;
+        c.capacity += t.store; c.oxygenCapacity += t.oxygenStore; c.housing += homesIn(b); c.powerMake += t.powerMake;
     }
     c.powerMake += static_cast<i32>(solar * sunlight() / 1000 * stormPct / 100 * (100 + c.perks[PSolar]) / 100);
     // Who can run? Crews go to the oldest buildings first.
@@ -608,7 +610,7 @@ void Sim::stepEconomy(Colony& c, u8 player) {
         else if ((t.oxygenMake || t.foodMake) && c.stock[Ice] < data_.colony.saveIce * kSupply + more(Running::Saving) && (breathable() || c.oxygen > i64(c.people) * data_.colony.oxygenUse * reserve * kSupply / 2) && c.food >= i64(c.people) * data_.colony.foodUse * reserve * kSupply / 2) b.running = Running::Saving;
         else { c.powerUse += t.powerUse + (dark ? t.heat : 0); c.arrivePct += t.arrivePct; }
         if (b.running == Running::Working) { c.taught += t.teach; c.cared += t.care; }
-        if (b.running != Running::NoInput) { kinds[t.orchard()] += t.foodMake * (100 + c.perks[PFood]) / 100; kinds[2] += boats * data_.colony.boatFood; }
+        if (b.running != Running::NoInput) { kinds[t.orchard()] += t.foodMake * (100 + c.perks[PFood]) / 100 * (100 + b.fit) / 100; kinds[2] += boats * data_.colony.boatFood; }
     }
     if (data_.colony.dronePower) for (const Unit& u : units_) if (u.owner == player && flies(u) && u.work.job != Job::None && !u.grounded) c.powerUse += data_.colony.dronePower;
     // Too little power slows everything down by the same share.
@@ -627,7 +629,7 @@ void Sim::stepEconomy(Colony& c, u8 player) {
             if (take < t.use[r] * speed) speed = take / t.use[r];
         }
         for (size_t r = 0; r < kResources; r++) if (t.make[r]) {
-            i64 made = t.make[r] * speed * (100 + c.perks[PMining]) / 100;
+            i64 made = t.make[r] * speed * (100 + c.perks[PMining]) / 100 * (100 + b.fit) / 100;
             if (b.deposit) {
                 // Take whole units from the ground each time the running total passes one
                 Deposit& d = deposits_[b.deposit - 1];
@@ -638,8 +640,8 @@ void Sim::stepEconomy(Colony& c, u8 player) {
         }
         breathe(c, t, speed);
         if (const Harbour* h = t.harbour && !boatsIn() ? harbour(b.id) : nullptr) { const i64 made = i64(h->boats) * data_.colony.boatFood * speed; c.food = std::min(std::max(c.food, c.foodCapacity * kSupply), c.food + made); c.foodMake += static_cast<i32>(made / 1000); }
-        if (t.foodMake) { const i64 made = t.foodMake * speed * (100 + c.perks[PFood]) / 100; c.food = std::min(std::max(c.food, c.foodCapacity * kSupply), c.food + made); c.foodMake += static_cast<i32>(made / 1000); }
-        if (t.oxygenMake) { c.oxygen = std::min(std::max(c.oxygen, c.oxygenCapacity * kSupply), c.oxygen + t.oxygenMake * speed); c.oxygenMake += static_cast<i32>(t.oxygenMake * speed / 1000); }
+        if (t.foodMake) { const i64 made = t.foodMake * speed * (100 + c.perks[PFood]) / 100 * (100 + b.fit) / 100; c.food = std::min(std::max(c.food, c.foodCapacity * kSupply), c.food + made); c.foodMake += static_cast<i32>(made / 1000); }
+        if (t.oxygenMake) { const i64 made = t.oxygenMake * speed * (100 + b.fit) / 100; c.oxygen = std::min(std::max(c.oxygen, c.oxygenCapacity * kSupply), c.oxygen + made); c.oxygenMake += static_cast<i32>(made / 1000); }
     }
     stepLeaves(c, player);
     c.oxygenUse = breathable() ? 0 : static_cast<i32>(i64(c.people) * data_.colony.oxygenUse * (100 - std::min(90, c.perks[POxygen])) / 100);
@@ -754,6 +756,7 @@ void Sim::stepMeteors() {
             b.progress = t.buildTicks * (100 - k.meteorDamage);
             tell(EventType::Damaged, b.owner, b.id);
         }
+        stepBeside(); // nobody has anything of a ruin
         for (Unit& u : units_) if (dist(u.pos, meteor_.where) <= k.meteorRadius) u.work.cargo = 0; // rovers and drones are tough, but the load is gone
         tell(EventType::MeteorFell, kNobody);
         const i32 share = static_cast<i32>(colonies_.size());

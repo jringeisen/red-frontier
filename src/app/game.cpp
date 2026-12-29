@@ -303,6 +303,7 @@ void Game::update(float dt) {
     std::erase_if(markers_, [](const Marker& m) { return m.age > 0.9f; });
     sel_.prune(sim_);
     updateBase(dt);
+    updateFit(dt);
     updateSky(dt);
     updateFog(dt);
     updateSound(dt);

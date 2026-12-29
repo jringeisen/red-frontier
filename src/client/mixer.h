@@ -7,7 +7,7 @@
 #include <vector>
 
 namespace rf {
-enum class Sound : uint8_t { Click, Card, Order, Refuse, Place, Unload, Wrench, Weld, Built, RoverReady, Arrived, Research, Age, Warning, StormWarning, Lost, Night, Claimed, Win, Lose, Meteor, Impact,
+enum class Sound : uint8_t { Click, Card, Order, Refuse, Place, Unload, Wrench, Weld, Built, RoverReady, Arrived, Research, Age, Warning, StormWarning, Lost, Night, Claimed, Win, Lose, Meteor, Impact, Fit,
     DigIce, DigSoil, DigMetal, Hammer, Thunder,   // these have several versions
     Engine, Wind, Storm, Hum, Rocket, Rain, Plane, Count };            // these go round for ever
 constexpr size_t kSounds = size_t(Sound::Count), kLoops = 7;

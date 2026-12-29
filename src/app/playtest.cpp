@@ -1768,6 +1768,72 @@ void menuPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint
     first.checks += p.checks; first.failures += p.failures;
 }
 
+// Placing alone: what suits whom is seen and heard before the click, and practice has nothing else in it.
+void placingPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
+    std::printf("Neighbours and practice\n");
+    using S = Game::Screen;
+    Game g(data, seed, 0, Game::Mode::Match, {}, {1, 1, false, false, true});
+    g.resize(w, h, density); g.edgePan = false; g.start(first.r); g.audio = &Player::ears(); g.escMenu = true; g.showHelp = false;
+    Player p{&g, first.r, first.dir};
+    const Sim& sim = g.sim();
+    p.frames(5); p.shot("38_main_menu_practice");
+    p.click(g.buttonPoint(Game::Practice)); p.frames(20);
+    p.check(g.playing() && g.practising() && g.screen() == S::None && !sim.isMatch() && sim.colony(0).people == 0, "practice starts from the main menu");
+    p.shot("39a_practice");
+    const Vec2i home = sim.buildings()[0].pos;
+    // Finds a place whose fit is as wanted, moves there and clicks
+    const auto find = [&](const char* id, const std::function<bool(const Fit&)>& want, Vec2i& out) {
+        const u8 t = typeId(g, id);
+        for (i32 r = 4; r < 40; r++) for (i32 y = -r; y <= r; y++) for (i32 x = -r; x <= r; x += std::abs(y) == r ? 1 : 2 * r) {
+            const Vec2i q = sim.snap(t, {home.x + x * 4 * kMetre, home.y + y * 4 * kMetre});
+            if (sim.canPlace(0, t, q, false) == Placing::Ok && want(sim.fitAt(0, t, q, 0))) { out = q; return true; }
+        }
+        return false;
+    };
+    const auto aim = [&](const char* id, Vec2i at, float dist = 75) {
+        if (g.placing() != typeId(g, id)) { if (g.placing()) p.tap(SDL_SCANCODE_ESCAPE); p.click(g.buttonPoint(typeId(g, id))); }
+        g.camera().lookAt(toMetres(at) + glm::vec2(12, 0), dist, 0.55f); p.move({float(w) / density / 2, 200}); p.frames(60);
+        p.move(g.screenPoint(g.sitePoint(at))); p.frames(12);
+    };
+    const auto place = [&](const char* id, Vec2i at) { const size_t had = sim.buildings().size(); aim(id, at); p.click(g.screenPoint(g.sitePoint(at))); p.frames(4); return sim.buildings().size() == had + 1 && sim.buildings().back().done; };
+    Vec2i at{}, bad{};
+    bool ok = find("extractor", [](const Fit&) { return true; }, at) && place("extractor", at);
+    p.check(ok && p.heard(Sound::Place) > 0, "a building is free, stands at once and lands with a thud");
+    ok = find("greenhouse", [](const Fit& f) { return f.score() == 0; }, bad); aim("greenhouse", bad);
+    p.check(ok && g.fit().links.empty(), "away from everything nothing is promised"); p.shot("39b_nothing_near");
+    const size_t ticks = p.heard(Sound::Fit);
+    ok = find("greenhouse", [](const Fit& f) { return f.pct == 25; }, at); aim("greenhouse", at);
+    p.check(ok && g.fit().pct == 25 && p.heard(Sound::Fit) == ticks + 1, "beside the ice extractor the gain is shown, with one soft tick"); p.shot("39c_food_gain");
+    p.check(g.panelsApart(), "and nothing covers anything else");
+    p.click(g.screenPoint(g.sitePoint(at))); p.frames(1);
+    p.check(g.glows() > 0, "the click runs a line to the neighbour at once"); p.shot("39d_click"); p.frames(50); p.shot("39e_works_better");
+    p.check(sim.buildings().back().fit == 25 && p.heard(Sound::Fit) > ticks + 1, "ready, the greenhouse makes a quarter more and says so");
+    p.check(g.placing() != 0, "and the next one can follow at once"); p.tap(SDL_SCANCODE_ESCAPE);
+    p.click(g.screenPoint(g.sitePoint(at) + glm::vec3(0, 2, 0))); p.frames(4); p.shot("39f_card");
+    p.check(g.selectedBuilding() == sim.buildings().back().id && g.panelsApart(), "its card tells why");
+    ok = find("dome", [](const Fit& f) { return f.pct == 25; }, at) && place("dome", at); p.frames(160);
+    p.check(ok && sim.buildings().back().fit == 25, "homes beside the greenhouse have more room");
+    const u32 dome = sim.buildings().back().id;
+    ok = find("garage", [&](const Fit& f) { return f.others < 0; }, at); aim("garage", at);
+    p.check(ok && g.fit().others == -25, "a noisy garage beside them warns before the click"); p.shot("39g_noise");
+    p.tap(SDL_SCANCODE_ESCAPE); p.frames(2);
+    p.check(sim.findBuilding(dome)->fit == 25 && !g.placing(), "and Escape leaves everything as it was");
+    int placed = 0;
+    for (int i = 0; i < 12; i++) { const char* const ids[] = {"solar", "storage", "refinery", "greenhouse", "dome", "extractor"}; const char* id = ids[i % 6]; if (find(id, [&](const Fit& f) { return f.score() >= (i % 6 > 1 ? 25 : 0); }, at) && place(id, at)) placed++; }
+    p.check(placed >= 9, "a base grows with a gain nearly everywhere (" + std::to_string(placed) + " of 12)");
+    if (g.placing()) p.tap(SDL_SCANCODE_ESCAPE);
+    g.camera().lookAt(toMetres(home), 110, 0.55f); p.frames(10); p.shot("39h_practice_base");
+    p.wait(60, [] { return false; });
+    p.check(sim.colony(0).people == 0 && !sim.storm() && g.playing(), "nobody comes and nothing disturbs");
+    p.tap(SDL_SCANCODE_F10); p.frames(3); p.shot("39i_practice_menu");
+    p.check(g.screen() == S::Pause && g.buttonPoint(507).x < 0, "its menu has nothing to save");
+    p.click(g.buttonPoint(509)); p.frames(5);
+    p.check(g.screen() == S::Main && !g.practising() && sim.isMatch() && sim.data().buildings[typeId(g, "greenhouse")].crew > 0, "and leads back to the main menu and the real rules");
+    p.click(g.buttonPoint(501)); p.frames(2); p.tap(SDL_SCANCODE_RETURN); p.frames(20);
+    p.check(g.playing() && sim.isMatch() && sim.colony(0).people > 0, "where a real game can be started"); p.shot("39j_game_after_practice");
+    first.checks += p.checks; first.failures += p.failures;
+}
+
 // The landing before a solo match: flown with the keys, crashed, tried again and skipped.
 void landingPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
     std::printf("The landing\n");
@@ -2273,6 +2339,13 @@ int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string
         r.shutdown();
         return p.failures ? 1 : 0;
     }
+    if (seed == 779) { // --seed 779: only placing and practice
+        Player::ears().load(assets + "/sounds");
+        placingPart(p, data, 1, w, h, density);
+        std::printf("Placing: %d checks, %d failed\n", p.checks, p.failures);
+        r.shutdown();
+        return p.failures ? 1 : 0;
+    }
     if (seed == 777) { // --seed 777: only the interface
         Player::ears().load(assets + "/sounds");
         spacePart(p, data, 1);
@@ -2393,6 +2466,7 @@ int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string
     waterPart(p, data, seed, w, h, density);
     matchPart(p, data, seed, w, h, density);
     menuPart(p, data, seed, w, h, density);
+    placingPart(p, data, 1, w, h, density);
     voyagePart(p, data, seed, w, h, density);
     landingPart(p, data, seed, w, h, density);
     sharedPart(p, data, seed, w, h, density);

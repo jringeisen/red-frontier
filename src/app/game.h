@@ -35,7 +35,7 @@ public:
     enum Action { TakeDown = 100, IdleRovers = 101, Progress = 102, Advance = 103, Train = 104, Rivals = 110, Level = 120, Begin = 130, KeepPlaying = 131, Again = 132, Leave = 133, Volume = 134, Back = 135, MapLess = 136, MapMore = 137, MapRandom = 138, GuideOff = 139, GuideOn = 140, GoalList = 141, CardClose = 151, Tray = 154, MapSize = 155, LandingSkip = 142, LandingRetry, LandingGo, LandingPause, FromEarth, FromLanding, FromMars, VoyagePage, VoyageSkip, PlantKind0 = 160, Cargo0 = 170, Send0 = 174, ShipRest = 178, ShipLaunch = 179, ShipAgain = 180, Study = 200,
         InfoBuilding = 300, InfoTech = 340, InfoIce = 380, InfoRegolith, InfoMetals, InfoPower, InfoOxygen, InfoFood, InfoPeople, InfoSky, InfoRover, InfoSite, InfoAir, InfoMoss, InfoBushes, InfoTrees, InfoDrone, CloseInfo = 399,
         OpenMenu = 500, NewGame, Continue, SharedGame, LoadList, OpenSettings, Resume, SaveNow, QuickSave, ToMain, HostGame, JoinGame, TypeName, TypeAddress, StartShared, PageBack, PageOn, ScrollEdge, FullScreen, DeleteNo, CheckUpdates, AutoUpdates,
-        SetVolume = 530, SetLarge = 535, SetLow = 537, Computers = 540, Slot = 550, SlotDelete = 560, SlotDeleteYes = 570, FoundGame = 580, KeptShared = 590, Seat0 = 592 }; // 1..n: choose that building type
+        SetVolume = 530, SetLarge = 535, SetLow = 537, Computers = 540, Slot = 550, SlotDelete = 560, SlotDeleteYes = 570, FoundGame = 580, KeptShared = 590, Seat0 = 592, Practice = 598 }; // 1..n: choose that building type
     struct Rect { float x, y, w, h; };
     enum class Mode { Colony, DrivingOnly, Sandbox, Match };
     struct Setup { i32 rivals = 1, level = 1; bool ask = false, watch = false, menu = false; u64 seed = 1; }; // ask: choose on screen first. watch: the computer plays for you too
@@ -54,6 +54,9 @@ public:
     const Ground& ground() const { return ground_; }
     Camera& camera() { return cam_; }
     Selection& selection() { return sel_; }
+    const Fit& fit() const { return fit_; }
+    size_t glows() const { return glows_.size(); }
+    bool practising() const { return practice_; }
     glm::vec2 screenPoint(glm::vec3 w) const { glm::vec2 p(-1e6f); (void)cam_.project(w, p); return p / density_; } // in window points
     glm::vec3 unitPoint(UnitId id) const;
     std::vector<Pickable> pickables() const;
@@ -366,7 +369,23 @@ private:
     const Building* mine(u32 id) const { const Building* b = sim_.findBuilding(id); return b && b->owner == me_ ? b : nullptr; }
     // sounds.cpp
     float nearness(glm::vec3 p) const;
-    void hear(Sound s, float volume);
+    void hear(Sound s, float volume, float pitch = 1);
+    // neighbours.cpp
+    std::string gainOf(const BuildingType& t, i32 pct) const;
+    std::string likesOf(const BuildingType& t) const;
+    std::string besideText(const Building& b) const;
+    void updateFit(float dt);
+    void placed(Vec2i at, u8 type, u8 turn);
+    void drawFit(Renderer& r);
+    void drawFitLabels(UiCanvas& ui);
+    void startPractice();
+    void endPractice();
+    struct Glow { glm::vec2 from, to, half; float age; bool good; float top; std::string text; static constexpr float kLife = 2.4f; }; // with text: round one building
+    std::vector<Glow> glows_;
+    Fit fit_;                                 // of the place under the mouse
+    std::map<u32, i32> fits_; bool fitsKnown_ = false; // what each building gained when last looked at
+    bool practice_ = false;
+    std::unique_ptr<GameData> rules_;         // the real ones, while practising
     void hearAt(Sound s, glm::vec3 p, float volume, float pitch);
     void hearEvent(const Event& e);
     void updateSound(float dt);
@@ -383,7 +402,7 @@ private:
     void disc(UiCanvas& ui, glm::vec2 c, float radius, uint32_t color) const;
     void drawInfo(UiCanvas& ui);
     static int buildingIcon(const BuildingType& t);
-    std::vector<std::string> factsOf(const BuildingType& t) const;
+    std::vector<std::string> factsOf(const BuildingType& t, i32 fit = 0) const; // fit: percent more, thanks to neighbours
     std::vector<std::string> boatFacts(const Building& b) const;
     std::vector<std::string> flightFacts(const Building& b) const;
     int buttonAt(glm::vec2 p) const;          // 0: none
@@ -558,7 +577,7 @@ private:
     u32 building_ = 0, deposit_ = 0;          // selected
     u32 hoverBuilding_ = 0, hoverDeposit_ = 0;
     struct { Vec2i at{-1, -1}; u8 type = 0; Placing ok = Placing::Ok; float age = 9; u8 turn = 0; } check_;
-    bool ghostOn_ = false;
+    bool ghostOn_ = false, deep_ = false;     // deep_: only the full check found something wrong
     bool progress_ = false;                   // the panel of ages and research is open
     UiCanvas* canvas_ = nullptr;
     int info_ = 0;                            // the card that is open

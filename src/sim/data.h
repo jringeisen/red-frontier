@@ -38,6 +38,10 @@ struct BuildingType {
     i32 age = 0, solar = 0, heat = 0, battery = 0, foodMake = 0, foodStore = 0, arrivePct = 0, sight = 0, terraform = 0; // battery in kW minutes
     i32 teach = 0, care = 0;   // schools and clinics: enough for so many people
     bool orchard() const { return foodMake && !oxygenMake; }
+    // Neighbours (beside.cpp): beside one of these it does so much more; quiet: not beside anything loud
+    std::vector<u8> likes;
+    i32 likesPct = 0;
+    bool loud = false, quiet = false;
     bool civic() const { return teach || care || orchard(); } // came with the city
     Amounts cost{}, make{}, use{}; // make and use per minute
     bool dropOff = false, onIce = false, garage = false, lab = false, drones = false, atWater = false, harbour = false, airport = false, launch = false; // launch: the site of the ship. harbour: a marina, orders boats. garage builds rovers, drones builds drones
@@ -68,7 +72,7 @@ struct ColonyParams {
     i32 startOxygen = 0, startPeople = 0;
     i32 load = 0, loadTicks = 0, unloadTicks = 0, nearAmount = 0, farAmount = 0, farDeposits = 0;
     i32 homeAmount = 0, fieldDeposits = 1, fieldNear = 0, fieldFar = 1, fieldFarPct = 100; // fields far from every lander are richer
-    i32 pipeRange = 0, flat = 0;
+    i32 pipeRange = 0, flat = 0, beside = 0; // beside: neighbours stand this close, from edge to edge
     i32 startFood = 0;
     i32 oxygenUse = 0, saveIce = 0, saveRegolith = 0, waterUse = 0, foodUse = 0, arriveTicks = 0, lossTicks = 0;
     std::array<i32, kNeeds> grace{};

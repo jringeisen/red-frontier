@@ -95,6 +95,9 @@ def click(r):
 def card(r):
     x = add(silence(0.25), ring(0.18, [(880, 0.6, 0.16), (1760, 0.12, 0.09)]))
     return save("card", room(add(x, ring(0.2, [(1318, 0.6, 0.2), (2636, 0.1, 0.1)]), 0.055), 0.12, tail=0.15), 0.42)
+def fit(r):  # a soft tick: two things that belong together
+    x = env(band(noise(0.03, r), 1900, 1.2), 0.0005, 0.012)
+    return save("fit", room(add(x, ring(0.22, [(784, 0.55, 0.13), (1568, 0.16, 0.08), (2360, 0.05, 0.04)]), 0.002), 0.10, tail=0.12), 0.45)
 def order(r):  # a short radio blip
     x = env(tone(0.07, 1180, ((1, 1), (2, 0.25), (3, 0.12))), 0.003, 0.12)
     add(x, env(tone(0.06, 1570, ((1, 1), (2, 0.25), (3, 0.12))), 0.003, 0.10), 0.065)
@@ -266,7 +269,7 @@ def lose(r, _=0):
     x = add(pad((A / 2, C, E), 1.6), pad((F / 2, A / 2, C), 1.6), 0.9)
     return save("lose", room(add(x, pad((E / 4, E / 2, B / 2, G / 2), 3.2), 1.8, 1.2), 0.35, 1.7, 1.0), 0.75)
 
-JOBS = [(f, 0) for f in (click, card, order, refuse, place, unload, wrench, weld, engine, wind, storm, hum, built, rover_ready, arrived, research, age, warning, storm_warning, lost, night, claimed, win, lose, meteor, impact, rocket, rain, plane)] \
+JOBS = [(f, 0) for f in (click, card, fit, order, refuse, place, unload, wrench, weld, engine, wind, storm, hum, built, rover_ready, arrived, research, age, warning, storm_warning, lost, night, claimed, win, lose, meteor, impact, rocket, rain, plane)] \
      + [(f, k) for f in (dig_ice, dig_soil, dig_metal, hammer) for k in range(3)] + [(thunder, k) for k in range(2)]
 def run(i):
     f, k = JOBS[i]

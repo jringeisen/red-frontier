@@ -22,6 +22,7 @@ struct Building {
     u32 deposit = 0;            // extractors
     i32 queue = 0, timer = 0;   // garages: rovers ordered, thousandths of steps done on the first
     Running running = Running::Site;
+    i32 fit = 0;                // percent more, thanks to its neighbours; worked out anew, never saved
     bool hurt = false;          // hit by a meteor: a building site again until rovers have repaired it
 };
 struct Harbour { u32 building = 0; i32 lake = 0, boats = 0; }; // one for every marina, in the order of the buildings
@@ -78,6 +79,14 @@ struct Colony {
     i32 wholeOxygen() const { return static_cast<i32>(oxygen / kSupply); }
 };
 
+// What a building at some place would gain from its neighbours, and they from it (beside.cpp)
+struct Fit {
+    struct Link { u32 id; bool good, theirs; }; // theirs: the neighbour gains or loses, not the new one
+    i32 pct = 0, others = 0;       // percent for itself; and for all neighbours together
+    bool noise = false;            // something loud spoils it
+    std::vector<Link> links;
+    i32 score() const { return pct + others; }
+};
 enum class Placing : u8 { Ok, Outside, Occupied, Uneven, OnDeposit, NeedsIce, TooFar, BlocksWay, Locked, Ice, Regolith, Metals, Unseen, KeySite,
     ThinAir, Planted, TooFarOut, // for plants
     RiverBed, NeedsWater,

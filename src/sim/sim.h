@@ -110,9 +110,13 @@ public:
     Vec2i snap(u8 type, Vec2i p) const;                 // where a building placed at p would stand
     Placing canPlace(u8 player, u8 type, Vec2i p) const; // the same check the Place command makes
     Placing canPlace(u8 player, u8 type, Vec2i p, bool quick, i32 turn = 0) const; // quick leaves out the slow check that the way stays open
+    Fit fitAt(u8 player, u8 type, Vec2i p, i32 turn, u32 self = 0) const; // p as snapped. Building sites count too: it is a look ahead. self: a building that stands there already
+    bool adjoins(const Block& a, const Block& b) const;
+    bool likes(const BuildingType& t, u8 other) const;
     // Climate (climate.cpp): the same air and weather for everyone
     i32 air() const;                                    // per mille of breathable
     i32 beds(u8 player, const BuildingType& t) const { return &t == data_.buildings.data() ? t.housing : t.housing * (100 + colonies_[player].perks[PHousing]) / 100; } // the lander stays as it is
+    i32 homesIn(const Building& b) const { return beds(b.owner, typeOf(b)) * (100 + b.fit) / 100; }
     bool breathable() const { return data_.climate.on() && air() >= 1000; } // people need no oxygen from the tanks
     bool stage(Stage s) const { return climate_.stages >> s & 1; }
     const std::vector<Plant>& plants() const { return climate_.plants; } // squares like the fog of war; empty without a climate
@@ -246,6 +250,7 @@ private:
     Vec2i sitePos(u32 site, i32& reach) const;
     void addBuilding(u8 player, u8 type, Vec2i p, u8 turn, bool done);
     void buildingsChanged();
+    void stepBeside();
     void reroute();                           // everyone on the road, after the ground has changed
     std::vector<Block> obstacles() const;     // buildings, masts, lakes
     bool squeeze(const Unit& a, const Unit& b) const;
@@ -294,7 +299,7 @@ private:
     void hashMatch(Hasher& h) const;
     // rival.cpp
     void think(Brain& b);
-    Vec2i findSpot(u8 player, u8 type, Vec2i by, i32 turn = 0) const; // {-1, -1} if there is none
+    Vec2i findSpot(u8 player, u8 type, Vec2i by, i32 turn = 0, i32 reach = 45) const; // {-1, -1} if there is none. reach: in steps of 4 m
 
     GameData data_;
     u64 seed_ = 1;

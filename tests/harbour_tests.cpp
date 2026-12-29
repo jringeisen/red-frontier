@@ -210,7 +210,7 @@ int main(int argc, char** argv) {
             CHECK(f.rules != full().digest(false) && full().opens(f.rules));
             Sim s = Sim::load(full(), f.sim);
             CHECK(s.tick() == f.info.tick && s.harbours().empty() && s.colony(0).age == 4);
-            for (int m = 0; m < 25 && s.lakeBoats(s.harbours().empty() ? -1 : s.harbours()[0].lake) < 2; m++) run(s, 60);
+            for (int m = 0; m < 35 && s.lakeBoats(s.harbours().empty() ? -1 : s.harbours()[0].lake) < 2; m++) run(s, 60);
             int boats = 0, caught = 0;
             for (const Harbour& h : s.harbours()) { boats += h.boats; const Building* b = s.findBuilding(h.building); CHECK(b && s.typeOf(*b).harbour); caught += s.colony(b->owner).foodMake; }
             std::printf("  after %u min: %zu marinas, %d boats\n", s.tick() / 1200, s.harbours().size(), boats);

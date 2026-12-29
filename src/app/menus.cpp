@@ -127,6 +127,7 @@ void Game::leaveMatch() {
 void Game::toMain() {
     together_ = false;
     leaveMatch();
+    endPractice();
     begin();
     playing_ = false; screen_ = Screen::Main;
     refreshSaves();
@@ -172,6 +173,7 @@ void Game::pressMenu(int a) {
     case NewGame: open(Screen::Start); break;
     case Continue: if (saves_.empty()) refreshSaves(); if (!saves_.empty()) (void)loadGame(saves_[0].file); break;
     case SharedGame: open(Screen::Shared); break;
+    case Practice: startPractice(); break;
     case LoadList: together_ = false; open(Screen::Load); break;
     case KeptShared: together_ = true; open(Screen::Load); break;
     case OpenSettings: open(Screen::Settings); break;
@@ -294,7 +296,7 @@ void Game::drawMenuButton(UiCanvas& ui, float x, float y, float s) { // three ba
 }
 void Game::drawMenu(UiCanvas& ui) {
     const bool list = screen_ == Screen::Load, set = screen_ == Screen::Settings, small = screen_ == Screen::Main || screen_ == Screen::Pause;
-    const float hh = small ? 430.f : list ? 440.f : set ? (updates ? 502.f : 446.f) : 450.f, ww = small ? 380.f : 620.f;
+    const float hh = screen_ == Screen::Main ? 478.f : small ? 430.f : list ? 440.f : set ? (updates ? 502.f : 446.f) : 450.f, ww = small ? 380.f : 620.f;
     const float s = std::min(uiScale(), std::min(size_.x / (ww + 30), size_.y / (hh + 20))), w = ww * s, h = hh * s, in = 26 * s;
     const float x = screen_ == Screen::Main ? std::min(size_.x * 0.08f, size_.x - w - 10 * s) : (size_.x - w) / 2, y = (size_.y - h) / 2;
     buttons_.clear(); infoRect_ = {};
@@ -310,20 +312,20 @@ void Game::drawMenu(UiCanvas& ui) {
         ui.text(x + in, y + 68 * s, 15 * s, kDim, "Build a colony on Mars");
         drawSpeaker(ui, x + w - in - 10 * s, y + 42 * s, s);
         const bool any = !folder.empty();
-        const struct { const char* t; int a; } rows[] = {{"Continue", Continue}, {"New game", NewGame}, {"Play with others", SharedGame}, {"Load game", LoadList}, {"Settings", OpenSettings}, {"Quit", Leave}};
-        for (int i = 0; i < 6; i++) menuButton(ui, {x + in, y + (106 + float(i) * 48) * s, full, 40 * s}, rows[i].t, rows[i].a, any ? i == 0 && !saves_.empty() : i == 1, 17 * s, i != 0 || !saves_.empty());
-        if (!note_.empty()) ui.text(x + in, y + 400 * s, 13.5f * s, kWarn, note_);
+        const struct { const char* t; int a; } rows[] = {{"Continue", Continue}, {"New game", NewGame}, {"Play with others", SharedGame}, {"Practice placing", Practice}, {"Load game", LoadList}, {"Settings", OpenSettings}, {"Quit", Leave}};
+        for (int i = 0; i < 7; i++) menuButton(ui, {x + in, y + (106 + float(i) * 48) * s, full, 40 * s}, rows[i].t, rows[i].a, any ? i == 0 && !saves_.empty() : i == 1, 17 * s, i != 0 || !saves_.empty());
+        if (!note_.empty()) ui.text(x + in, y + 448 * s, 13.5f * s, kWarn, note_);
         else {
-            ui.text(x + in, y + 400 * s, 13.5f * s, kDim, "Version " RF_VERSION);
-            if (updates) menuButton(ui, {x + in + full - 150 * s, y + 394 * s, 150 * s, 27 * s}, "Check for updates", CheckUpdates, false, 13.5f * s);
+            ui.text(x + in, y + 448 * s, 13.5f * s, kDim, "Version " RF_VERSION);
+            if (updates) menuButton(ui, {x + in + full - 150 * s, y + 442 * s, 150 * s, 27 * s}, "Check for updates", CheckUpdates, false, 13.5f * s);
         }
     } else if (screen_ == Screen::Pause) {
         const bool match = sim_.isMatch(); // otherwise a ready-made base, which cannot be saved
-        title(net_ ? "Menu" : "Paused");
+        title(net_ ? "Menu" : practice_ ? "Practice" : "Paused");
         label(56, net_ ? "The match goes on while this is open" : "Map " + num(i64(sim_.seed())) + ", " + num(sim_.tick() / (60 * kTicksPerSecond)) + " min played");
         const struct { const char* t; int a; } rows[] = {{"Go on playing", Resume}, {net_ ? "Save a copy" : "Save game", SaveNow}, {"Load game", LoadList}, {"Settings", OpenSettings}, {net_ ? "Leave the match" : "Main menu", ToMain}, {"Quit", Leave}};
-        for (int i = 0; i < 6; i++) menuButton(ui, {x + in, y + (88 + float(i) * 48) * s, full, 40 * s}, rows[i].t, rows[i].a, i == 0, 17 * s, i == 1 ? match && !folder.empty() : i == 2 ? match && !net_ : i != 4 || match);
-        if (!match) ui.text(x + in, y + 388 * s, 13.5f * s, kDim, "A base to look around in: nothing is kept");
+        for (int i = 0; i < 6; i++) menuButton(ui, {x + in, y + (88 + float(i) * 48) * s, full, 40 * s}, rows[i].t, rows[i].a, i == 0, 17 * s, i == 1 ? match && !folder.empty() : i == 2 ? match && !net_ : i != 4 || match || practice_);
+        if (!match) ui.text(x + in, y + 388 * s, 13.5f * s, kDim, practice_ ? "Place freely for as long as you like: nothing is kept" : "A base to look around in: nothing is kept");
         else ui.text(x + in, y + 388 * s, 13.5f * s, note_.empty() ? kDim : note_ == "Saved" ? kAccent : kWarn, note_.empty() ? folder.empty() ? "" : "A copy is kept every 5 minutes and when you leave" : note_);
     } else if (list) {
         title(together_ ? "Continue together" : "Load game");
