@@ -32,7 +32,7 @@ inline const char* const kColony[4] = {"Blue colony", "Red colony", "Yellow colo
 inline glm::vec2 halfOf(const BuildingType& t, int turn) { const Vec2i c = t.cells(turn); return glm::vec2(c.x, c.y) * (float(kCellSize) / float(kMetre) / 2); }
 class Game {
 public:
-    enum Action { TakeDown = 100, IdleRovers = 101, Progress = 102, Advance = 103, Train = 104, Rivals = 110, Level = 120, Begin = 130, KeepPlaying = 131, Again = 132, Leave = 133, Volume = 134, Back = 135, MapLess = 136, MapMore = 137, MapRandom = 138, GuideOff = 139, GuideOn = 140, GoalList = 141, CardClose = 151, Tray = 154, MapSize = 155, LandingSkip = 142, LandingRetry, LandingGo, LandingPause, FromEarth, FromLanding, FromMars, VoyagePage, VoyageSkip, PlantKind0 = 160, Cargo0 = 170, Send0 = 174, ShipRest = 178, ShipLaunch = 179, ShipAgain = 180, Study = 200,
+    enum Action { TakeDown = 100, IdleRovers = 101, Progress = 102, Advance = 103, Train = 104, Rivals = 110, Level = 120, Begin = 130, KeepPlaying = 131, Again = 132, Leave = 133, Volume = 134, Back = 135, MapLess = 136, MapMore = 137, MapRandom = 138, GuideOff = 139, GuideOn = 140, GoalList = 141, CardClose = 151, Tray = 154, MapSize = 155, LandingSkip = 142, LandingRetry, LandingGo, LandingPause, FromEarth, FromLanding, FromMars, VoyagePage, VoyageSkip, PlantKind0 = 160, Cargo0 = 170, Send0 = 174, ShipRest = 178, ShipLaunch = 179, ShipAgain = 180, WindowCard = 181, WindowGo, WindowStop, Offer0 = 184, Study = 200,
         InfoBuilding = 300, InfoTech = 340, InfoIce = 380, InfoRegolith, InfoMetals, InfoPower, InfoOxygen, InfoFood, InfoPeople, InfoSky, InfoRover, InfoSite, InfoAir, InfoMoss, InfoBushes, InfoTrees, InfoDrone, CloseInfo = 399,
         OpenMenu = 500, NewGame, Continue, SharedGame, LoadList, OpenSettings, Resume, SaveNow, QuickSave, ToMain, HostGame, JoinGame, TypeName, TypeAddress, StartShared, PageBack, PageOn, ScrollEdge, FullScreen, DeleteNo, CheckUpdates, AutoUpdates,
         SetVolume = 530, SetLarge = 535, SetLow = 537, Computers = 540, Slot = 550, SlotDelete = 560, SlotDeleteYes = 570, FoundGame = 580, KeptShared = 590, Seat0 = 592, Practice = 598 }; // 1..n: choose that building type
@@ -150,6 +150,12 @@ public:
     u8 me() const { return me_; }
     bool playing() const { return playing_; }
     bool escMenu = false;                     // Escape opens the menu when there is nothing left to cancel
+    bool shipStops = false;                   // the game waits at dawn, when the supply ship has landed
+    bool dawnCard() const { return dawn_; }
+    bool dawnShown() const { return dawn_ && card_.title.empty(); } // the card of a chapter goes first
+    bool waits() const { return dawnStop_; }
+    bool supplyHere() const { return supply_[me_ % 4].here; }
+    glm::vec3 supplyAt() const { return supply_[me_ % 4].pos; }
     bool guideOn = false;                     // goals and chapters may be shown
     // The landing before a solo match (flight.cpp)
     bool landingOn = false;                   // the way to Mars may be offered
@@ -267,7 +273,23 @@ private:
     void drawLamps(Renderer& r);
     void crewSpot(const View& v, const View::Person& c, glm::vec3& pos, glm::vec2& face) const;
     std::string colonyName(u8 p) const { return p == me_ ? "Your colony" : p < 4 && !names_[p].empty() ? names_[p] : kColony[p % 4]; }
-    bool frozen() const { return !playing_ || (screen_ != Screen::None && !net_); } // the match stands still
+    bool frozen() const { return !playing_ || ((screen_ != Screen::None || dawnStop_) && !net_); } // the match stands still
+    // windows.cpp: the supply ship from Earth
+    struct Supply { bool chosen = false, room = false, here = false; glm::vec2 at{}; glm::vec3 pos{}; float engine = 0, debt = 0; };
+    std::array<Supply, 4> supply_;
+    float dawnBottom_ = 0;
+    bool dawn_ = false, dawnStop_ = false;    // its card is open; and the game waits for it
+    std::string aheadText() const;
+    std::string orderedText() const;
+    std::string savedAge() const;
+    void windowEvent(const Event& e);
+    void order(u8 offer);
+    void closeDawn();
+    float drawWindow(UiCanvas& ui, float y);  // the card, or one line; returns the height used
+    bool supplyTime(u8 player, float& t) const;
+    bool supplySpot(u8 player, glm::vec2& at);
+    void updateSupply(float dt);
+    void drawSupply(Renderer& r);
     // flight.cpp
     struct Flight {
         rf::Landing ship;

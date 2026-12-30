@@ -80,14 +80,15 @@ Placing Sim::canPlant(u8 player, u8 kind, Vec2i at) const {
     for (const Building& b : buildings_) near = near || (b.owner == player && b.done && b.linked && dist(b.pos, p) <= k.reach);
     if (!near) return Placing::TooFarOut;
     if (const Placing open = openSquare(i); open != Placing::Ok) return open;
-    if (!sandbox_) for (size_t r = 0; r < kResources; r++) if (colonies_[player].stock[r] < k.plants[kind].cost[r] * kSupply) return static_cast<Placing>(static_cast<size_t>(Placing::Ice) + r);
+    if (!sandbox_ && !colonies_[player].kits[KSeeds]) for (size_t r = 0; r < kResources; r++) if (colonies_[player].stock[r] < k.plants[kind].cost[r] * kSupply) return static_cast<Placing>(static_cast<size_t>(Placing::Ice) + r);
     return Placing::Ok;
 }
 void Sim::plant(const Command& c) {
     if (c.building == NoPlant || c.building >= kPlantKinds) return;
     const Placing ok = canPlant(c.player, c.building, c.target);
     if (ok != Placing::Ok) { tell(EventType::Refused, c.player, 0, static_cast<u8>(ok)); return; }
-    if (!sandbox_) pay(c.player, data_.climate.plants[c.building].cost);
+    if (u16& seeds = colonies_[c.player].kits[KSeeds]) seeds--;
+    else if (!sandbox_) pay(c.player, data_.climate.plants[c.building].cost);
     climate_.plants[static_cast<size_t>(squareOf(c.target))] = {c.building, 1, c.player};
 }
 void Sim::clearPlants(const Block& f) { // a building goes up here
@@ -187,6 +188,7 @@ void Sim::tendGarden(const Brain& b, const Amounts& goal) {
     if (r.range(0, k.rivalGap - 1) >= data_.match.levels[b.level].thinkTicks) return;
     const auto spare = [&](u8 kind) { // the best that grows here and leaves enough to live on
         if (!stage(static_cast<Stage>(SMoss + kind - Moss))) return false;
+        if (c.kits[KSeeds]) return true;
         for (size_t s = 0; s < kResources; s++) if (const i32 cost = k.plants[kind].cost[s]; cost && c.whole(static_cast<Resource>(s)) < cost + (s == Ice ? 45 + c.people : 30) + (kind > Moss ? goal[s] : 0)) return false;
         return true;
     };

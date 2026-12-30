@@ -153,7 +153,8 @@ void Game::drawGarden(UiCanvas& ui, float x, float y, float w) {
         const Rect q{end + float(kind - Moss) * chip, y, chip, h};
         const bool can = kind >= kPlantKinds || sim_.stage(stageOf(kind)), in = mouse_.x >= q.x && mouse_.x < q.x + q.w && mouse_.y >= q.y && mouse_.y < q.y + q.h;
         bool pay = can;
-        for (size_t r = 0; r < kResources; r++) pay = pay && sim_.colony(me_).whole(Resource(r)) >= cost[r];
+        const bool gift = kind < kPlantKinds && sim_.colony(me_).kits[KSeeds];
+        for (size_t r = 0; r < kResources; r++) pay = pay && (gift || sim_.colony(me_).whole(Resource(r)) >= cost[r]);
         ui.button(q.x + s, q.y + 2.5f * s, chip - 2 * s, h - 4 * s, s, planting_ == kind ? rgba(0x7dffd0, 0.30f) : rgba(0xffffff, can ? 0.07f : 0.03f), can && in);
         plantGlyph(ui, kind, q.x + 6 * s, q.y + 3 * s, 21 * s, pay ? 1.f : 0.35f);
         buttons_.push_back({q, PlantKind0 + kind});
@@ -166,7 +167,7 @@ void Game::cornerDot(UiCanvas& ui, const Rect& q, int topic, bool shown) { // th
     if (shown) infoDot(ui, c.x, c.y, topic, 0.62f); else buttons_.push_back({{c.x - reach, c.y - reach, 2 * reach, 2 * reach}, topic});
 }
 std::string Game::gardenHint() const {
-    const auto costs = [&](int kind) { const auto& c = sim_.data().climate.plants[size_t(kind)].cost; return num(c[Ice]) + " ice and " + num(c[Regolith]) + " regolith a square"; };
+    const auto costs = [&](int kind) { const auto& c = sim_.data().climate.plants[size_t(kind)].cost; return num(c[Ice]) + " ice and " + num(c[Regolith]) + " regolith a square" + (sim_.colony(me_).kits[KSeeds] ? ". " + num(sim_.colony(me_).kits[KSeeds]) + " squares are free: seedlings from Earth" : std::string()); };
     const std::string road = "Roads: click, or drag from here to there; " + num(sim_.data().colony.roadCost[Regolith]) + " regolith a square · Key L", lift = "Take up roads: click, or drag along them";
     if (const int over = buttonAt(mouse_) - PlantKind0; over == kLayRoad || over == kLiftRoad) return over == kLayRoad ? road : lift;
     if (planting_ >= kPlantKinds && buttonAt(mouse_) <= 0) return planting_ == kLayRoad ? road + " · Shift: go on · Esc cancels" : lift + " · Shift: go on · Esc cancels";
@@ -189,7 +190,9 @@ std::string Game::plantNote(bool& bad) const { // at the cursor
     bad = false;
     if (planting_ == kLiftRoad) return "Take up " + num(n) + (n == 1 ? " square" : " squares");
     std::string s = num(n) + (n == 1 ? " square" : " squares");
-    for (size_t r = 0, k = 0; r < kResources; r++) if (cost[r]) s += (k++ ? ", " : ": ") + num(n * cost[r]) + " " + names[r];
+    const i64 gifts = planting_ < kPlantKinds ? std::min<i64>(n, std::max<i64>(0, i64(sim_.colony(me_).kits[KSeeds]) - i64(seeds_.size()))) : 0;
+    if (gifts) s += gifts == n ? ": free" : ", " + num(gifts) + " of them free";
+    for (size_t r = 0, k = 0; r < kResources; r++) if (cost[r] && n > gifts) s += (k++ ? ", " : ": ") + num((n - gifts) * cost[r]) + " " + names[r];
     return s;
 }
 std::string Game::roadRefusal(Placing p) const {

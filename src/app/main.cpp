@@ -333,6 +333,7 @@ int main(int argc, char** argv) {
             if (o.mute) g.setVolume(0);
             g.escMenu = true;
             g.landingOn = o.seconds <= 0 && !demo;
+            g.shipStops = o.seconds <= 0 && !demo;
             g.guideOn = o.seconds <= 0 && !demo; g.showHelp = false; // the goals say where the list of controls is
             if (g.settings.fullscreen) SDL_SetWindowFullscreen(win, true);
             const auto fit = [&] { int w = 0, h = 0; SDL_GetWindowSizeInPixels(win, &w, &h); g.resize(uint32_t(std::max(w, 16)), uint32_t(std::max(h, 16)), std::max(0.5f, SDL_GetWindowPixelDensity(win))); };

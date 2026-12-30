@@ -50,6 +50,9 @@ void Game::hearEvent(const Event& e) {
     case EventType::StageReached: hear(Sound::Research, 0.6f); break;
     case EventType::RainSoon: if (e.detail) hear(Sound::StormWarning, 0.5f); break;
     case EventType::RainBegan: if (e.detail) hear(Sound::Thunder, 0.8f); break;
+    case EventType::ShipCame: hear(Sound::Arrived, 0.7f); break;
+    case EventType::WindowBegan: if (e.object == 1) hear(Sound::Research, 0.6f); break;
+    case EventType::ForecastCame: hear(Sound::Warning, 0.6f); break;
     case EventType::Nightfall: hear(Sound::Night, 0.6f); break;
     default: break;
     }

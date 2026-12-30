@@ -149,7 +149,7 @@ void Session::hostData(int peer, Reader r) {
         archive(r, c);
         // Who gave the order is known from where it came, whatever it says itself
         c.player = m->seat;
-        if (c.type < CommandType::Move || (c.type > CommandType::Train && c.type != CommandType::Plant && c.type != CommandType::Road && c.type != CommandType::Cargo && c.type != CommandType::Send && c.type != CommandType::Ship) || phase_ != Phase::Playing) return;
+        if (c.type < CommandType::Move || (c.type > CommandType::Train && c.type != CommandType::Plant && c.type != CommandType::Road && c.type != CommandType::Cargo && c.type != CommandType::Send && c.type != CommandType::Ship && c.type != CommandType::Order) || phase_ != Phase::Playing) return;
         if (++m->orders <= 60) open_.push_back(std::move(c));
     } else throw std::runtime_error("unknown");
 }

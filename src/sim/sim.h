@@ -13,7 +13,7 @@ using UnitId = u32;
 
 enum class CommandType : u8 { Move = 1, Stop = 2, Gather = 3, Build = 4, Place = 5, Demolish = 6,
     Advance = 7, Research = 8, Train = 9, Handover = 10,
-    Plant = 11, Road = 12, Cargo = 13, Send = 14, Ship = 15 }; // Ship: building 1 keeps the supplies for the ship back, 0 lets them flow, 2 launches it. // Send, in a team: units fetch a load of supply building and bring it to the partner's stores object. target: where, building: which PlantKind. Road: building 1 lays a square of road, 0 takes it up. Cargo: object: which airport, building: which supply its planes bring. Handover: the computer runs this colony from now on, building: how well; object 1: a person runs it again.
+    Plant = 11, Road = 12, Cargo = 13, Send = 14, Ship = 15, Order = 16 }; // Order: building: which Offer, or the same again to take it back. // Ship: building 1 keeps the supplies for the ship back, 0 lets them flow, 2 launches it. // Send, in a team: units fetch a load of supply building and bring it to the partner's stores object. target: where, building: which PlantKind. Road: building 1 lays a square of road, 0 takes it up. Cargo: object: which airport, building: which supply its planes bring. Handover: the computer runs this colony from now on, building: how well; object 1: a person runs it again.
     // next age; object: which research; object: which garage
 struct Command {
     u32 tick = 0;              // executes at the start of this tick (or as soon as possible)
@@ -28,7 +28,7 @@ struct Command {
 template <class A> void archive(A& a, Command& c); // for Writer and Reader
 template <class A> void archive(A& a, Building& b);
 bool savedByTeam(const std::vector<u8>& save); // a look at the first bytes only
-constexpr u32 kSaveVersion = 11; // from 4, of version 0.5.0, on they can be read
+constexpr u32 kSaveVersion = 12; // from 4, of version 0.5.0, on they can be read
 
 enum class UnitState : u8 { Idle, Moving };
 struct Unit {
@@ -168,6 +168,16 @@ public:
     bool shipGone(u8 player) const { return colonies_[player].gone; }
     i32 crowdFor(const AgeType& a) const { return team_ && a.team ? a.team * static_cast<i32>(colonies_.size()) : a.people; } // people an age needs
     i32 crowdOf(u8 player, const AgeType& a) const { return a.team ? peopleOf(player) : colonies_[player].people; }           // and how many count
+    // window.cpp: the supply ship from Earth
+    const Window& window() const { return window_; }
+    bool brings(Forecast f) const;                      // now
+    bool foretold(Forecast f) const;                    // for this window
+    i32 heatPct() const;                                // of what homes need at night
+    i32 offerPrice(u8 player, Offer o) const;
+    i32 offerAmount(u8 player, Offer o) const;
+    size_t shipRoom(u8 player) const { return colonies_[player].age >= data_.window.roomAge ? 2 : 1; } // orders it takes
+    bool canOrder(u8 player, Offer o) const;
+    bool kitFor(u8 player, u8 building) const;          // it can be placed without cost, whatever the age
     // Matches
     bool isMatch() const { return match_; }
     bool team() const { return team_; }
@@ -276,6 +286,17 @@ private:
     void stepAirport(Colony& c, u8 player, bool welcome);
     void hashAirports(Hasher& h) const;
     void stepShip();
+    void stepWindow();
+    void unload(u8 player);
+    void drawOffers(u8 player);
+    void drawForecast();
+    void strike();
+    void giveBack(Colony& c, size_t berth) const;
+    void orderOffer(u8 player, u8 offer);
+    bool useful(u8 player, Offer o) const;
+    Vec2i landerOf(u8 player) const;
+    Vec2i crowded(u8 player, i32 roll) const;
+    void hashWindow(Hasher& h) const;
     void launch(u8 player);
     void hashShip(Hasher& h) const;
     void tendGarden(const Brain& b, const Amounts& goal);
@@ -326,6 +347,7 @@ private:
     Weather weather_;
     Meteor meteor_;
     Climate climate_;
+    Window window_;
     std::vector<WaterPlace> wetPlaces_;       // what the plan of the water was made for
     WaterPlan plan_;                          // follows from the map and these places
     WaterState wetNow_;

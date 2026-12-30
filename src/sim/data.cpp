@@ -220,6 +220,47 @@ static void parseMatch(GameData& d, const std::string& ini) {
     if (seen != 15 || m.levels.empty()) throw std::runtime_error(mf + " needs [goals], [start], [sites], [rivals] and at least one level");
 }
 
+static void parseWindows(GameData& d, const std::string& ini) {
+    const std::string wf = "windows.ini";
+    static const char* const forecasts[kForecasts] = {"forecast.quiet", "forecast.dust", "forecast.meteors", "forecast.cold", "forecast.harvest"};
+    static const char* const offers[kOffers] = {"offer.settlers", "offer.reactor", "offer.survey", "offer.crews", "offer.seedlings", "offer.scientists"};
+    static const char* const pays[kPayFood + 1] = {"ice", "regolith", "metals", "food"};
+    WindowParams& w = d.window;
+    u32 seen = 0;
+    const auto all = parseIni(ini, wf);
+    if (all.empty()) return;
+    for (const auto& s : all) {
+        const auto get = [&](const char* k, i32 lo, i32 hi) { return getInt(wf, s, k, lo, hi); };
+        const auto text = [&](const char* k) { const auto it = s.second.find(k); if (it == s.second.end()) throw std::runtime_error(wf + " [" + s.first + "] " + k + " is missing"); return it->second; };
+        const auto which = [&](const char* const* names, size_t n) { size_t i = 0; while (i < n && s.first != names[i]) i++; return i; };
+        if (s.first == "window") {
+            seen |= 1;
+            w.days = get("days", 1, 20); w.fromAge = get("from_age", 0, 99); w.each = get("offers", 1, 6); w.twoAge = get("two_from_age", 0, 99); w.twoPct = get("two_pct", 0, 100); w.roomAge = get("two_orders_from_age", 0, 99);
+            std::istringstream n(text("price_pct"));
+            for (i32& p : w.pricePct) if (!(n >> p) || p < 1 || p > 10000) throw std::runtime_error(wf + " [window] price_pct needs five numbers, 1..10000");
+        } else if (const size_t f = which(forecasts, kForecasts); f < kForecasts) {
+            seen |= 2u << f;
+            w.forecasts[f] = {text("name"), text("about"), text("advice"), get("age", 0, 99), f == FQuiet ? 0 : get("amount", 0, 3600)};
+        } else if (const size_t o = which(offers, kOffers); o < kOffers) {
+            seen |= 2u << (size_t(kForecasts) + o);
+            OfferType& t = w.offers[o];
+            t.name = text("name"); t.about = text("about"); t.age = get("age", 0, 99); t.amount = get("amount", 1, 1000); t.more = s.second.count("more") ? get("more", 0, 1000) : 0; t.price = get("price", 0, 100000);
+            const std::string pay = text("pay");
+            u8 p = 0;
+            while (p <= kPayFood && pay != pays[p]) p++;
+            if (p > kPayFood) throw std::runtime_error(wf + " [" + s.first + "] pay: ice, regolith, metals or food");
+            t.pay = p;
+            if (o == OReactor) {
+                size_t k = 1;
+                while (k < d.buildings.size() && d.buildings[k].id != text("building")) k++;
+                if (k >= d.buildings.size()) throw std::runtime_error(wf + " [" + s.first + "] building: unknown building " + text("building"));
+                t.building = static_cast<u8>(k);
+            }
+        } else throw std::runtime_error(wf + " has an unknown part [" + s.first + "]");
+    }
+    if (seen != (2u << (size_t(kForecasts) + kOffers)) - 1) throw std::runtime_error(wf + " needs [window], every forecast and every offer");
+}
+
 static void parseClimate(GameData& d, const std::string& ini) {
     const std::string cf = "climate.ini";
     static const char* const names[kPlantKinds] = {"", "moss", "bushes", "trees"};
@@ -272,7 +313,7 @@ static void parseClimate(GameData& d, const std::string& ini) {
     if (c.at[SMoss] > c.at[SBushes] || c.at[SBushes] > c.at[STrees]) throw std::runtime_error(cf + " must need more air for bushes than for moss, and most for trees");
 }
 
-GameData GameData::parse(const std::string& unitsIni, const std::string& worldIni, const std::string& buildingsIni, const std::string& colonyIni, const std::string& agesIni, const std::string& techIni, const std::string& matchIni, const std::string& climateIni) {
+GameData GameData::parse(const std::string& unitsIni, const std::string& worldIni, const std::string& buildingsIni, const std::string& colonyIni, const std::string& agesIni, const std::string& techIni, const std::string& matchIni, const std::string& climateIni, const std::string& windowsIni) {
     GameData d;
     for (const auto& s : parseIni(unitsIni, "units.ini")) {
         UnitType u;
@@ -322,6 +363,7 @@ GameData GameData::parse(const std::string& unitsIni, const std::string& worldIn
     if (!agesIni.empty() || !techIni.empty()) parseProgress(d, agesIni, techIni);
     if (!matchIni.empty()) parseMatch(d, matchIni);
     if (!climateIni.empty()) parseClimate(d, climateIni);
+    if (!windowsIni.empty()) parseWindows(d, windowsIni);
     return d;
 }
 
@@ -332,5 +374,5 @@ static std::string slurp(const std::string& path) {
     ss << f.rdbuf();
     return ss.str();
 }
-GameData GameData::load(const std::string& dir) { return parse(slurp(dir + "/units.ini"), slurp(dir + "/world.ini"), slurp(dir + "/buildings.ini"), slurp(dir + "/colony.ini"), slurp(dir + "/ages.ini"), slurp(dir + "/tech.ini"), slurp(dir + "/match.ini"), slurp(dir + "/climate.ini")); }
+GameData GameData::load(const std::string& dir) { return parse(slurp(dir + "/units.ini"), slurp(dir + "/world.ini"), slurp(dir + "/buildings.ini"), slurp(dir + "/colony.ini"), slurp(dir + "/ages.ini"), slurp(dir + "/tech.ini"), slurp(dir + "/match.ini"), slurp(dir + "/climate.ini"), slurp(dir + "/windows.ini")); }
 } // namespace rf

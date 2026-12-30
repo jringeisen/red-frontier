@@ -23,6 +23,7 @@ struct Building {
     i32 queue = 0, timer = 0;   // garages: rovers ordered, thousandths of steps done on the first
     Running running = Running::Site;
     i32 fit = 0;                // percent more, thanks to its neighbours; worked out anew, never saved
+    bool kit = false;           // from a kit: nothing was paid for it
     bool hurt = false;          // hit by a meteor: a building site again until rovers have repaired it
 };
 struct Harbour { u32 building = 0; i32 lake = 0, boats = 0; }; // one for every marina, in the order of the buildings
@@ -39,6 +40,17 @@ struct Airfield {
     i32 left(i32 flight) const { return clock < flight / 2 ? flight / 2 - clock : clock < flight ? flight - clock : 2 * flight - clock; } // until the next one is
     bool cargoNext(i32 flight) const { return clock < flight / 2; }
 };
+// One window between two ships (window.cpp), the same for everybody
+struct Window {
+    u16 number = 0;                // 0: Earth has not called yet
+    u32 from = 0, next = 0;        // next: when the ship lands
+    std::array<u8, 2> forecast{};  // which Forecast; the second mostly FQuiet
+    bool struck = false;           // it has come true
+    u8 shower = 0;                 // meteors still to come
+    u64 rng = 0;
+};
+enum Kit : u8 { KReactor, KSeeds, kKits };
+struct Report { std::array<u8, 2> came{}; std::array<i32, 2> amount{}; i32 people = 0, buildings = 0, lost = 0, hurt = 0; }; // came: Offer + 1. people, buildings: how many more
 struct Colony {
     std::array<i64, kResources> stock{};
     i64 oxygen = 0;
@@ -56,6 +68,14 @@ struct Colony {
     i32 sent = 0, boarding = 0;
     bool shipRest = false;         // the player keeps the supplies for now
     u32 gone = 0;                  // the step in which the ship took off; 0: not yet. In a team, for everybody
+    // The supply ship. Offers are numbered from 1; 0 is none
+    std::array<u8, 6> offers{};
+    std::array<u8, 2> ordered{};   // the second one from the City on
+    std::array<i32, 2> paid{};
+    std::array<u16, kKits> kits{}; // things to place without cost
+    bool crews = false, guests = false; // storm crews and scientists are here
+    u16 window = 0;                // the last one it has heard of
+    Report report, before;         // of the last window; and people and buildings at the start of this one, with what was lost since
     // Matches only
     bool out = false;              // everyone lost and no more relief: this colony is over
     i32 reliefs = 0;               // relief crews that have come
@@ -72,6 +92,7 @@ struct Colony {
     i32 limit = INT32_MAX;         // more people than this do not come
     CityNeed waits = CNone;        // for want of this
     ShipFlow ship = ShipNoSite;    // how it goes with the supplies
+    bool coming(u8 offer) const { return ordered[0] == offer + 1 || ordered[1] == offer + 1; }
     bool has(size_t t) const { return techs >> t & 1; }
     i32 techCount() const { return std::popcount(techs); }
     i32 wholeFood() const { return static_cast<i32>(food / kSupply); }
@@ -102,11 +123,14 @@ enum class EventType : u8 { Refused, Finished, DepositEmpty, Arrived, Lost, Lack
     BoatBuilt,
     PlaneCame, Supplied,
     ShipGrew,    // object: the launch site; detail: the stage that begins
-    ShipLeft };  // for everyone whose ship it is; object: the launch site
+    ShipLeft,    // for everyone whose ship it is; object: the launch site
+    WindowBegan, // object: its number
+    ShipCame,    // object: how much of it; detail: Offer + 1, or 0
+    ForecastCame }; // for everyone; object: which
     // for everyone too. WaterCame: object 0 the first lake, 1 the first river. object: which stage; PlaneCame: object: the airport, detail: how many people. 1 for the first rain ever. detail: thunder. SiteTaken, SiteLost: object: site. GameOver: player is the winner, detail how
 // Supplied: a partner's rover has unloaded. player: who got it; object: how much; detail: which supply + 4 * the sender
 constexpr u8 kNobody = 255;
-constexpr bool forEveryone(EventType t) { return (t >= EventType::StormSoon && t <= EventType::MeteorFell) || (t >= EventType::StageReached && t <= EventType::WaterCame); }
+constexpr bool forEveryone(EventType t) { return (t >= EventType::StormSoon && t <= EventType::MeteorFell) || (t >= EventType::StageReached && t <= EventType::WaterCame) || t == EventType::ForecastCame; }
 struct KeySite { Vec2i pos; u8 owner = kNobody, claimant = kNobody; i32 claim = 0; }; // claim: steps the claimant has gathered
 enum class Win : u8 { None, Terraform, People, Sites, Last };
 struct Result { Win how = Win::None; u8 winner = kNobody; u32 tick = 0; };

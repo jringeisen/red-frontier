@@ -137,6 +137,29 @@ While you hold a building, thin frames show where it would be good (green) or ba
 you would gain or lose before you click, with a soft tick, a tone higher for each further neighbour. The card of a building says
 what it gains and thanks to whom. The numbers are in `data/buildings.ini` and `data/colony.ini`.
 
+**The supply ship.** From the Outpost age on, a ship from Earth lands every second dawn, about every 16 minutes. The time between
+two ships is a *window*. The game stops at that dawn and shows one card:
+
+- **What came and what happened** since the last ship.
+- **The forecast**: what is coming on the last day before the next ship. Dust season, meteor shower (it aims where buildings stand
+  closest), cold spell (buildings need two and a half times the heat) or, in the City, a bad harvest (farms give half, and food pays twice as well). The first window
+  is always quiet. From Terraforming on, two can come together.
+- **Offers** for the next ship. Order one; from the City age on, two. You pay at once and can take it back until the ship lands.
+
+| Offer | Costs | What it does |
+|---|---|---|
+| Settlers | Food | 8 people, 4 more with each age, if there are homes for them |
+| Reactor kit | Food | One reactor to place without cost, even before its age |
+| Seedlings | Food | 40 squares of plants without cost, 20 more with each age |
+| Guest scientists | Food | The lab works twice as fast until the next ship |
+| Survey | Regolith | Shows the land within 300 m |
+| Storm crews | Metals | Dust does not slow work outside, until they have worked through one dust season |
+
+Prices rise with each age. Only what is of use is on offer. **Each relay mast you hold adds one offer.** A line at the top left
+says when the ship comes, what it brings and what the forecast is; click it to order later. "Save and stop" ends the session there, and
+"Continue" in the main menu says where you were. In a shared game nothing stops: everybody has the card and orders for their own
+settlement. The numbers are in `data/windows.ini`.
+
 **Practice placing** in the main menu is only that: everything is free and stands at once, nobody needs anything, no storms, no goals,
 and nothing is saved. A building stays in your hand until Esc or a right-click. Esc or F10 opens the menu, which leads back.
 
@@ -282,7 +305,7 @@ press F5 for the quick save, which has one place and is overwritten each time. T
 every 5 minutes and when you leave a match; the last three stay. "Continue" in the main menu takes up the newest of
 all. A loaded game goes on exactly as it would have, with your view, groups and what you remember of the map.
 Saves and settings are in `~/Library/Application Support/Red Frontier/Red Frontier`. A damaged file is refused.
-Saves from 0.5.0 on can be loaded, older ones cannot.
+Saves from 0.5.0 on can be loaded, older ones cannot. In a game saved before there were supply ships, the first one is announced soon after loading.
 
 ## Playing with others
 
@@ -390,14 +413,14 @@ macOS may reserve Ctrl+number for switching desktops; Option+number does the sam
 ctest --test-dir build -j 4
 ```
 
-210 tests, two to five minutes on mains power (macOS can slow them several times over on battery): the launch (30 flights by the computer, 400 by imitation players) and the trip, the landing (flown by the computer on 20 maps, and by 400 clumsy imitation players), rules and repeatability, 500 rovers through a gap, 500 rovers across
-30 random maps, crews, gathering, placing, building, power, batteries, neighbours and noise, needs, weather, meteors and repairs, ages, research, drones,
+226 tests, two to five minutes on mains power (macOS can slow them several times over on battery): the launch (30 flights by the computer, 400 by imitation players) and the trip, the landing (flown by the computer on 20 maps, and by 400 clumsy imitation players), rules and repeatability, 500 rovers through a gap, 500 rovers across
+30 random maps, crews, gathering, placing, building, power, batteries, neighbours and noise, supply ships with offers and forecasts, needs, weather, meteors and repairs, ages, research, drones,
 camera and selection, a graphics check, sound files and mixing, fog, key sites, every way to win and to lose, fair landings on
 16 maps, whole matches between computer colonies at each difficulty, the air, planting, plants that spread, wild grass, dust and rain, lakes and rivers on 60 maps and in whole matches (nobody may drown or be cut off), pumps, fords, marinas and boats (which may not sail over land), airports, flights and cargo (planes may not fly through the ground), what a city needs, playing on after a win, saving and going on
 exactly alike, damaged files, shared matches with delays, slow computers, people leaving and nonsense from strangers, a whole opening of 29 minutes on three maps played by commands
 (nobody may be lost), and a playtest that plays by itself with simulated clicks and keys (from landing
 to a small colony with research, then a night and a storm, then meteors, a repair, the reactor, the goals, the chapters and all ages, planting and the first rain, lakes, a pump and a ford, then matches with a win, a defeat and a lost colony, then every menu, saving,
-loading and deleting, placing beside neighbours and the practice mode, then the way from Earth: the story, a lost rocket, the launch, the trip and every way to skip; the landing: crashed, tried again, flown cleanly and skipped; then a launch site and its ship, step by step; then a match shared by two games, with one ship for both) and saves pictures in `build/playtest`.
+loading and deleting, placing beside neighbours and the practice mode, the supply ship, then the way from Earth: the story, a lost rocket, the launch, the trip and every way to skip; the landing: crashed, tried again, flown cleanly and skipped; then a launch site and its ship, step by step; then a match shared by two games, with one ship for both) and saves pictures in `build/playtest`.
 
 A crowd passes if every rover stops and at least 98% are within 25 m of their own place.
 Late arrivals often stop at the edge of the group instead of driving right in: about one in eight
@@ -554,6 +577,8 @@ models sooner. The rules of the game stay the same. The heaviest scene, 500 truc
 - Starting the signed app on somebody else's Mac. Versions 0.2.0 to 0.8.0 are signed and passed Apple's check, and macOS accepts
   a copy marked as downloaded on the Mac that made it.
 - Updating an installed copy on more than one Mac. From 0.4.0 to 0.5.0, 0.6.0 to 0.7.0 and 0.7.0 to 0.8.0 it worked on one.
+- Whether the choice of an order is a real one for a person, whether the prices are right, and whether stopping at dawn is welcome or a nuisance.
+  The numbers were only tried with computers playing. Survey and storm crews were not compared with the other offers.
 - Whether placing beside neighbours is fun for a person without any reward, and how its tick sounds. That is what the practice mode is for.
 - Automatic resolution and the low graphics on a machine slow enough to need them. The switching itself is tested.
 - The playtest with clicks builds its colony under a calm afternoon sky; it sees night and a storm on a

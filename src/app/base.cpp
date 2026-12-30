@@ -150,6 +150,7 @@ std::vector<u8> Game::onOffer() const {
     const auto& types = sim_.data().buildings;
     std::vector<u8> v;
     for (int age = 0; age <= sim_.colony(me_).age; age++) for (size_t i = 1; i < types.size(); i++) if (types[i].age == age && !(types[i].terraform && sim_.breathable()) && !(types[i].arrivePct && !types[i].airport && sim_.airportOf(me_))) v.push_back(static_cast<u8>(i));
+    for (size_t i = 1; i < types.size(); i++) if (types[i].age > sim_.colony(me_).age && sim_.kitFor(me_, u8(i))) v.push_back(u8(i)); // from Earth, before its age
     return v;
 }
 
@@ -214,6 +215,10 @@ void Game::press(int action) {
         toast(std::string("Cargo planes will bring ") + kLower[size_t(action - Cargo0)]);
     }
     if (action == ShipLaunch && sim_.canLaunch(me_) == Sim::Launch::Ok) { Command c; c.type = CommandType::Ship; c.object = sim_.launchSite(me_)->id; c.building = 2; issue(c); }
+    if (action == WindowCard) { dawn_ = true; return; }
+    if (action == WindowGo) { closeDawn(); return; }
+    if (action == WindowStop) { closeDawn(); toMain(); return; }
+    if (action >= Offer0 && action < Offer0 + int(kOffers)) { order(u8(action - Offer0)); return; }
     if (action == ShipAgain && sim_.shipGone(me_)) startVoyage(1, true);
     if (action == ShipRest && sim_.launchSite(me_)) { Command c; c.type = CommandType::Ship; c.object = sim_.launchSite(me_)->id; c.building = sim_.colony(me_).shipRest ? 0 : 1; issue(c); }
     if (action >= Send0 && action < Send0 + int(kResources)) sendSupplies(Resource(action - Send0));
@@ -285,6 +290,7 @@ void Game::readEvents() {
         if (e.type == EventType::MeteorSoon || e.type == EventType::MeteorFell) meteorEvent(e);
         if (e.player != me_ && !(e.player == kNobody && forEveryone(e.type))) continue;
         climateEvent(e);
+        windowEvent(e);
         const Building* b = e.type == EventType::MeteorSoon ? nullptr : sim_.findBuilding(e.object);
         const Deposit* d = sim_.findDeposit(e.object);
         switch (e.type) {
@@ -740,7 +746,9 @@ void Game::buildBaseUi(UiCanvas& ui) {
     // Warnings and news, top left
     drawMeteorLabel(ui);
     float y = bar + 12 * s + (showStats ? 100 * s : 0);
-    y += drawGuide(ui, y);
+    const bool chapter = !card_.title.empty(); // one card at a time: first the chapter, then the ship
+    if (!dawn_ || chapter) y += drawGuide(ui, y);
+    if ((!dawn_ || !chapter) && !(goalList_ && !mapWide())) y += drawWindow(ui, y);
     const auto note = [&](const std::string& said, uint32_t color, float a) {
         const std::string t = word(said);
         const Rect map = mapFrame(); // in a narrow window the small map is on this side: step round it
@@ -779,6 +787,7 @@ void Game::buildBaseUi(UiCanvas& ui) {
     for (const Message& m : messages_) note(m.times > 1 ? m.text + " (" + num(m.times) + ")" : m.text, m.warn ? kWarn : kEdge, std::clamp(m.life() - m.age, 0.f, 1.f));
 
     if (progress_ && !sim_.data().ages.empty()) { drawProgress(ui); return; } // takes the place of the build menu
+    if (dawnShown() && (dawnStop_ || !mapWide())) return; // the card has the player's whole attention, or there is no room for both
     // The buildings, bottom centre: one slim row of pictures, kept clear of the cards on both sides. What the mouse is over
     // is explained above it. It folds away to a button; B brings it back for as long as something is being chosen.
     const std::vector<u8> offer = onOffer();
@@ -815,12 +824,14 @@ void Game::buildBaseUi(UiCanvas& ui) {
         const bool in = inside(q);
         if (in) over = type;
         bool pay = true;
-        for (size_t r = 0; r < kResources; r++) pay = pay && (practice_ || c.whole(Resource(r)) >= t.cost[r]);
+        const bool kit = sim_.kitFor(me_, type);
+        for (size_t r = 0; r < kResources; r++) pay = pay && (practice_ || kit || c.whole(Resource(r)) >= t.cost[r]);
         if (placing_ == type) ui.button(q.x + s, q.y + s, cw - 2 * s, ch - 2 * s, s, rgba(0x7dffd0, 0.26f), true);
         else if (in) ui.button(q.x + s, q.y + s, cw - 2 * s, ch - 2 * s, s, rgba(0xffffff, 0.12f), false);
         const float ic = named ? 42 * s : ch - 5 * s;
         ui.icon(iconOf(t), q.x + (cw - ic) / 2, q.y + 2.5f * s, ic, pay ? 1.f : 0.42f);
         if (named) { const float z = std::min(11.5f * s, 11.5f * s * (cw - 4 * s) / ui.textWidth(11.5f * s, nameOf(t))); ui.text(q.x + (cw - ui.textWidth(z, nameOf(t))) / 2, q.y + 45 * s, z, pay ? kText : kDim, nameOf(t)); }
+        if (kit) { const float bw = ui.textWidth(10.5f * s, "Free") + 6 * s; ui.rect(q.x + cw - bw - 2 * s, q.y + ch - 15 * s, bw, 13 * s, rgba(0x7dffd0, 0.95f)); ui.text(q.x + cw - bw + s, q.y + ch - 14.5f * s, 10.5f * s, rgba(0x10201a), "Free"); }
         if (type == wanted) ui.frame(q.x + s, q.y + s, cw - 2 * s, ch - 2 * s, 2 * s, rgba(0x7dffd0, 0.55f + 0.45f * std::sin(time_ * 4)));
         if (keys2_) { ui.rect(q.x + 2 * s, q.y + 2 * s, 14 * s, 15 * s, rgba(0x7dffd0, 0.95f)); ui.text(q.x + 5.5f * s, q.y + 3 * s, 12 * s, rgba(0x10201a), i <= std::size(kMenuKeys) ? kMenuKeys[i - 1].label : ""); }
         buttons_.push_back({q, int(type)});
@@ -855,13 +866,14 @@ void Game::buildBaseUi(UiCanvas& ui) {
     const auto place = [&](float wide) { return std::clamp(mx + (w - wide) / 2, pad, std::max(pad, size_.x - pad - wide)); };
     if (over) { // name, price and purpose
         const BuildingType& t = types[over];
-        const std::string about = aboutOf(t) + (t.powerUse ? ". Uses " + num(t.powerUse) + " kW" : "");
+        const bool kit = sim_.kitFor(me_, u8(over));
+        const std::string about = (kit ? "From Earth, free. " : "") + aboutOf(t) + (t.powerUse ? ". Uses " + num(t.powerUse) + " kW" : "");
         float need = ui.textWidth(16 * s, nameOf(t)) + 12 * s;
-        for (size_t r = 0; r < kResources; r++) if (t.cost[r]) need += 24 * s + ui.textWidth(14 * s, num(t.cost[r]));
+        for (size_t r = 0; r < kResources; r++) if (t.cost[r] && !kit) need += 24 * s + ui.textWidth(14 * s, num(t.cost[r]));
         const float tw = std::max(need, ui.textWidth(13.5f * s, about)) + 24 * s, th = 48 * s, tx = place(tw), ty = my - th - 4 * s;
         ui.panel(tx, ty, tw, th, s, 0.95f, kAccent);
         float cx = tx + 12 * s + ui.text(tx + 12 * s, ty + 6 * s, 16 * s, kText, nameOf(t)) + 12 * s;
-        for (size_t r = 0; r < kResources; r++) if (t.cost[r]) { ui.icon(IIce + int(r), cx, ty + 7 * s, 17 * s); cx += 18 * s + ui.text(cx + 18 * s, ty + 7.5f * s, 14 * s, practice_ || c.whole(Resource(r)) >= t.cost[r] ? kDim : kBad, num(t.cost[r])) + 6 * s; }
+        for (size_t r = 0; r < kResources; r++) if (t.cost[r] && !kit) { ui.icon(IIce + int(r), cx, ty + 7 * s, 17 * s); cx += 18 * s + ui.text(cx + 18 * s, ty + 7.5f * s, 14 * s, practice_ || c.whole(Resource(r)) >= t.cost[r] ? kDim : kBad, num(t.cost[r])) + 6 * s; }
         ui.text(tx + 12 * s, ty + 27 * s, 13.5f * s, kDim, about);
         trayTop_ = ty;
     } else if (!hint.empty()) {

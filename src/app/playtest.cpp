@@ -1769,6 +1769,159 @@ void menuPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint
 }
 
 // Placing alone: what suits whom is seen and heard before the click, and practice has nothing else in it.
+// The supply ship from Earth: its card at dawn, orders, what comes, and the line in between. With one more match, for two.
+void windowPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
+    std::printf("The supply ship\n");
+    const auto change = [](GameData& d) { // short days, and everybody begins in the second age
+        d.window.fromAge = 0; for (auto& o : d.window.offers) o.age = 0;
+        for (auto& f : d.window.forecasts) f.age = 99;
+        d.window.forecasts[FMeteors].age = d.window.forecasts[FDust].age = 0; d.window.forecasts[FDust].amount = 20;
+        d.sky.dayTicks = 60 * kTicksPerSecond; d.sky.sunTicks = 40 * kTicksPerSecond; d.sky.startTicks = 12 * kTicksPerSecond; d.sky.firstStorm = d.sky.meteorFirst = 1 << 29;
+        d.window.each = 4;
+        BuildingType& l = d.buildings[0]; l.store = 1000; l.foodStore = 1000; l.oxygenStore = 2000; l.housing = 30; l.powerMake = 400;
+        d.colony.start = {600, 600, 600}; d.colony.startFood = 800; d.colony.startOxygen = 1500; d.colony.arriveTicks = 1 << 24;
+        for (BuildingType& t : d.buildings) if (t.id == "reactor") t.buildTicks = 40;
+    };
+    const std::string own = first.dir + "/home_window";
+    std::filesystem::remove_all(own); std::filesystem::create_directories(own + "/saves");
+    Game g(data, seed, 0, Game::Mode::Match, change, {0, 1, false, false, false});
+    g.resize(w, h, density); g.edgePan = false; g.showHelp = false; g.guideOn = g.shipStops = g.escMenu = true; g.folder = own; g.start(first.r); g.audio = &Player::ears();
+    Player p{&g, first.r, first.dir};
+    const Sim& sim = g.sim();
+    const auto offer = [&](Offer o) { g.render(first.r, false); return g.buttonPoint(int(Game::Offer0) + int(o)); };
+    p.frames(5);
+    p.check(g.dawnCard() && g.waits() && sim.window().number == 1, "Earth calls: the card opens and the game waits");
+    p.shot("60a_earth_calls");
+    u32 at = sim.tick(); p.frames(60);
+    p.check(sim.tick() == at && g.panelsApart(), "it goes on waiting, and nothing covers anything else");
+    p.check(offer(OReactor).x > 0 && offer(OSettlers).x > 0, "reactor kit and settlers are on offer");
+    const i64 food = sim.colony(0).food;
+    p.click(offer(OReactor)); p.frames(20);
+    p.check(!g.dawnCard() && sim.tick() > at && sim.colony(0).coming(OReactor) && sim.colony(0).food < food - 100 * kSupply, "one click orders it, pays, and the game goes on");
+    p.shot("60b_line");
+    p.check(g.buttonPoint(Game::WindowCard).x > 0 && g.panelsApart(), "one line says when the ship comes and what it brings");
+    p.click(g.buttonPoint(Game::WindowCard)); p.frames(10);
+    at = sim.tick(); p.frames(30);
+    p.check(g.dawnCard() && !g.waits() && sim.tick() > at, "a click on it opens the card again, without stopping the game"); p.shot("60c_changing");
+    p.click(offer(OSettlers)); p.frames(10);
+    p.check(sim.colony(0).coming(OSettlers) && !sim.colony(0).coming(OReactor), "another choice takes its place");
+    p.click(offer(OSettlers)); p.frames(10); p.check(!sim.colony(0).coming(OSettlers), "and can be taken back");
+    p.click(offer(OReactor)); p.frames(10);
+    p.tap(SDL_SCANCODE_ESCAPE); p.frames(3); p.check(!g.dawnCard() && g.screen() == Game::Screen::None, "Escape closes the card");
+    const Vec2i home = sim.buildings()[0].pos;
+    g.camera().lookAt(toMetres(home), 95, 0.55f);
+    p.check(p.wait(140, [&] { return sim.window().next - sim.tick() < 3 * kTicksPerSecond; }), "the days go by");
+    p.frames(6); p.check(g.supplyHere(), "the ship comes down before dawn"); p.shot("60d_coming_down");
+    p.wait(10, [&] { return g.waits(); }); p.frames(30);
+    p.check(g.waits() && sim.window().number == 2 && g.supplyHere() && sim.colony(0).kits[KReactor] == 1, "it lands, the game waits, and the kit is here"); p.shot("60e_landed");
+    p.check(g.panelsApart() && g.buttonPoint(Game::WindowStop).x > 0, "stopping here is offered");
+    g.refreshSaves(); p.check(listSaves(own + "/saves").size() == 1, "and the game has been saved");
+    p.click(g.buttonPoint(Game::WindowGo)); p.frames(20);
+    p.check(!g.waits(), "it goes on without an order too");
+    const u8 reactor = typeId(g, "reactor");
+    const auto stock = sim.colony(0).stock;
+    p.check(g.buttonPoint(reactor).x > 0, "the reactor stands in the row of buildings before its age"); p.move(g.buttonPoint(reactor)); p.frames(12); p.shot("60f_free_kit");
+    p.click(g.buttonPoint(reactor)); p.frames(5);
+    Vec2i spot{};
+    for (i32 r = 5; r < 14 && !spot.x; r++) for (i32 y = -r; y <= r && !spot.x; y++) for (i32 x = -r; x <= r; x++) {
+        const Vec2i q = sim.snap(reactor, {home.x + x * 4 * kMetre, home.y + y * 4 * kMetre});
+        if (glm::length(toMetres(q) - glm::vec2(g.supplyAt().x, g.supplyAt().z)) > 24 && sim.canPlace(0, reactor, q) == Placing::Ok) { spot = q; break; }
+    }
+    g.camera().lookAt(toMetres(spot) + glm::vec2(12, 0), 80, 0.55f); p.move({float(w) / density / 2, 200}); p.frames(60);
+    p.click(g.screenPoint(g.sitePoint(spot))); p.frames(10);
+    p.check(sim.buildings().back().type == reactor && !sim.colony(0).kits[KReactor] && sim.colony(0).stock[Metals] == stock[Metals], "it is placed without cost");
+    g.camera().lookAt(toMetres(home), 95, 0.55f);
+    p.wait(60, [&] { return sim.tick() - sim.window().from > 47 * u32(kTicksPerSecond); }); p.frames(2); p.shot("60g_leaving");
+    p.wait(12, [&] { return !g.supplyHere(); }); p.check(!g.supplyHere(), "the ship leaves again");
+    p.check(p.wait(60, [&] { return sim.window().struck; }), "the forecast comes true"); p.frames(30); p.shot("60h_forecast");
+    p.check(p.wait(140, [&] { return g.waits(); }) && sim.window().number == 3, "the next dawn"); p.frames(5); p.shot("60i_report");
+    p.click(g.buttonPoint(Game::WindowStop)); p.frames(20);
+    p.check(g.screen() == Game::Screen::Main, "save and stop goes to the main menu"); p.shot("60j_continue");
+    p.click(g.buttonPoint(Game::Continue)); p.frames(20);
+    p.check(g.playing() && !g.waits() && sim.window().number == 3, "and from there it goes on"); p.shot("60k_goes_on");
+    first.checks += p.checks; first.failures += p.failures;
+
+    { // The fullest card there can be, in a small window: six offers, two forecasts, two orders. And seedlings from Earth
+        Game t(data, seed, 0, Game::Mode::Match, [&](GameData& d) {
+            change(d); d.window.twoAge = d.window.roomAge = 0; d.window.twoPct = 100; d.window.each = 6; d.sky.dayTicks = 24 * kTicksPerSecond; d.sky.sunTicks = 16 * kTicksPerSecond; d.sky.startTicks = 4 * kTicksPerSecond;
+            d.window.forecasts[FDust].amount = 5; d.climate.at[SMoss] = 0; // a lab, and warm enough for moss
+            for (BuildingType& b : d.buildings) if (b.lab) { b.age = 0; b.buildTicks = 20; }
+        }, {0, 1, false, false, false});
+        const float sw = 1280, sh = 720;
+        t.resize(uint32_t(sw * density), uint32_t(sh * density), density); t.edgePan = false; t.showHelp = false; t.guideOn = t.shipStops = true; t.start(first.r);
+        Player m{&t, first.r, first.dir};
+        const auto pick = [&](Offer o) { t.render(first.r, false); m.click(t.buttonPoint(int(Game::Offer0) + int(o))); m.frames(8); };
+        m.frames(5); pick(OSeeds); if (!t.dawnCard()) { t.render(first.r, false); m.click(t.buttonPoint(Game::WindowCard)); m.frames(5); }
+        pick(OSettlers);
+        m.check(t.sim().colony(0).coming(OSeeds) && t.sim().colony(0).coming(OSettlers), "from the City age on the ship takes two orders");
+        m.check(m.wait(90, [&] { return t.waits() && t.sim().window().number == 2; }) && t.sim().colony(0).kits[KSeeds] > 0, "seedlings have come");
+        if (const u8 lab = typeId(t, "lab"); true) { // so that guest scientists are of use too
+            Command c; c.type = CommandType::Place; c.building = lab; const Vec2i o = t.sim().buildings()[0].pos;
+            for (const Unit& u : t.sim().units()) c.units.push_back(u.id);
+            for (i32 q = 5; q < 14 && !c.target.x; q++) for (i32 x = -q; x <= q; x++) if (const Vec2i z = t.sim().snap(lab, {o.x + x * 4 * kMetre, o.y + q * 4 * kMetre}); t.sim().canPlace(0, lab, z) == Placing::Ok) { c.target = z; break; }
+            t.render(first.r, false); m.click(t.buttonPoint(Game::WindowGo)); m.frames(5); t.issue(c);
+        }
+        const i32 free = t.sim().colony(0).kits[KSeeds];
+        t.camera().lookAt(toMetres(t.sim().buildings()[0].pos), 90, 0.55f); m.frames(5); m.tap(SDL_SCANCODE_V); m.move({500, 300}); m.frames(5);
+        const i32 ice = t.sim().colony(0).whole(Ice);
+        m.button({480, 240}, SDL_BUTTON_LEFT, true); m.move({560, 330}); m.frames(5); m.shot("60n_free_seedlings"); m.button({560, 330}, SDL_BUTTON_LEFT, false); m.frames(20);
+        const i32 left = t.sim().colony(0).kits[KSeeds]; int squares = 0; for (const Plant& q : t.sim().plants()) squares += q.kind != 0;
+        std::printf("          %d squares, %d seedlings left, ice %d then %d\n", squares, left, ice, t.sim().colony(0).whole(Ice));
+        m.check(squares >= 5 && squares <= free && left == free - squares && t.sim().colony(0).whole(Ice) >= ice - 5, "they are planted without cost");
+        m.tap(SDL_SCANCODE_ESCAPE);
+        m.check(m.wait(90, [&] { return t.waits() && t.sim().window().number == 3; }), "the third ship");
+        m.frames(3); m.shot("60m_fullest_card");
+        m.check(t.panelsApart() && t.buttonPoint(Game::WindowGo).y > 0 && t.buttonPoint(Game::WindowGo).y < sh, "the fullest card fits into a small window");
+        m.click(t.buttonPoint(Game::WindowGo)); m.frames(10); m.shot("60o_small_line"); m.check(t.panelsApart(), "and so does the line");
+        first.checks += m.checks; first.failures += m.failures;
+    }
+
+    { // A new chapter and the first call at once: first one card, then the other
+        Game t(data, seed, 0, Game::Mode::Match, [&](GameData& d) { change(d); d.window.fromAge = 1; for (auto& x : d.ages) { x.ticks = 20; x.people = x.buildings = x.techs = 0; } }, {0, 1, false, false, false});
+        t.resize(w, h, density); t.edgePan = false; t.showHelp = false; t.guideOn = t.shipStops = true; t.start(first.r);
+        Player m{&t, first.r, first.dir};
+        m.frames(20); m.check(!t.dawnCard() && !t.sim().window().number, "no ship in the first chapter");
+        Command c; c.type = CommandType::Advance; t.issue(c);
+        m.check(m.wait(20, [&] { return t.dawnCard(); }) && !t.chapterCard().empty() && t.waits(), "with the second chapter Earth calls");
+        t.render(first.r, false); m.check(t.buttonPoint(Game::WindowGo).x <= 0 && t.panelsApart(), "first the card of the chapter"); m.shot("60p_chapter_first");
+        m.click(t.buttonPoint(151)); m.frames(3); t.render(first.r, false);
+        m.check(t.buttonPoint(Game::WindowGo).x > 0 && t.panelsApart(), "then that of the ship"); m.shot("60q_then_ship");
+        m.tap(SDL_SCANCODE_ESCAPE); m.frames(3); m.check(!t.dawnCard() && !t.waits(), "and then the game goes on");
+        first.checks += m.checks; first.failures += m.failures;
+    }
+
+    // Two people: nobody has to wait
+    std::unique_ptr<Game> two[2]; std::vector<Player> q;
+    for (int i = 0; i < 2; i++) {
+        two[i] = std::make_unique<Game>(data, seed, 0, Game::Mode::Match, change, Game::Setup{1, 1, false, false, true, seed});
+        two[i]->resize(w, h, density); two[i]->edgePan = false; two[i]->showHelp = false; two[i]->guideOn = two[i]->shipStops = true; two[i]->start(first.r); two[i]->netHere = true; two[i]->settings.name = i ? "Bob" : "Ann";
+        q.push_back({two[i].get(), first.r, first.dir});
+    }
+    Game &a = *two[0], &b = *two[1];
+    std::map<u32, u64> seen; bool same = true; int compared = 0;
+    const auto both = [&](float seconds, const std::function<bool()>& done) {
+        for (int i = 0; i < int(seconds * 60); i++) {
+            a.update(1.f / 60); if (a.playing()) seen[a.sim().tick()] = a.sim().hash();
+            b.update(1.f / 60);
+            if (const auto it = seen.find(b.sim().tick()); b.playing() && it != seen.end()) { compared++; same = same && it->second == b.sim().hash(); }
+            if (done()) return true;
+            SDL_Delay(1);
+        }
+        return done();
+    };
+    a.host(0, true); b.join("127.0.0.1:" + std::to_string(a.port()));
+    both(10, [&] { return a.net()->people().size() == 2; });
+    a.render(first.r, false); q[0].click(a.buttonPoint(514));
+    q[0].check(both(30, [&] { return a.playing() && b.playing() && b.sim().window().number == 1 && b.dawnCard(); }), "two people: the card opens for both");
+    const u32 then = b.sim().tick(); both(1, [] { return false; });
+    q[0].check(a.playing() && b.sim().tick() > then && !a.waits() && !b.waits(), "and the game goes on meanwhile");
+    b.render(first.r, false); q[1].click(b.buttonPoint(int(Game::Offer0) + OSettlers));
+    q[1].check(both(5, [&] { return a.sim().colony(1).coming(OSettlers); }) && !a.sim().colony(0).ordered[0], "Bob's order is Bob's alone");
+    b.render(first.r, false); q[1].shot("60l_together"); q[1].check(b.panelsApart(), "with the card at the side");
+    q[0].check(same && compared > 20, "both computers agree in " + std::to_string(compared) + " steps");
+    for (const Player& x : q) { first.checks += x.checks; first.failures += x.failures; }
+}
+
 void placingPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
     std::printf("Neighbours and practice\n");
     using S = Game::Screen;
@@ -2346,6 +2499,13 @@ int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string
         r.shutdown();
         return p.failures ? 1 : 0;
     }
+    if (seed == 780) { // --seed 780: only the supply ship
+        Player::ears().load(assets + "/sounds");
+        windowPart(p, data, 1, w, h, density);
+        std::printf("Supply ship: %d checks, %d failed\n", p.checks, p.failures);
+        r.shutdown();
+        return p.failures ? 1 : 0;
+    }
     if (seed == 777) { // --seed 777: only the interface
         Player::ears().load(assets + "/sounds");
         spacePart(p, data, 1);
@@ -2467,6 +2627,7 @@ int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string
     matchPart(p, data, seed, w, h, density);
     menuPart(p, data, seed, w, h, density);
     placingPart(p, data, 1, w, h, density);
+    windowPart(p, data, 1, w, h, density);
     voyagePart(p, data, seed, w, h, density);
     landingPart(p, data, seed, w, h, density);
     sharedPart(p, data, seed, w, h, density);

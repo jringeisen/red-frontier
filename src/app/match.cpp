@@ -25,6 +25,7 @@ void Game::restart(Sim s, const Bytes* view) {
     city_.forget(); residents_.clear(); streetsFor_ = 0; roads_.clear(); roadsFor_ = 0; fleets_.clear(); fleetsFor_ = 0; flights_.clear(); flightsFor_ = 0; shown_.clear(); depositSeen_.clear(); baseHeight_.clear(); pipes_.clear(); pipesFor_ = 0;
     building_ = deposit_ = hoverBuilding_ = hoverDeposit_ = warned_ = 0;
     placing_ = turn_ = 0; info_ = 0; keys2_ = progress_ = mapDrag_ = leftDown_ = dragging_ = false;
+    supply_ = {}; closeDawn();
     glows_.clear(); fits_.clear(); fitsKnown_ = false; fit_ = {}; if (!sim_.isMatch()) fogPixels_.clear();
     acc_ = stormShown_ = 0; fogSnap_ = clearTracks_ = true; toastAge_ = 99; sinceSave_ = 0; savedAt_ = sim_.tick(); behind_.clear();
     typing_ = 0; screen_ = Screen::None; clearMars(); flight_.reset(); voyage_.reset(); arriving_ = 0;

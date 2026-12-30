@@ -121,7 +121,8 @@ Vec2i Sim::snap(u8 type, Vec2i p) const {
 Placing Sim::canPlace(u8 player, u8 type, Vec2i want) const { return canPlace(player, type, want, false); }
 Placing Sim::canPlace(u8 player, u8 type, Vec2i want, bool quick, i32 turn) const {
     const BuildingType& t = data_.buildings[type];
-    if (t.age > colonies_[player].age) return Placing::Locked;
+    const bool kit = kitFor(player, type);
+    if (t.age > colonies_[player].age && !kit) return Placing::Locked;
     if (t.terraform && breathable()) return Placing::AirDone;
     if (t.airport) for (const Building& o : buildings_) if (o.owner == player && typeOf(o).airport) return Placing::OneAirport;
     if (t.launch && launchSite(player)) return Placing::OneSite;
@@ -159,7 +160,7 @@ Placing Sim::canPlace(u8 player, u8 type, Vec2i want, bool quick, i32 turn) cons
     bool first = true, near = false;
     for (const Building& o : buildings_) if (o.owner == player) { first = false; near = near || dist(o.pos, p) <= data_.colony.pipeRange; }
     if (!first && !near) return Placing::TooFar;
-    if (!first && !sandbox_) for (size_t r = 0; r < kResources; r++) if (colonies_[player].stock[r] < t.cost[r] * kSupply) return static_cast<Placing>(static_cast<size_t>(Placing::Ice) + r);
+    if (!first && !sandbox_ && !kit) for (size_t r = 0; r < kResources; r++) if (colonies_[player].stock[r] < t.cost[r] * kSupply) return static_cast<Placing>(static_cast<size_t>(Placing::Ice) + r);
     if (quick) return Placing::Ok;
     // Must not cut a part of the map off. Only the plot and its margin may stop being drivable.
     // A building closes ground at most 4 cells around it, so an open ring further out means
@@ -258,6 +259,7 @@ void Sim::executeColony(const Command& c, const std::vector<size_t>& who) {
         if (const Building* b = findBuilding(c.object); b && b->owner == c.player && c.building < kResources) for (Airfield& f : airfields_) if (f.building == b->id) f.cargo = c.building;
         return;
     }
+    if (c.type == CommandType::Order) { orderOffer(c.player, c.building); return; }
     if (c.type == CommandType::Ship && c.building == 2) { launch(c.player); return; }
     if (c.type == CommandType::Ship) { colonies_[c.player].shipRest = c.building ? 1 : 0; return; }
     if (c.type == CommandType::Advance) {
@@ -305,8 +307,11 @@ void Sim::executeColony(const Command& c, const std::vector<size_t>& who) {
         if (c.building == 0 || c.building >= data_.buildings.size()) return;
         const Placing ok = canPlace(c.player, c.building, c.target, false, c.turn & 3);
         if (ok != Placing::Ok) { tell(EventType::Refused, c.player, 0, static_cast<u8>(ok)); return; }
-        if (!sandbox_) for (size_t r = 0; r < kResources; r++) colonies_[c.player].stock[r] -= data_.buildings[c.building].cost[r] * kSupply;
+        const bool kit = kitFor(c.player, c.building);
+        if (kit) colonies_[c.player].kits[KReactor]--;
+        else if (!sandbox_) pay(c.player, data_.buildings[c.building].cost);
         addBuilding(c.player, c.building, snap(c.building, c.target), c.turn, sandbox_);
+        buildings_.back().kit = kit;
         const u32 id = buildings_.back().id;
         if (!sandbox_) for (size_t i : who) if (!flies(units_[i])) giveBuild(units_[i], id);
     } else if (c.type == CommandType::Demolish) {
@@ -314,7 +319,8 @@ void Sim::executeColony(const Command& c, const std::vector<size_t>& who) {
         if (!b || b->owner != c.player || b->type == 0) return;
         Colony& col = colonies_[c.player];
         // All of it back while nothing was built yet, half afterwards
-        for (size_t r = 0; r < kResources; r++) col.stock[r] += typeOf(*b).cost[r] * kSupply / (b->progress ? 2 : 1) + unitCost(typeOf(*b))[r] * kSupply * b->queue; // rovers on order in full
+        if (b->kit && !b->progress && !b->done) col.kits[KReactor]++; // packed up again
+        for (size_t r = 0; r < kResources; r++) col.stock[r] += (b->kit ? 0 : typeOf(*b).cost[r] * kSupply / (b->progress ? 2 : 1)) + unitCost(typeOf(*b))[r] * kSupply * b->queue; // rovers on order in full
         for (Deposit& d : deposits_) if (d.extractor == b->id) d.extractor = 0;
         const u32 id = b->id;
         buildings_.erase(buildings_.begin() + (b - buildings_.data()));
@@ -564,7 +570,8 @@ void Sim::stepEconomy(Colony& c, u8 player) {
     c.capacity = c.oxygenCapacity = c.housing = c.crew = c.powerMake = c.powerUse = c.oxygenMake = 0;
     c.perks = {};
     for (size_t i = 0; i < data_.techs.size(); i++) if (c.has(i)) c.perks[data_.techs[i].effect] += data_.techs[i].percent;
-    const i32 stormPct = sunPercent(c);
+    if (c.crews) c.perks[PSeals] += 1;
+    const i32 stormPct = sunPercent(c), heat = heatPct(), farms = brings(FHarvest) ? data_.window.forecasts[FHarvest].amount : 100;
     i64 solar = 0;
     const bool dark = night(), airDone = breathable(), planes = airportOf(player);
     for (const Building& b : buildings_) if (b.owner == player && b.done && b.linked) {
@@ -608,7 +615,7 @@ void Sim::stepEconomy(Colony& c, u8 player) {
         else if (!input) b.running = Running::NoInput;
         else if (t.use[Regolith] && c.stock[Regolith] < saveSoil * kSupply + more(Running::Saving)) b.running = Running::Saving;
         else if ((t.oxygenMake || t.foodMake) && c.stock[Ice] < data_.colony.saveIce * kSupply + more(Running::Saving) && (breathable() || c.oxygen > i64(c.people) * data_.colony.oxygenUse * reserve * kSupply / 2) && c.food >= i64(c.people) * data_.colony.foodUse * reserve * kSupply / 2) b.running = Running::Saving;
-        else { c.powerUse += t.powerUse + (dark ? t.heat : 0); c.arrivePct += t.arrivePct; }
+        else { c.powerUse += t.powerUse + (dark ? t.heat * heat / 100 : 0); c.arrivePct += t.arrivePct; }
         if (b.running == Running::Working) { c.taught += t.teach; c.cared += t.care; }
         if (b.running != Running::NoInput) { kinds[t.orchard()] += t.foodMake * (100 + c.perks[PFood]) / 100 * (100 + b.fit) / 100; kinds[2] += boats * data_.colony.boatFood; }
     }
@@ -640,7 +647,7 @@ void Sim::stepEconomy(Colony& c, u8 player) {
         }
         breathe(c, t, speed);
         if (const Harbour* h = t.harbour && !boatsIn() ? harbour(b.id) : nullptr) { const i64 made = i64(h->boats) * data_.colony.boatFood * speed; c.food = std::min(std::max(c.food, c.foodCapacity * kSupply), c.food + made); c.foodMake += static_cast<i32>(made / 1000); }
-        if (t.foodMake) { const i64 made = t.foodMake * speed * (100 + c.perks[PFood]) / 100 * (100 + b.fit) / 100; c.food = std::min(std::max(c.food, c.foodCapacity * kSupply), c.food + made); c.foodMake += static_cast<i32>(made / 1000); }
+        if (t.foodMake) { const i64 made = t.foodMake * speed * (100 + c.perks[PFood]) / 100 * (100 + b.fit) / 100 * farms / 100; c.food = std::min(std::max(c.food, c.foodCapacity * kSupply), c.food + made); c.foodMake += static_cast<i32>(made / 1000); }
         if (t.oxygenMake) { const i64 made = t.oxygenMake * speed * (100 + b.fit) / 100; c.oxygen = std::min(std::max(c.oxygen, c.oxygenCapacity * kSupply), c.oxygen + made); c.oxygenMake += static_cast<i32>(made / 1000); }
     }
     stepLeaves(c, player);
@@ -663,6 +670,7 @@ void Sim::stepEconomy(Colony& c, u8 player) {
 void Sim::stepColony() {
     stepClimate();
     stepWater();
+    stepWindow();
     stepWeather();
     if (meteors()) stepMeteors();
     stepDrones();
@@ -679,7 +687,7 @@ void Sim::stepColony() {
             if (met[n] || !c.people) { c.lack[n] = 0; continue; }
             if (!c.lack[n]) tell(EventType::Lacking, player, 0, static_cast<u8>(n));
             c.lack[n]++;
-            if (c.lack[n] >= p.grace[n] && (c.lack[n] - p.grace[n]) % p.lossTicks == 0) { c.people--; tell(EventType::Lost, player, 0, static_cast<u8>(n)); }
+            if (c.lack[n] >= p.grace[n] && (c.lack[n] - p.grace[n]) % p.lossTicks == 0) { c.people--; c.before.lost++; tell(EventType::Lost, player, 0, static_cast<u8>(n)); }
         }
         // Newcomers need a free bed, a safe reserve of oxygen (or air outside) and something to eat. If everyone is
         // lost, a relief crew comes with its own supplies, so a colony can always recover.
@@ -738,8 +746,10 @@ void Sim::stepMeteors() {
         const u8 whose = static_cast<u8>(r.range(0, static_cast<i32>(colonies_.size()) - 1));
         for (const Building& b : buildings_) if (b.owner == whose && b.type != 0) near.push_back(b.pos);
         if (near.empty()) near = homes;
-        const Vec2i by = near.empty() ? terrain_.start() : near[static_cast<size_t>(r.range(0, static_cast<i32>(near.size()) - 1))];
-        const i32 off = 2 * k.meteorRadius, edge = kWorldSize - 20 * kMetre;
+        Vec2i by = near.empty() ? terrain_.start() : near[static_cast<size_t>(r.range(0, static_cast<i32>(near.size()) - 1))];
+        const Vec2i dense = window_.shower ? crowded(whose, r.range(0, 99)) : Vec2i{-1, -1}; // a shower finds where buildings stand closest
+        const i32 off = dense.x >= 0 ? k.meteorRadius / 2 : 2 * k.meteorRadius, edge = kWorldSize - 20 * kMetre;
+        if (dense.x >= 0) by = dense;
         meteor_.where = {std::clamp(by.x + r.range(-off, off), 20 * kMetre, edge), std::clamp(by.y + r.range(-off, off), 20 * kMetre, edge)};
         tell(EventType::MeteorSoon, kNobody);
     } else if (tick_ == meteor_.at) {
@@ -754,6 +764,7 @@ void Sim::stepMeteors() {
             b.done = false; b.hurt = true;
             b.running = Running::Site; // nothing goes on in it until it is repaired
             b.progress = t.buildTicks * (100 - k.meteorDamage);
+            colonies_[b.owner].before.hurt++;
             tell(EventType::Damaged, b.owner, b.id);
         }
         stepBeside(); // nobody has anything of a ruin
@@ -761,6 +772,7 @@ void Sim::stepMeteors() {
         tell(EventType::MeteorFell, kNobody);
         const i32 share = static_cast<i32>(colonies_.size());
         meteor_.at = tick_ + static_cast<u32>(std::max(r.range(k.meteorGapMin, k.meteorGapMax) / share, 2 * k.meteorWarning)); // where stays, for the picture
+        if (window_.shower && --window_.shower) meteor_.at = tick_ + static_cast<u32>(k.meteorWarning * 3 / 2);
     } else return;
     meteor_.rng = r.state;
 }
@@ -840,7 +852,7 @@ void Sim::stepProgress(Colony& c, u8 player) {
         if (b.owner != player || b.running != Running::Working) continue;
         const BuildingType& t = typeOf(b);
         if (t.lab && c.tech >= 0) {
-            c.techDone += c.speed;
+            c.techDone += c.guests ? c.speed * data_.window.offers[OGuests].amount / 100 : c.speed;
             if (c.techDone >= data_.techs[static_cast<size_t>(c.tech)].ticks * 1000) {
                 c.techs |= u32(1) << c.tech;
                 tell(EventType::TechDone, player, static_cast<u32>(c.tech));
@@ -910,9 +922,10 @@ void Sim::hashColony(Hasher& h) const {
     hashRoads(h);
     hashAirports(h);
     hashShip(h);
+    hashWindow(h);
     h.add(nextBuilding_ | u64(sandbox_) << 32);
     for (const Building& b : buildings_) {
-        h.add(u64(b.id) | u64(b.owner) << 32 | u64(b.type) << 40 | u64(b.turn) << 48 | u64(b.done) << 56 | u64(b.linked) << 57 | u64(b.hurt) << 58);
+        h.add(u64(b.id) | u64(b.owner) << 32 | u64(b.type) << 40 | u64(b.turn) << 48 | u64(b.done) << 56 | u64(b.linked) << 57 | u64(b.hurt) << 58 | u64(b.kit) << 59);
         h.add(u64(b.pipeTo) | u64(b.deposit) << 32);
         h.add(b.pos.x); h.add(b.pos.y); h.add(b.progress); h.add(b.queue); h.add(b.timer);
     }

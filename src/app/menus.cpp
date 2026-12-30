@@ -69,7 +69,7 @@ bool Game::saveGame(SaveKind kind) {
     try {
         SaveFile f;
         const Colony& c = sim_.colony(me_);
-        f.info = {kind, nowMs(), sim_.seed(), sim_.tick(), u8(sim_.players()), c.people, sim_.data().ages[c.age].name, {}};
+        f.info = {kind, nowMs(), sim_.seed(), sim_.tick(), u8(sim_.players()), c.people, savedAge(), {}};
         f.rules = sim_.data().digest(false);
         f.sim = sim_.save(); f.view = writeView();
         writeSave(savePath(folder + "/saves", kind, f.info.when), f);
@@ -312,7 +312,8 @@ void Game::drawMenu(UiCanvas& ui) {
         ui.text(x + in, y + 68 * s, 15 * s, kDim, "Build a colony on Mars");
         drawSpeaker(ui, x + w - in - 10 * s, y + 42 * s, s);
         const bool any = !folder.empty();
-        const struct { const char* t; int a; } rows[] = {{"Continue", Continue}, {"New game", NewGame}, {"Play with others", SharedGame}, {"Practice placing", Practice}, {"Load game", LoadList}, {"Settings", OpenSettings}, {"Quit", Leave}};
+        const size_t comma = saves_.empty() ? std::string::npos : saves_[0].age.find(','); // "City, window 5, cold spell"
+        const struct { std::string t; int a; } rows[] = {{comma == std::string::npos ? "Continue" : "Continue: " + saves_[0].age.substr(comma + 2), Continue}, {"New game", NewGame}, {"Play with others", SharedGame}, {"Practice placing", Practice}, {"Load game", LoadList}, {"Settings", OpenSettings}, {"Quit", Leave}};
         for (int i = 0; i < 7; i++) menuButton(ui, {x + in, y + (106 + float(i) * 48) * s, full, 40 * s}, rows[i].t, rows[i].a, any ? i == 0 && !saves_.empty() : i == 1, 17 * s, i != 0 || !saves_.empty());
         if (!note_.empty()) ui.text(x + in, y + 448 * s, 13.5f * s, kWarn, note_);
         else {
@@ -342,7 +343,7 @@ void Game::drawMenu(UiCanvas& ui) {
                 continue;
             }
             buttons_.push_back({r, Slot + i});
-            ui.text(r.x + 12 * s, r.y + 4 * s, 16 * s, kText, "Map " + num(i64(f.seed)) + ", " + f.age + " age");
+            ui.text(r.x + 12 * s, r.y + 4 * s, 16 * s, kText, "Map " + num(i64(f.seed)) + ", " + f.age.substr(0, f.age.find(',')) + " age");
             ui.text(r.x + 12 * s, r.y + 24 * s, 13 * s, kDim, num(f.tick / (60 * kTicksPerSecond)) + " min played, " + num(f.people) + " people, " + (f.team ? num(f.players) + " settlements together" : f.players > 1 ? num(f.players) + " colonies" : "one colony"));
             const std::string when = dateText(f.when), kind = f.kind == SaveKind::Automatic ? "Automatic" : f.kind == SaveKind::Quick ? "Quick save (F5)" : "";
             ui.text(r.x + r.w - 12 * s - ui.textWidth(14 * s, when), r.y + (kind.empty() ? 13 : 5) * s, 14 * s, kText, when);

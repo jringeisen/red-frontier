@@ -135,6 +135,8 @@ void Game::handle(const SDL_Event& e) {
         if (k == SDL_SCANCODE_ESCAPE) {
             if (placing_ || planting_ || keys2_) placing_ = planting_ = 0, keys2_ = stroke_ = false;
             else if (info_) info_ = 0;
+            else if (dawn_ && !card_.title.empty()) card_ = {};
+            else if (dawn_) closeDawn();
             else if (progress_) progress_ = false;
             else if (escMenu && sel_.ids().empty() && !building_ && !deposit_) press(OpenMenu);
             else { sel_.clear(); building_ = deposit_ = 0; }
@@ -299,6 +301,7 @@ void Game::update(float dt) {
     updateViews(dt);
     updateDust(dt);
     updateMeteors(dt);
+    updateSupply(dt);
     for (auto& m : markers_) m.age += dt;
     std::erase_if(markers_, [](const Marker& m) { return m.age > 0.9f; });
     sel_.prune(sim_);
@@ -448,7 +451,7 @@ void Game::render(Renderer& r, bool present) {
     drawLiving(r);
     if (voyage_ && !overCity()) { drawMeteors(r); drawVoyage(r); }
     else if (flight_) { drawBase(r); drawFlight(r); drawMeteors(r); }
-    else if (sim_.hasColony()) { drawTown(r); drawBase(r); drawPlanting(r); drawCrews(r); drawResidents(r); drawBoats(r); drawPlanes(r); drawLaunch(r); drawDrones(r); drawSites(r); drawMeteors(r); if (voyage_) drawVoyage(r); }
+    else if (sim_.hasColony()) { drawTown(r); drawBase(r); drawPlanting(r); drawCrews(r); drawResidents(r); drawBoats(r); drawPlanes(r); drawLaunch(r); drawSupply(r); drawDrones(r); drawSites(r); drawMeteors(r); if (voyage_) drawVoyage(r); }
     if (air_.lamps > 0 && !away()) drawLamps(r);
     if (!away()) for (size_t i = 0; i < views_.size(); i++) {
         const View& v = views_[i];
@@ -486,7 +489,7 @@ void Game::buildUi(UiCanvas& ui, const RenderStats& st) {
     if (!playing_) { drawScreen(ui); return; } // nothing else yet
     const float top = sim_.hasColony() ? barHeight() : 0; // height of the supplies bar
     if (sim_.hasColony()) buildBaseUi(ui);
-    if (sim_.isMatch() && !(progress_ && !mapWide())) { drawMap(ui); if (mapWide() || (!showHelp && !info_)) drawScores(ui); }
+    if (sim_.isMatch() && !((progress_ || dawnShown()) && !mapWide())) { drawMap(ui); if (mapWide() || (!showHelp && !info_)) drawScores(ui); }
     if (leftDown_ && dragging_) {
         const glm::vec2 a = glm::min(press_, mouse_), b = glm::max(press_, mouse_);
         ui.rect(a.x, a.y, b.x - a.x, b.y - a.y, rgba(0x7dffd0, 0.10f));
@@ -494,7 +497,7 @@ void Game::buildUi(UiCanvas& ui, const RenderStats& st) {
     }
     // Selected units
     // In a small window the ages panel needs this corner too
-    const bool covered = progress_ && progressRect_.x < pad + 300 * s && progressRect_.y + progressRect_.h > size_.y - pad - 118 * s;
+    const bool covered = (dawnShown() && dawnBottom_ > size_.y - pad - cardRoom()) || (progress_ && progressRect_.x < pad + 300 * s && progressRect_.y + progressRect_.h > size_.y - pad - 118 * s);
     const float card = covered ? 1 : sim_.hasColony() ? drawSiteCard(ui) : 0;
     const auto& ids = sel_.ids();
     std::string title, sub; // nothing selected: nothing to say, and more to see

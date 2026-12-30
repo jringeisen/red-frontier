@@ -226,7 +226,7 @@ int main(int argc, char** argv) {
             CHECK(yearOf(s) == kFirstYear && chapterOf(s, 0) == 0);
             CHECK(nextGoal(goalsOf(s, 0, {false, false})) == 0); CHECK(nextGoal(goalsOf(s, 0, {true, false})) == 1); CHECK(nextGoal(goalsOf(s, 0, {true, true})) == 2);
             int chapter = 0, year = kFirstYear; std::set<int> seen;
-            for (int half = 0; half < 180 && !(chapter == 4 && nextGoal(goalsOf(s, 0)) < 0); half++) {
+            for (int half = 0; half < 170 && !(chapter == 4 && nextGoal(goalsOf(s, 0)) < 0); half++) {
                 for (int i = 0; i < 30 * kTicksPerSecond; i++) s.step();
                 (void)s.takeEvents();
                 const u64 before = s.hash();

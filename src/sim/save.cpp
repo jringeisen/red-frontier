@@ -34,6 +34,11 @@ template <class A> static void list(A& a, GameData& d, bool numbers) { // what a
     for (i32* v : {&q.lakes, &q.steps, &q.lakeMin, &q.lakeMax, &q.minDepth, &q.apart, &q.landPct, &q.cutOffPct, &q.rivers, &q.riverMin, &q.widthMin, &q.widthMax, &q.maxCut}) a(*v);
     rest(q.full, q.fordPct, q.landerDry, q.depositDry, q.siteDry, q.pumpReach);
     for (PlantType& t : k.plants) rest(t.growTicks, t.spreadTicks, t.share, t.air, t.oxygen, t.cost);
+    const WindowParams& p = d.window;
+    for (i32 v : {p.days, p.fromAge, p.each, p.twoAge, p.twoPct, p.roomAge}) rest(v);
+    for (i32 v : p.pricePct) rest(v);
+    for (const ForecastType& t : p.forecasts) { i32 x = t.age, y = t.amount; rest(x, y); }
+    for (OfferType& t : d.window.offers) rest(t.age, t.amount, t.more, t.price, t.pay, t.building);
     rest(s.meteorFirst, s.meteorGapMin, s.meteorGapMax, s.meteorWarning, s.meteorRadius, s.meteorDamage);
 }
 u64 GameData::digest(bool numbers) const { Writer w; GameData copy = *this; list(w, copy, numbers); return digestOf(w.out); }
@@ -104,7 +109,7 @@ template <class A> void Sim::archiveAll(A& a) {
         b(u.grounded); b(u.rest);
     });
     each(a, pending_, 20000, [](A& b, Command& c) { archive(b, c); });
-    each(a, buildings_, 20000, [](A& b, Building& o) { archive(b, o); });
+    each(a, buildings_, 20000, [&](A& b, Building& o) { archive(b, o); if (version >= 12) b(o.kit); });
     each(a, deposits_, 20000, [](A& b, Deposit& d) { b(d.id); b(d.kind); b(d.pos); b(d.amount); b(d.full); b(d.extractor); });
     each(a, colonies_, 4, [&](A& b, Colony& c) {
         b(c.stock); b(c.oxygen); b(c.people); b(c.food); b(c.energy); b(c.lack); b(c.arriving); b(c.age); b(c.advancing); b(c.techs); b(c.tech); b(c.techDone);
@@ -114,6 +119,10 @@ template <class A> void Sim::archiveAll(A& a) {
         for (size_t i = 0; i < (version == 4 ? 10 : c.perks.size()); i++) b(c.perks[i]); // version 4: there were ten
         if (version >= 10) { b(c.given); b(c.sent); b(c.boarding); b(c.shipRest); }
         if (version >= 11) b(c.gone);
+        if (version >= 12) {
+            b(c.offers); b(c.ordered); b(c.paid); b(c.kits); b(c.crews); b(c.guests); b(c.window);
+            for (Report* r : {&c.report, &c.before}) { b(r->came); b(r->amount); b(r->people); b(r->buildings); b(r->lost); b(r->hurt); }
+        }
     });
     each(a, sites_, 99, [](A& b, KeySite& s) { b(s.pos); b(s.owner); b(s.claimant); b(s.claim); });
     each(a, sight_, 4, [](A& b, std::vector<u8>& s) { // long runs of the same value: count, value
@@ -124,6 +133,7 @@ template <class A> void Sim::archiveAll(A& a) {
     });
     each(a, brains_, 4, [](A& b, Brain& k) { b(k.player); b(k.level); b(k.step); b(k.wait); b(k.scouted); b(k.sent); b(k.rng); b(k.full); });
     a(result_.how); a(result_.winner); a(result_.tick);
+    if (version >= 12) { Window& w = window_; a(w.number); a(w.from); a(w.next); a(w.forecast); a(w.struck); a(w.shower); a(w.rng); }
     if (version >= 6) each(a, harbours_, 20000, [](A& b, Harbour& h) { b(h.building); b(h.lake); b(h.boats); });
     if (version >= 7) {
         std::vector<std::pair<u16, u8>> laid;     // square, whose
@@ -181,7 +191,11 @@ void Sim::checkLoaded(const std::vector<i32>& goals) const {
         must(w.job != Job::Gather || w.deposit || w.phase == Phase::Home || w.phase == Phase::Unload);
         last = u.id;
     }
+    must(window_.forecast[0] < kForecasts && window_.forecast[1] < kForecasts && window_.from <= tick_ && (!window_.number || (window_.next >= tick_ && window_.next - tick_ < 1000000)));
     for (const Colony& c : colonies_) {
+        for (u8 o : c.offers) must(o <= kOffers);
+        for (size_t i = 0; i < 2; i++) must(c.ordered[i] <= kOffers && c.report.came[i] <= kOffers && c.paid[i] >= 0 && c.paid[i] <= 1000000);
+        must(c.window <= window_.number);
         must(c.age < std::max<size_t>(1, data_.ages.size()) && c.tech >= -1 && c.tech < static_cast<i32>(data_.techs.size()) && (data_.techs.size() >= 32 || !(c.techs >> data_.techs.size())));
         // Keep the people and research bonuses within sane limits, so the economy maths cannot overflow.
         must(c.people >= 0 && c.people <= 1000000 && c.advancing >= 0 && c.arriving >= 0 && c.arriving <= data_.colony.arriveTicks * 100 * std::max(1, data_.colony.flightSeats + 1) + 100000);

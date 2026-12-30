@@ -66,7 +66,7 @@ void Sim::think(Brain& b) {
         if (o.type) steady += t.powerMake;
         store += t.store; housing += homesIn(o);
         if (open && t.terraform && o.type) continue; // shut down for good
-        use += t.powerUse; heat += t.heat; crew += t.crew;
+        use += t.powerUse; heat += t.heat * (foretold(FCold) ? data_.window.forecasts[FCold].amount : 100) / 100; crew += t.crew;
         iceUse += t.use[Ice]; iceMake += t.make[Ice];
         teach += t.teach; care += t.care;
         if (t.dropOff) drops.push_back(o.pos);
@@ -92,7 +92,8 @@ void Sim::think(Brain& b) {
 
     // ---- what to build next --------------------------------------------------------
     i32 want = -1;
-    const auto allowed = [&](i32 t) { return t >= 0 && data_.buildings[static_cast<size_t>(t)].age <= c.age; };
+    const auto allowed = [&](i32 t) { return t >= 0 && (data_.buildings[static_cast<size_t>(t)].age <= c.age || kitFor(me, static_cast<u8>(t))); };
+    const auto payable = [&](i32 t) { return kitFor(me, static_cast<u8>(t)) || affords(me, data_.buildings[static_cast<size_t>(t)].cost); };
     const i32 solar = kind([](const BuildingType& t) { return t.solar > 0; }), battery = kind([](const BuildingType& t) { return t.battery > 0; });
     const i32 green = kind([](const BuildingType& t) { return t.foodMake > 0; }), dome = kind([](const BuildingType& t) { return t.housing > 0; });
     const i32 orchard = kind([](const BuildingType& t) { return t.orchard(); }), school = kind([](const BuildingType& t) { return t.teach > 0; }), clinic = kind([](const BuildingType& t) { return t.care > 0; });
@@ -132,7 +133,8 @@ void Sim::think(Brain& b) {
         else if (solar >= 0 && sky.dayTicks && perDay > i64(amount(solar)) * at(solar).solar * (100 + c.perks[PSolar]) / 100) want = solar;
         else if (battery >= 0 && sky.dayTicks && night > i64(amount(battery)) * at(battery).battery * (100 + c.perks[PBattery]) / 100) want = battery;
     }
-    if (want >= 0 && (want == solar || want == battery) && allowed(reactor) && affords(me, at(reactor).cost)) want = reactor; // day and night
+    if (want >= 0 && (want == solar || want == battery) && allowed(reactor) && payable(reactor)) want = reactor; // day and night
+    if (want < 0 && started && reactor >= 0 && kitFor(me, static_cast<u8>(reactor)) && tick_ / (60 * kTicksPerSecond) % 3 == 0) want = reactor; // from Earth; now and then only, in case there is no room
     const bool urgent = want >= 0;
     // Close to the next age with only supplies missing: save up
     const Blocked next = canAdvance(me);
@@ -244,7 +246,7 @@ void Sim::think(Brain& b) {
     }
     if (want >= 0 && sites < (c.age ? 2 : 1) && (urgent || tick_ >= b.wait) && tick_ >= b.full) {
         const BuildingType& t = at(want);
-        if (affords(me, t.cost)) {
+        if (payable(want)) {
             const Deposit* ice = near(Ice);
             // The town grows towards its ice, so that pipes reach it
             Vec2i by = home;
@@ -314,6 +316,21 @@ void Sim::think(Brain& b) {
         for (size_t i = 0; i < data_.techs.size(); i++) if (canResearch(me, i) == Blocked::No && spare(data_.techs[i].cost, owed ? 0 : 100)) { order(CommandType::Research, {}, static_cast<u32>(i)); break; }
     }
 
+    // The next ship from Earth: what helps most, if enough is left to live on
+    if (window_.number && !c.ordered[shipRoom(me) - 1] && c.window == window_.number && !(giving && part == ShipProvisions)) {
+        const bool late = tick_ > window_.from + (window_.next - window_.from) / 2;
+        i32 best = 0, top = 0;
+        for (u8 k : c.offers) if (k && !c.coming(static_cast<u8>(k - 1))) {
+            const Offer o = static_cast<Offer>(k - 1);
+            const OfferType& t = data_.window.offers[o];
+            const i32 beds = std::max(0, housing - c.people), short_ = c.powerMake < c.powerUse * 3 / 2 || foretold(FCold) || foretold(FDust);
+            const i32 worth = o == OSettlers ? std::min(offerAmount(me, o), beds) * 80 / offerAmount(me, o) : o == OReactor ? (short_ ? 70 : 35) : o == OSurvey ? 45 : o == OCrews ? 40 : o == OSeeds ? 50 : c.tech >= 0 ? 60 : 30;
+            const i64 price = i64(offerPrice(me, o)) * kSupply;
+            const bool can = t.pay == kPayFood ? c.food >= price + i64(c.people) * data_.colony.foodUse * 3 * kSupply : c.stock[t.pay] >= price + goal[t.pay] * kSupply / 2;
+            if ((can || !late) && worth > top) { top = worth; best = can ? k : 0; }
+        }
+        if (best) order(CommandType::Order, {}, 0, {}, static_cast<u8>(best - 1));
+    }
     tendGarden(b, goal);
 
     // ---- key sites --------------------------------------------------------------------

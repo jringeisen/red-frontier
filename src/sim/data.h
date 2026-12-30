@@ -113,6 +113,20 @@ struct WaterParams {
     i32 landerDry = 0, depositDry = 0, siteDry = 0; // this far around them it stays dry
     i32 pumpReach = 0;                           // from a pump to the water
 };
+// The supply ship from Earth (window.cpp). days 0: there is none
+enum Forecast : u8 { FQuiet, FDust, FMeteors, FCold, FHarvest, kForecasts };
+enum Offer : u8 { OSettlers, OReactor, OSurvey, OCrews, OSeeds, OGuests, kOffers };
+constexpr u8 kPayFood = kResources; // OfferType::pay: a Resource, or this
+struct ForecastType { std::string name, about, advice; i32 age = 0, amount = 0; };
+struct OfferType { std::string name, about; i32 age = 0, amount = 1, more = 0, price = 0; // more: with every age after the second
+    u8 pay = kPayFood, building = 0; };
+struct WindowParams {
+    i32 days = 0, fromAge = 0, each = 0, twoAge = 0, twoPct = 0, roomAge = 0; // roomAge: from then on the ship takes two orders
+    std::array<i32, 5> pricePct{100, 100, 100, 100, 100}; // from the second age on
+    std::array<ForecastType, kForecasts> forecasts;
+    std::array<OfferType, kOffers> offers;
+    bool on() const { return days > 0; }
+};
 struct GameData {
     std::vector<UnitType> units;
     WorldParams world;
@@ -124,9 +138,10 @@ struct GameData {
     MatchParams match;
     ClimateParams climate;
     WaterParams water;
+    WindowParams window;
     u8 drone() const { for (size_t i = 1; i < units.size(); i++) if (units[i].flies) return static_cast<u8>(i); return 0; } // unit type; 0 (the rover) if there is none
     static GameData parse(const std::string& unitsIni, const std::string& worldIni, const std::string& buildingsIni = "", const std::string& colonyIni = "",
-                          const std::string& agesIni = "", const std::string& techIni = "", const std::string& matchIni = "", const std::string& climateIni = "");
+                          const std::string& agesIni = "", const std::string& techIni = "", const std::string& matchIni = "", const std::string& climateIni = "", const std::string& windowsIni = "");
     static GameData load(const std::string& dataDir);
     u64 digest(bool numbers) const; // equal for equal rules. Without numbers: only the lists and the maps, which a saved game needs
     bool opens(u64 rules) const;    // a game saved under rules with this digest(false), also those of version 0.5.0 and the ones before the marina

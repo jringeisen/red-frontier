@@ -1,6 +1,6 @@
 # The game loop of Red Frontier
 
-A design, based on version 0.8.0. Step 1 (neighbours, feedback while placing, practice mode) is built; the rest is not. "Now" means what the game does today, "New" what is proposed.
+A design, based on version 0.8.0. Steps 1 (neighbours, feedback while placing, practice mode) and 2 (supply ships, forecasts, offers) are built; the rest is not. "Now" means what the game does today, "New" what is proposed.
 
 ## Where the loop stands today
 
@@ -234,6 +234,14 @@ Each step can be played by itself. After each I stop, so that you can try it. La
 | **5. Expeditions** | regions, founders, logbook | each region needs another opening: the plan for the usual one does clearly worse there |
 
 Every step: rule tests, the automatic playtest, pictures looked at, speed measured with 500 units, old saves loaded.
+
+**What step 2 does differently from this plan**, to keep it simple or because the measurements asked for it:
+
+- The first ship is announced when the Outpost age begins, and the first window is always quiet.
+- From the City age on the ship takes **two** orders, and prices rise with each age (from 1 to 14 times). With one order and flat prices, food stores were still full 61–95% of the time there.
+- Guest scientists make the lab twice as fast; two studies at once would have needed a second place in every list.
+- Storm crews stay until they have worked through one dust season, so an order in a quiet window is not wasted.
+- Big ships come with step 4.
 
 ### Data files
 
