@@ -11,11 +11,11 @@ A real-time strategy game about settling Mars, written in C++20 without a game e
 You need a Mac with an Apple chip (M1 or newer) and macOS 13 or newer. The app is signed and checked by Apple. There is no
 Windows version yet.
 
-**Current state: version 0.8.0 is the one to download. New in it: a story in six chapters that always shows the next goal, schools and
-clinics for the city, shared games as one team, and a ship of your own that you launch to Titan.** A playable way from Earth to Mars, Mars terrain, camera, rovers, crews in space suits, gathering,
+**Current state: version 0.9.0 is the one to download. New in it: three new regions of Mars, supply and settler ships from Earth, buildings
+that gain from their neighbours, two ways in each age, and a new intro with music.** A playable way from Earth to Mars, Mars terrain, camera, rovers, crews in space suits, gathering,
 building, power (solar and nuclear), the needs of people, ages that change how a colony looks, research, day and night, dust storms, meteors, computer rivals,
 fog of war, key sites, winning and losing, a small map, information cards, sound effects, menus, saved games
-and matches for 2 to 4 people over a network. There is no music. The Mac app of version 0.8.0 is signed and checked by Apple.
+and matches for 2 to 4 people over a network. Only the intro has music. The Mac app of version 0.9.0 is signed and checked by Apple.
 
 ![The main menu](screenshots/menu.png)
 
@@ -299,7 +299,7 @@ rovers they aim for and how hard they go for key sites. All of this is in `data/
 tools/make_app.sh
 ```
 
-makes `build-app/Red-Frontier-<version>-mac.dmg` (96 MB). Players open it and drag the rover onto Applications. It holds
+makes `build-app/Red-Frontier-<version>-mac.dmg` (113 MB). Players open it and drag the rover onto Applications. It holds
 everything the game needs, and runs on Macs with an Apple chip and macOS 13 or newer. The script stops if the app would
 need a library others do not have, or names a folder of this computer. Nothing is uploaded.
 
@@ -616,7 +616,7 @@ models sooner. The rules of the game stay the same. The heaviest scene, 500 truc
 - Whether the landing is fun, and how hard it is for a person. Imitation players with slow reactions landed 200 times out of 200
   when careful (a third cleanly) and crashed 85 times out of 200 when hasty.
 - The Mac app on any other Mac, or on a macOS older than 27.2 (it is built for 13 and newer, and the compiler checks that).
-- Starting the signed app on somebody else's Mac. Versions 0.2.0 to 0.8.0 are signed and passed Apple's check, and macOS accepts
+- Starting the signed app on somebody else's Mac. Versions 0.2.0 to 0.9.0 are signed and passed Apple's check, and macOS accepts
   a copy marked as downloaded on the Mac that made it.
 - An installed 0.8.0 replacing itself with 0.9.0.
 - Updating an installed copy on more than one Mac. From 0.4.0 to 0.5.0, 0.6.0 to 0.7.0 and 0.7.0 to 0.8.0 it worked on one.
