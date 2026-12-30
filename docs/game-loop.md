@@ -284,6 +284,29 @@ The four pairs of step 3 are still even: 125 and 131, 123 and 131, 130 and 121, 
 
 **Not reached:** "no more than 6 minutes without something new to decide". The longest wait in a game is 8 minutes on average (11.6 at worst), and there are three or four above 6 minutes. Most begin at a landing and last until the next day. Expeditions (step 5) could fill them.
 
+### Built: step 5, part 1, the regions
+
+Three regions beside the usual Mars, chosen on the start screen (by the host in a shared game). A first trial showed that numbers
+such as "twice the regolith in the ground" change nothing: every opening is held up by how much rovers bring, not by what lies there.
+So each region changes **what a rover brings at a time**, and has one rule that pays for it.
+
+Measured with the computer playing alone on 12 maps, in minutes. "Usual" plays as on the Open plains and leaves the region's rule unused:
+
+| | To the Colony age, own opening | Usual opening | Slower by | Whole game | People lost |
+|---|---|---|---|---|---|
+| Open plains | 24.7 | | | | |
+| Dust Belt | 21.0 | 25.6 | 22% | 110 (98 to 135) | 0 |
+| Ice Cap | 28.4 | 35.4 | 25% | 139 (127 to 158) | 0 |
+| Crater Field | 22.3 | 39.3 | 76% | 127 (115 to 139) | 0 |
+
+Easy games take 138, 164 and 161 minutes, hard ones 84, 116 and 96 (6 maps each, no deaths before the Colony age).
+
+Different from the design:
+
+- Regions open with a first city or a first launch in a region, not only with launches, and the player picks which.
+- Reactors cost 60% in the Dust Belt, and ships take two orders at the Ice Cap from the start. Without that neither opening paid off.
+- In the Crater Field nobody can do without the piles. There the rule is a must rather than a choice.
+
 ### Data files
 
 ```ini

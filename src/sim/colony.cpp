@@ -60,7 +60,7 @@ size_t Sim::foundColony(u64 seed) {
     };
     const auto add = [&](Resource kind, Vec2i p, i32 amount) {
         const Vec2i k = Terrain::cellOf(p);
-        deposits_.push_back({static_cast<u32>(deposits_.size() + 1), kind, {k.x * kCellSize, k.y * kCellSize}, amount, amount, 0});
+        deposits_.push_back({static_cast<u32>(deposits_.size() + 1), kind, {k.x * kCellSize, k.y * kCellSize}, rich(kind, amount), rich(kind, amount), 0});
     };
     for (i32 r = 0; r < kResources; r++) for (i32 n = 0; n < 4000; n++) {
         const i64 reach = crowd / kMetre + 45 + n / 40;
@@ -99,13 +99,32 @@ size_t Sim::foundColony(u64 seed) {
     stepEconomy(colonies_[0], 0);
     return far;
 }
+i32 Sim::rich(Resource kind, i32 amount) const { return std::max(1, static_cast<i32>(i64(amount) * data_.colony.riches[kind] / 100)); }
+// Where much of something lies, a rover brings more of it at a time
+i32 Sim::loadPct(const Deposit& d) const { return left(d) ? data_.colony.pileLoad : data_.colony.loads[d.kind]; }
+// In some regions a meteor leaves metals: a pile like any other, on open ground beside where it struck
+void Sim::meteorPile() {
+    if (!data_.colony.meteorMetals || deposits_.size() >= 2000) return;
+    for (i32 r = 0; r < 14; r++) for (i32 y = -r; y <= r; y++) for (i32 x = -r; x <= r; x += std::abs(y) == r ? 1 : 2 * r) {
+        const Vec2i k = Terrain::cellOf(meteor_.where), c{k.x + x * 2, k.y + y * 2}, p{c.x * kCellSize, c.y * kCellSize};
+        bool ok = true;
+        for (i32 j = -3; j <= 3 && ok; j++) for (i32 i = -3; i <= 3; i++) ok = ok && Terrain::inside(c.x + i, c.y + j) && terrain_.region(Terrain::cellIndex(c.x + i, c.y + j)) == terrain_.mainRegion();
+        ok = ok && !onLakeBed({c.x - 2, c.y - 2, 4});
+        for (const Deposit& d : deposits_) ok = ok && dist(d.pos, p) >= 16 * kMetre;
+        for (const Building& b : buildings_) if (ok) { const Block f = footprint(b); ok = c.x < f.x - 4 || c.y < f.y - 4 || c.x > f.x + f.w + 4 || c.y > f.y + f.h + 4; }
+        if (!ok) continue;
+        deposits_.push_back({static_cast<u32>(deposits_.size() + 1), Metals, p, data_.colony.meteorMetals, data_.colony.meteorMetals, 0});
+        tell(EventType::PileLeft, kNobody, deposits_.back().id);
+        return;
+    }
+}
 void Sim::fillFields(size_t from, size_t to, i32 percent) {
     const ColonyParams& p = data_.colony;
     for (size_t i = from; i < to; i++) {
         i32 away = INT32_MAX;
         for (const Building& b : buildings_) away = std::min(away, dist(b.pos, deposits_[i].pos)); // only landers stand at the start
         const i64 more = i64(p.fieldFarPct - 100) * std::clamp(away - p.fieldNear, 0, p.fieldFar - p.fieldNear) / (p.fieldFar - p.fieldNear);
-        deposits_[i].amount = deposits_[i].full = static_cast<i32>(std::clamp<i64>(i64(p.farAmount) * (100 + more) / 100 * percent / 100, 1, 100000000));
+        deposits_[i].amount = deposits_[i].full = static_cast<i32>(std::clamp<i64>(i64(p.farAmount) * (100 + more) / 100 * percent / 100 * p.riches[deposits_[i].kind] / 100, 1, 100000000));
     }
 }
 
@@ -548,7 +567,7 @@ void Sim::stepWorker(Unit& u) {
         const i32 left = flies(u) ? w.timer <= 0 : w.timer == half + kCrewGap ? 4 : w.timer == half ? 3 : w.timer == kCrewGap ? 2 : w.timer <= 0 ? 1 : 0;
         if (left) {
             if (!w.cargo) w.cargoKind = d.kind;
-            const i32 room = std::max(0, loadSize(u) - w.cargo), take = std::min((room + left - 1) / left, d.amount);
+            const i32 room = std::max(0, loadSize(u) * loadPct(d) / 100 - w.cargo), take = std::min((room + left - 1) / left, d.amount);
             w.cargo += take;
             d.amount -= take;
             if (take && !d.amount) tell(EventType::DepositEmpty, u.owner, d.id);
@@ -789,6 +808,7 @@ void Sim::stepMeteors() {
             tell(EventType::Damaged, b.owner, b.id);
         }
         stepBeside(); // nobody has anything of a ruin
+        meteorPile();
         for (Unit& u : units_) if (dist(u.pos, meteor_.where) <= k.meteorRadius) u.work.cargo = 0; // rovers and drones are tough, but the load is gone
         tell(EventType::MeteorFell, kNobody);
         const i32 share = static_cast<i32>(colonies_.size());

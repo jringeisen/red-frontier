@@ -16,8 +16,10 @@ struct ModelDraw {
     bool plan = false;                   // see-through preview
     bool home = false;                   // a home of the green Mars: kept free of red dust altogether
     bool street = false;                 // stands in a city: its slab is concrete, not baked red soil
+    float fine = 130;                    // with all its small parts from this many pixels on
 };
 // One person. look: 0 in a space suit, 1 and 2 in everyday clothes. step: 10 * pose (0 stand, 1 walk, 2 dig, 3 carry) + 0..2 pi
+constexpr float kStep = 4.0f; // how far step goes on a metre, for somebody of size 1: matches the stride in mesh.vert, or feet would slide
 struct PersonDraw { glm::vec3 pos; glm::vec4 rot; glm::vec3 color; float step; int look = 0; float size = 1; }; // size: children are smaller
 struct Lamp { glm::vec4 a, b; };         // x,z, reach, 1 = headlight; colour, direction
 struct Atmosphere {                      // light of the moment; as it stands, a clear late afternoon
@@ -31,7 +33,7 @@ struct Backdrop {
     float smog = 0.3f, fire = 0;         // fire: how much the smoke is lit from below
     glm::vec2 shift{0};                  // metres from the drawn world to the real place
     float base = 0;                      // height of the shadows' middle in the drawn world
-    struct Ball { glm::vec3 centre{0, 0, -1e3f}; float kind = 0; } ball[2]; // planets of radius 1, from the camera. 0 Earth, 1 Mars, 2 green Mars, 3 Saturn, 4 Titan, 5 to 6 Earth growing green
+    struct Ball { glm::vec3 centre{0, 0, 1e3f}; float kind = 0; } ball[2]; // planets of radius 1, from the camera (unused ones wait behind it). 0 Earth, 1 Mars, 2 green Mars, 3 Saturn, 4 Titan, 5 to 6 Earth growing green
     float spin = 0;
 };
 // A Mars that comes alive. All zero is the red Mars, which then costs nothing extra.
@@ -95,6 +97,7 @@ public:
     std::vector<PersonDraw> people;
     std::vector<Lamp> lamps;
     Atmosphere air;
+    glm::vec3 soil{1}, skyTint{1};       // the region of Mars
     Backdrop back;
     std::vector<DecalVertex> decals;       // triangles
     std::vector<DustSprite> dust;
@@ -128,6 +131,7 @@ public:
     // Draws into an internal image, then shows it in the window unless `present` is false.
     // Returns a fence when asked, for timing.
     SDL_GPUFence* draw(const Camera& cam, const Ground& ground, uint32_t w, uint32_t h, float time, bool present, bool wantFence = false);
+    std::vector<uint8_t> picture() const { return gpu.readback(final_, w_, h_); } // RGBA
     bool screenshot(const std::string& path) const; // of the last frame drawn
     std::vector<uint8_t> pixels() const;            // the same, RGBA from the top left
     const RenderStats& stats() const { return stats_; }
@@ -136,7 +140,7 @@ public:
 private:
     struct Mesh { SDL_GPUBuffer *vb = nullptr, *ib = nullptr; uint32_t indices = 0; };
     struct Dynamic { SDL_GPUBuffer* buf = nullptr; SDL_GPUTransferBuffer* tb = nullptr; uint32_t cap = 0; SDL_GPUBufferUsageFlags usage = SDL_GPU_BUFFERUSAGE_VERTEX; };
-    struct FrameU { glm::mat4 viewProj, lightVP; glm::vec4 camPos, sunDir, sunColor, misc, skyLow, skyHigh, ambient, place, lightArea, life, life2; };
+    struct FrameU { glm::mat4 viewProj, lightVP; glm::vec4 camPos, sunDir, sunColor, misc, skyLow, skyHigh, ambient, place, lightArea, life, life2, soil; };
     bool low_ = false;
     std::vector<SDL_GPUGraphicsPipeline*> made_; // all of them
     SDL_GPUSampleCount smoothing() const { return low_ ? SDL_GPU_SAMPLECOUNT_2 : SDL_GPU_SAMPLECOUNT_4; }
@@ -163,7 +167,7 @@ private:
     void uploadPebbles(const Ground& g);
     void drawPlants(SDL_GPURenderPass* rp, const Camera& cam, const Ground& g, const glm::mat4* lightVP);
 
-    SDL_GPUGraphicsPipeline *pSeen_{}, *pSeenGround_{}, *pContact_{}, *pContactBlur_{}, *pTerrain_{}, *pTerrainSh_{}, *pMesh_{}, *pRover_{}, *pMeshSh_{}, *pModelSh_{}, *pGlass_{}, *pRock_{}, *pSky_{}, *pEarth_{}, *pDecal_{}, *pDust_{}, *pDown_{}, *pUp_{}, *pPost_{}, *pUi_{}, *pLamp_{}, *pLand_{}, *pPlant_{}, *pPlantSh_{}, *pWater_{}, *pRain_{};
+    SDL_GPUGraphicsPipeline *pSeen_{}, *pSeenGround_{}, *pContact_{}, *pContactBlur_{}, *pTerrain_{}, *pTerrainSh_{}, *pMesh_{}, *pRover_{}, *pMeshSh_{}, *pModelSh_{}, *pGlass_{}, *pRock_{}, *pSky_{}, *pEarth_{}, *pEarthNear_{}, *pSpace_{}, *pDecal_{}, *pDust_{}, *pDown_{}, *pUp_{}, *pPost_{}, *pUi_{}, *pLamp_{}, *pLand_{}, *pPlant_{}, *pPlantSh_{}, *pWater_{}, *pRain_{};
     SDL_GPUSampler *sShadow_{}, *sAniso_{}, *sLinear_{}, *sPoint_{};
     SDL_GPUTexture *shadow_{}, *lampMap_{}, *fog_{}, *town_{}, *map_{}, *albedo_{}, *detail_{}, *font_{}, *msColor_{}, *msDepth_{}, *hdr_{}, *final_{}, *deepMap_{}, *coverMap_{}, *ripple_{}, *skin_{}, *relief_{}, *seen_{}, *seenDepth_{}, *contact_{}, *contactRaw_{}, *open_{};
     std::vector<SDL_GPUTexture*> bloom_;

@@ -12,7 +12,7 @@ endif()
 
 function(rf_add_shaders target outdir)
   set(outputs)
-  file(GLOB includes CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/shaders/*.hlsli ${CMAKE_SOURCE_DIR}/shaders/mesh.frag.hlsl ${CMAKE_SOURCE_DIR}/shaders/terrain.frag.hlsl) # the last two are included by others
+  file(GLOB includes CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/shaders/*.hlsli ${CMAKE_SOURCE_DIR}/shaders/mesh.frag.hlsl ${CMAKE_SOURCE_DIR}/shaders/terrain.frag.hlsl ${CMAKE_SOURCE_DIR}/shaders/earth.frag.hlsl) # the last three are included by others
   file(MAKE_DIRECTORY ${outdir})
   foreach(src ${ARGN})
     get_filename_component(name ${src} NAME_WLE) # foo.vert / foo.frag

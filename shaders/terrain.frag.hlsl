@@ -64,7 +64,7 @@ float4 main(float4 sp : SV_Position, float3 wp : TEXCOORD0, float4 nao : TEXCOOR
         g.c = lerp(g.c, c.c, cliff); gn = normalize(lerp(gn, cn, cliff));
         g.rough = lerp(g.rough, c.rough, cliff); g.ao = lerp(g.ao, c.ao, cliff);
     }
-    g.c *= 0.80 + 0.40 * vnoise(xz / 140.0 + 1.7);
+    g.c *= (0.80 + 0.40 * vnoise(xz / 140.0 + 1.7)) * soil.rgb;
     float bare = 1.0 - cliff;
     float4 made = town.Sample(townSmp, (xz + 0.5) / 1024.0);
     if (dot(made, 1.0) > 0.002) {

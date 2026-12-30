@@ -9,7 +9,7 @@ Out main(uint id : SV_VertexID, float4 a : TEXCOORD0, float4 b : TEXCOORD1) {
     float2 q = float2(c.x * k - c.y * s, c.x * s + c.y * k);
     float3 wp = a.xyz + (r * q.x + u * q.y) * a.w;
     float fwd = pow(saturate(dot(-f, sunDir.xyz)), 4.0);
-    float3 lit = float3(0.375, 0.195, 0.110) * (float3(0.62, 0.5, 0.45) * ambient.rgb + sunColor.rgb * 0.22) + float3(0.30, 0.32, 0.36) * fwd * skyLow.w;
+    float3 lit = float3(0.375, 0.195, 0.110) * soil.rgb * (float3(0.62, 0.5, 0.45) * ambient.rgb + sunColor.rgb * 0.22) + float3(0.30, 0.32, 0.36) * fwd * skyLow.w;
     lit = lerp(lit, float3(0.80, 0.80, 0.80) * (float3(0.34, 0.38, 0.46) * ambient.rgb + sunColor.rgb * 0.17) + float3(5.0, 1.9, 0.5) * saturate(place.y), place.x);
     if (b.w >= 2) lit = float3(0.74, 0.77, 0.80) * (float3(0.40, 0.43, 0.48) * ambient.rgb + sunColor.rgb * 0.17);
     Out o;

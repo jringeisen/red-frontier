@@ -11,15 +11,18 @@ static std::string minutes(i32 ticks) { const int s = ticks / kTicksPerSecond; r
 static uint32_t uiColour(u8 player) { return player < 4 ? kTeamUi[player] : 0xf6ece4; }
 
 void Game::begin() {
-    cfg_.seed = setup_.seed; cfg_.rivals = setup_.rivals; cfg_.level = setup_.level; cfg_.humans = 1; cfg_.team = false; cfg_.gift = {};
+    cfg_.seed = setup_.seed; cfg_.rivals = setup_.rivals; cfg_.level = setup_.level; cfg_.region = u8(setup_.region); cfg_.humans = 1; cfg_.team = false; cfg_.gift = {};
     me_ = 0; names_ = {};
     restart(Sim(GameData(sim_.data()), cfg_));
     playing_ = true;
+    regionAdvice();
 }
 // Everything on screen starts afresh with this state. The only way to another match, also from a file or the network.
 void Game::restart(Sim s, const Bytes* view) {
     const bool other = s.seed() != sim_.seed();
+    const u8 lands = sim_.region();
     sim_ = std::move(s);
+    if (other || lands != sim_.region()) mapBase_.clear();
     if (other) { ground_ = Ground{}; ground_.build(sim_.terrain(), sim_.seed()); mapBase_.clear(); }
     views_.clear(); puffs_.clear(); markers_.clear(); newTracks_.clear(); sel_ = Selection{}; messages_.clear(); for (Held& h : held_) h = {};
     city_.forget(); residents_.clear(); streetsFor_ = 0; roads_.clear(); roadsFor_ = 0; fleets_.clear(); fleetsFor_ = 0; flights_.clear(); flightsFor_ = 0; shown_.clear(); depositSeen_.clear(); baseHeight_.clear(); pipes_.clear(); pipesFor_ = 0;
@@ -96,11 +99,13 @@ void Game::updateFog(float dt) {
     constexpr int m = int(Renderer::kMapSide), per = Ground::kQuads / m;
     mapStale_ = mapStale_ || moved;
     if (!mapStale_ || (mapAge_ < 0.15f && !fogSnap_)) { fogSnap_ = false; return; }
+    glm::vec3 soil(1);
+    if (sim_.region() < sim_.data().regions.size()) for (int i = 0; i < 3; i++) soil[i] = float(sim_.data().regions[sim_.region()].ground[size_t(i)]) / 100;
     if (mapBase_.empty()) for (int y = 0; y < m; y++) for (int x = 0; x < m; x++) {
         const float X = (float(x) + .5f) * per, Z = (float(y) + .5f) * per;
         const glm::vec3 g(ground_.height(X - 3, Z) - ground_.height(X + 3, Z), 6, ground_.height(X, Z - 3) - ground_.height(X, Z + 3)), nn = glm::normalize(g);
         const float light = 0.45f + 0.75f * std::max(0.f, glm::dot(nn, glm::normalize(glm::vec3(-0.6f, 0.75f, -0.6f)))), high = (ground_.height(X, Z) - ground_.lowest) / std::max(1.f, ground_.highest - ground_.lowest);
-        mapBase_.push_back(glm::mix(glm::vec3(0.60f, 0.34f, 0.22f), glm::vec3(0.86f, 0.58f, 0.40f), high) * light * (nn.y < 0.80f ? 0.62f : 1.f));
+        mapBase_.push_back(glm::mix(glm::vec3(0.60f, 0.34f, 0.22f), glm::vec3(0.86f, 0.58f, 0.40f), high) * light * (nn.y < 0.80f ? 0.62f : 1.f) * soil);
     }
     mapPixels_.resize(size_t(m) * m * 4);
     for (int y = 0; y < m; y++) for (int x = 0; x < m; x++) {
@@ -325,10 +330,42 @@ void Game::matchEvent(const Event& e) {
 }
 
 // ---- the first choice and the end ------------------------------------------------------------
+// Four regions side by side, and what the chosen one is like. mine: this player chooses
+void Game::drawRegions(UiCanvas& ui, float x, float y, float w, float s, int chosen, bool mine) {
+    const auto& all = sim_.data().regions;
+    if (all.empty()) return;
+    const float gap = 8 * s, bw = (w - gap * float(all.size() - 1)) / float(all.size());
+    const int free = settings.toOpen();
+    const auto line = [&](float at, uint32_t colour, const std::string& t) { ui.text(x, at, std::min(13.5f * s, 13.5f * s * w / std::max(1.f, ui.textWidth(13.5f * s, t))), colour, t); };
+    size_t shut = 0;
+    ui.text(x, y, 15 * s, kDim, "Region of Mars");
+    for (size_t i = 0; i < all.size(); i++) {
+        const bool open = settings.open(i);
+        shut += !open;
+        menuButton(ui, {x + float(i) * (bw + gap), y + 23 * s, bw, 34 * s}, all[i].name, Region0 + int(i), chosen == int(i), 15 * s, mine && (open || free));
+    }
+    const RegionType& r = all[size_t(std::clamp(chosen, 0, int(all.size()) - 1))];
+    line(y + 63 * s, kText, r.about);
+    if (mine && shut && free) line(y + 82 * s, kAccent, "You may open another region: click the one you want");
+    else if (mine && shut && !chosen) line(y + 82 * s, kDim, "A first city opens another region, a first launch one more. You choose which");
+    else line(y + 82 * s, kDim, r.opening);
+}
+void Game::regionAdvice() { if (sim_.region()) say(sim_.data().regions[sim_.region()].name + ": " + sim_.data().regions[sim_.region()].opening); }
+void Game::pickRegion(int i) {
+    if (size_t(i) >= sim_.data().regions.size()) return;
+    if (!settings.open(size_t(i))) {
+        if (!settings.toOpen()) return;
+        settings.regions |= 1u << (i - 1);
+        keepSettings();
+        hear(Sound::Win, 0.6f);
+    }
+    setup_.region = i;
+    if (net_) { MatchSetup m = net_->setup(); m.region = u8(i); net_->change(m); }
+}
 void Game::drawScreen(UiCanvas& ui) {
     if (screen_ != Screen::Start && screen_ != Screen::End) { drawMenu(ui); return; }
     const float more = landingOn ? 44.f : 0.f; // room for the choice where to begin
-    const float s = std::min(uiScale(), std::min(size_.x / 660, size_.y / (screen_ == Screen::Start ? 520 + more : 470))), w = 620 * s, in = 26 * s;
+    const float s = std::min(uiScale(), std::min(size_.x / 660, size_.y / (screen_ == Screen::Start ? 632 + more : 470))), w = 620 * s, in = 26 * s;
     const MatchParams& m = sim_.data().match;
     buttons_.clear(); infoRect_ = {}; // only this panel answers
     panels_.push_back({0, 0, size_.x, size_.y});
@@ -345,7 +382,8 @@ void Game::drawScreen(UiCanvas& ui) {
         for (int i = 0; i < 3; i++) { ui.icon(icons[i], x, y + float(i) * 25 * s, 20 * s); ui.text(x + 29 * s, y + float(i) * 25 * s + 1.5f * s, 14.5f * s, kText, word(t[i])); }
     };
     if (screen_ == Screen::Start) {
-        const float h = (494 + more) * s, x = (size_.x - w) / 2, y = (size_.y - h) / 2;
+        const float h = (606 + more) * s, x = (size_.x - w) / 2;
+        float y = (size_.y - h) / 2;
         ui.panel(x, y, w, h, s, 0.97f, rgba(0xe08a50));
         ui.text(x + in, y + 20 * s, 32 * s, kText, "Red Frontier");
         drawSpeaker(ui, x + w - in - 10 * s, y + 38 * s, s);
@@ -357,6 +395,8 @@ void Game::drawScreen(UiCanvas& ui) {
         ui.text(x + in + 150 * s - ui.textWidth(18 * s, map) / 2, y + 188 * s, 18 * s, kText, map);
         button(x + in + 204 * s, y + 182 * s, 36 * s, 34 * s, "+", MapMore, false, 18 * s);
         button(x + in + 252 * s, y + 182 * s, 130 * s, 34 * s, "Random map", MapRandom, false, 14.5f * s);
+        drawRegions(ui, x + in, y + 230 * s, w - 2 * in, s, setup_.region, true);
+        y += 112 * s;
         ui.text(x + in, y + 240 * s, 15 * s, kDim, "Computer rivals");
         const float gap = 8 * s, r4 = (w - 2 * in - 3 * gap) / 4, r3 = (w - 2 * in - 2 * gap) / 3;
         for (int i = 0; i < 4; i++) button(x + in + float(i) * (r4 + gap), y + 263 * s, r4, 36 * s, i ? num(i) : "None", Rivals + i, setup_.rivals == i, 16 * s);

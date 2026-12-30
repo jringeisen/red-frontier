@@ -350,7 +350,7 @@ void Sim::think(Brain& b) {
             const Offer o = static_cast<Offer>(k - 1);
             const OfferType& t = data_.window.offers[o];
             const i32 beds = std::max(0, housing - c.people), short_ = c.powerMake < c.powerUse * 3 / 2 || foretold(FCold) || foretold(FDust);
-            const i32 worth = o == OSettlers ? std::min(offerAmount(me, o), beds) * 80 / offerAmount(me, o) : o == OReactor ? (short_ ? 70 : 35) : o == OSurvey ? 45 : o == OCrews ? 40 : o == OSeeds ? 50 : c.tech >= 0 ? 60 : 30;
+            const i32 worth = o == OSettlers ? std::min(offerAmount(me, o), beds) * 80 / offerAmount(me, o) : o == OReactor ? (short_ ? 70 : 35) : o == OSurvey ? 45 : o == OCrews ? 40 : o == OMetals ? (c.whole(Metals) < 200 ? 80 : 30) : o == OSeeds ? 50 : c.tech >= 0 ? 60 : 30;
             const i64 price = i64(offerPrice(me, o)) * kSupply;
             const bool can = t.pay == kPayFood ? c.food >= price + i64(c.people) * data_.colony.foodUse * 3 * kSupply : c.stock[t.pay] >= price + goal[t.pay] * kSupply / 2;
             if ((can || !late) && worth > top) { top = worth; best = can ? k : 0; }
@@ -398,7 +398,8 @@ void Sim::think(Brain& b) {
 
     // ---- gathering -----------------------------------------------------------------------
     const auto shortOf = [&](Resource r) { // how badly it is needed, less what is already being fetched
-        const i32 usual = r == Ice ? 80 + iceUse * 2 : 150 + 50 * c.age;
+        const i32 sold = r == Ice && data_.window.on() && window_.number && data_.window.offers[OMetals].pay == Ice && !c.ordered[shipRoom(me) - 1] ? 200 : 0; // for the next ship
+        const i32 usual = r == Ice ? 80 + iceUse * 2 + sold : 150 + 50 * c.age;
         const i32 thirst = r == Ice && (thin || c.whole(Ice) < 50) ? 250 : 0;
         return thirst + std::max(usual, goal[r] + (r == Ice ? 60 : 40)) - c.whole(r) - digging[r] * 25;
     };

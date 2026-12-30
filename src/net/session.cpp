@@ -11,7 +11,7 @@ std::string cleanName(const std::string& s) {
     while (!o.empty() && o.back() == ' ') o.pop_back();
     return o.empty() ? "Player" : o;
 }
-template <class A> static void archive(A& a, MatchSetup& s) { a(s.seed); a(s.computers); a(s.level); a(s.kept); a(s.tick); }
+template <class A> static void archive(A& a, MatchSetup& s) { a(s.seed); a(s.computers); a(s.level); a(s.kept); a(s.tick); a(s.region); }
 template <class A> static void names(A& a, std::vector<std::string>& v) { each(a, v, 4, [](A& b, std::string& s) { b(s); if constexpr (A::reading) s = cleanName(s); }); }
 static Writer start(Msg m) { Writer w; w.put(m); return w; }
 

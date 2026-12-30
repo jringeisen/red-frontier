@@ -99,7 +99,7 @@ void Renderer::loadModels(const std::string& dir) {
     };
     for (int k = 0; k < 2; k++) for (int l = 0; l < 3; l++) rover_[k][l] = moving((k ? "truck_lod" : "rover_lod") + std::to_string(l), {{"_body", 0.f}, {"_wheel", 1.f}, {"_bed", 7.f}});
     static const char* const looks[] = {"suit_lod", "a_lod", "b_lod"};
-    for (int k = 0; k < 3; k++) for (int l = 0; l < 2; l++) person_[k][l] = moving(looks[k] + std::to_string(l), {{"_body", 0.f}, {"_legL", 2.f}, {"_legR", 3.f}, {"_armL", 4.f}, {"_armR", 5.f}, {"_tool", 6.f}});
+    for (int k = 0; k < 3; k++) for (int l = 0; l < 2; l++) person_[k][l] = moving(looks[k] + std::to_string(l), {{"_body", 8.f}, {"_legL", 2.f}, {"_legR", 3.f}, {"_armL", 4.f}, {"_armR", 5.f}, {"_tool", 6.f}});
     cgltf_free(living);
     cgltf_data* rocks = open("rocks.glb");
     for (int v = 0; v < 5; v++) for (int l = 0; l < 3; l++) {
@@ -116,6 +116,19 @@ void Renderer::loadModels(const std::string& dir) {
         const std::string want = std::string(sorts[v]) + "_lod" + std::to_string(l);
         for (size_t n = 0; n < plants->nodes_count; n++) if (plants->nodes[n].name && want == plants->nodes[n].name) append(m, plants->nodes[n], 0);
         plant_[v][l] = upload(m);
+    }
+    for (int v : {0, 1, 3, 4, 6}) { // some of them once more as ordinary models, for the pictures from Earth: "wild_birch"
+        Model out;
+        out.name = std::string("wild_") + sorts[v];
+        for (int l = 0; l < 2; l++) {
+            MeshData m;
+            const std::string want = std::string(sorts[v]) + "_lod" + std::to_string(l);
+            for (size_t n = 0; n < plants->nodes_count; n++) if (plants->nodes[n].name && want == plants->nodes[n].name) append(m, plants->nodes[n], 0);
+            for (size_t k = 0, n = m.i.size(); k + 2 < n; k += 3) { const uint32_t a = m.i[k], b = m.i[k + 1], c = m.i[k + 2]; m.i.insert(m.i.end(), {a, c, b}); } // leaves are seen from both sides
+            for (const MeshVertex& q : m.v) { out.radius = std::max(out.radius, glm::length(q.pos)); out.top = std::max(out.top, q.pos.y); }
+            out.lod[l] = upload(m);
+        }
+        models_.push_back(std::move(out));
     }
     cgltf_free(plants);
     for (const char* file : {"outdoors.glb", "real.glb", "base.glb", "town.glb", "port.glb", "civic.glb", "launch.glb", "rocket.glb", "buildings.glb", "earth.glb", "drone.glb", "pump.glb", "city.glb", "modern.glb", "marina.glb", "airport.glb"}) {

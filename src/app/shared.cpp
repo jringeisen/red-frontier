@@ -8,7 +8,7 @@ constexpr float kTurnTime = float(kTurnTicks) / kTicksPerSecond;
 void Game::host(u16 port, bool here) {
     try {
         net_ = std::make_unique<Session>(hostLink(port, here, &port_), true, settings.name, sim_.data().digest(true));
-        net_->change({setup_.seed, 0, u8(setup_.level)});
+        net_->change({setup_.seed, 0, u8(setup_.level), 0, 0, u8(setup_.region)});
         if (!here) { beacon_ = std::make_unique<Beacon>(); ownAddress_ = ownAddress(); }
         finder_.reset();
         note_.clear();
@@ -37,12 +37,14 @@ void Game::updateNet(float dt) {
             // The difficulty comes from the host over the network: keep it in range, or a bad host could read past the list.
             cfg_.level = setup_.level = std::clamp<i32>(m.level, 0, std::max(0, i32(sim_.data().match.levels.size()) - 1));
             cfg_.rivals = setup_.rivals = cfg_.humans + m.computers - 1;
+            cfg_.region = m.region < sim_.data().regions.size() ? m.region : u8(0); // from the network, too
             me_ = net_->me();
             names_ = {};
             for (size_t i = 0; i < net_->people().size() && i < 4; i++) names_[i] = net_->people()[i];
             restart(Sim(GameData(sim_.data()), cfg_));
             if (me_ >= sim_.players()) { toMain(); note_ = "That map has no room for everybody"; return; }
             playing_ = true; ticksLeft_ = 0; sealIn_ = stalled_ = 0;
+            regionAdvice();
             net_->loaded();
         }
         break;
@@ -70,7 +72,7 @@ bool Game::resumeShared() {
         if (!s.team() || s.players() != m.kept || s.seed() != m.seed || s.tick() != m.tick) throw std::runtime_error("bad data");
         cfg_.gift = {}; cfg_.seed = setup_.seed = s.seed(); cfg_.humans = i32(net_->people().size()); cfg_.team = true;
         cfg_.level = setup_.level = std::clamp<i32>(m.level, 0, std::max(0, i32(sim_.data().match.levels.size()) - 1));
-        cfg_.rivals = setup_.rivals = i32(s.players()) - 1;
+        cfg_.rivals = setup_.rivals = i32(s.players()) - 1; cfg_.region = s.region();
         me_ = net_->me();
         names_ = {};
         for (size_t i = 0; i < net_->homes().size(); i++) names_[i] = net_->homes()[i];

@@ -1915,6 +1915,65 @@ void forkPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint
 // Placing alone: what suits whom is seen and heard before the click, and practice has nothing else in it.
 // The supply ship from Earth: its card at dawn, orders, what comes, and the line in between. With one more match, for two.
 // The settler ship: told on the card, the line and among the goals; what is missing; and the report. Then the fullest card in a small window
+void regionPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
+    std::printf("The regions of Mars\n");
+    using S = Game::Screen;
+    const std::string folder = first.dir + "/regions";
+    std::filesystem::remove_all(folder);
+    Game g(data, seed, 0, Game::Mode::Match, [](GameData& d) {
+        d.sky.meteorWarning = kTicksPerSecond; d.sky.meteorFirst = d.sky.meteorGapMin = d.sky.meteorGapMax = 30 * kTicksPerSecond;
+        d.colony.startOxygen = d.colony.startFood = 2000; d.buildings[0].oxygenStore = d.buildings[0].foodStore = 3000;
+    }, {0, 1, false, false, true});
+    g.resize(w, h, density); g.edgePan = false; g.start(first.r); g.useHome(folder); g.edgePan = false; g.escMenu = true; g.showHelp = false; g.guideOn = g.shipStops = true; g.settings.beginning = 0; g.audio = &Player::ears();
+    Player p{&g, first.r, first.dir};
+    const Sim& sim = g.sim();
+    const auto region = [&](int i) { g.render(first.r, false); p.click(g.buttonPoint(Game::Region0 + i)); p.frames(3); };
+    const auto toStart = [&] { if (g.screen() == S::None) { p.tap(SDL_SCANCODE_F10); p.frames(3); g.render(first.r, false); p.click(g.buttonPoint(Game::ToMain)); p.frames(3); } g.render(first.r, false); p.click(g.buttonPoint(501)); p.frames(3); };
+    p.frames(5); p.click(g.buttonPoint(501)); p.frames(3);
+    p.check(g.screen() == S::Start && g.settings.counted && g.settings.toOpen() == 0 && g.buttonPoint(Game::Region0 + 1).x < 0, "at first only the usual Mars can be chosen"); p.shot("62a_regions_shut");
+    g.settings.reach(0, false); p.frames(3);
+    p.check(g.buttonPoint(Game::Region0 + 1).x > 0 && g.buttonPoint(Game::Region0 + 3).x > 0, "a first city lets the player open one, whichever they like"); p.shot("62b_region_to_open");
+    region(2);
+    p.check(g.settings.open(2) && g.settings.toOpen() == 0 && g.buttonPoint(Game::Region0 + 1).x < 0 && g.buttonPoint(Game::Region0 + 2).x > 0, "a click opens the Ice Cap, and the others stay shut"); p.shot("62c_ice_chosen");
+    Settings kept; kept.load(folder + "/settings.ini"); p.check(kept.open(2) && kept.toOpen() == 0, "that is kept");
+    p.tap(SDL_SCANCODE_RETURN); p.frames(20);
+    p.check(g.playing() && sim.region() == 2 && sim.window().number == 1, "the match is at the Ice Cap, and Earth calls at once");
+    if (!g.chapterCard().empty()) { g.render(first.r, false); p.click(g.buttonPoint(151)); p.frames(3); }
+    if (!g.dawnCard()) { g.render(first.r, false); p.click(g.buttonPoint(Game::WindowCard)); p.frames(5); }
+    p.check(g.dawnCard() && g.panelsApart() && g.buttonPoint(Game::Offer0 + OMetals).x > 0, "metals are on offer"); p.shot("62d_ice_offers");
+    g.render(first.r, false); p.click(g.buttonPoint(Game::WindowGo)); p.frames(20); p.shot("62e_ice");
+    p.check(g.saveGame(SaveKind::Own), "saved");
+    g.settings.regions = 7; g.settings.reached = 255;
+    toStart(); region(3); p.shot("62f_craters_chosen"); p.tap(SDL_SCANCODE_RETURN); p.frames(10);
+    p.check(sim.region() == 3, "the next match is in the Crater Field");
+    const size_t had = sim.deposits().size();
+    p.check(p.wait(60, [&] { return sim.deposits().size() > had; }), "a meteor leaves metals");
+    const Deposit pile = sim.deposits().back();
+    g.camera().lookAt(toMetres(pile.pos), 45, 0.55f); p.frames(60); p.shot("62g_meteor_pile");
+    p.check(pile.kind == Metals && sim.loadPct(pile) > 100, "they are quick to fetch");
+    toStart(); region(1); p.tap(SDL_SCANCODE_RETURN); p.frames(30); p.shot("62h_dust"); p.check(sim.region() == 1, "and one in the Dust Belt");
+    const auto saves = listSaves(folder + "/saves");
+    std::string own; for (const SaveInfo& i : saves) if (i.kind == SaveKind::Own) own = i.file;
+    p.check(g.loadGame(own) && sim.region() == 2, "the saved game goes on at the Ice Cap");
+    toStart(); p.check(g.buttonPoint(Game::Region0 + 2).x > 0, "back at the start screen");
+    p.click(g.buttonPoint(Game::Back)); p.frames(3); g.host(0, true); p.frames(5);
+    region(1); p.check(g.screen() == S::Lobby && g.net() && g.net()->setup().region == 1, "the host of a shared game chooses the region"); p.shot("62i_lobby");
+    {
+        Game b(data, 5, 0, Game::Mode::Match, [&](GameData& d) { d.sky = sim.data().usual ? sim.data().usual->sky : sim.data().sky; d.colony.startOxygen = d.colony.startFood = 2000; d.buildings[0].oxygenStore = d.buildings[0].foodStore = 3000; }, {0, 1, false, false, true});
+        b.resize(w, h, density); b.settings.name = "Bob"; b.join("127.0.0.1:" + std::to_string(g.port()));
+        const auto both = [&](float seconds, const std::function<bool()>& done) { for (int i = 0; i < int(seconds * 60) && !done(); i++) { g.update(1.f / 60); b.update(1.f / 60); SDL_Delay(1); } return done(); };
+        both(5, [&] { return g.net() && g.net()->people().size() == 2; });
+        p.tap(SDL_SCANCODE_RETURN);
+        p.check(both(10, [&] { return g.playing() && b.playing(); }) && sim.region() == 1 && b.sim().region() == 1, "both land in the Dust Belt");
+        both(8, [] { return false; });
+        both(3, [&] { return sim.tick() == b.sim().tick(); });
+        p.check(sim.tick() > 60 && sim.tick() == b.sim().tick() && sim.hash() == b.sim().hash(), "and both games are equal");
+    }
+    p.frames(3); toStart(); p.click(g.buttonPoint(Game::Back)); p.frames(3);
+    g.resize(uint32_t(900 * density), uint32_t(560 * density), density); toStart(); p.frames(3); p.shot("62j_small_window");
+    p.check(g.buttonPoint(Game::Region0 + 3).x > 0 && g.buttonPoint(Game::Begin).y < 560 * density, "it all fits a small window");
+    first.checks += p.checks; first.failures += p.failures;
+}
 void crowdPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
     std::printf("The settler ship\n");
     for (const bool small : {false, true}) {
@@ -2290,16 +2349,22 @@ void voyagePart(Player& first, const std::string& data, u64 seed, uint32_t w, ui
     p.check(g.voyagePart() == 0 && g.voyagePage() == 0 && !g.showHelp && listSaves(folder + "/saves").empty(), "the colony's keys do nothing on Earth");
     const char* const pages[] = {"81_story_earth", "82_story_city", "83_story_dry", "84_story_rocket", "85_story_people"};
     p.frames(170); p.shot(pages[0]);
+    const auto& ear = Player::ears().mixer();
+    p.check(ear.piece() == 0 && ear.musicAt(0) > 2.5, "with music");
     p.check(p.wait(8, [&] { return g.voyagePage() == 1; }), "the story goes on by itself");
-    p.frames(170); p.shot(pages[1]);
+    p.frames(30); p.check(ear.piece() == 1 && ear.musicAt(1) > 0.3 && ear.musicAt(1) < 0.7 && ear.musicAt(0) > 8.5, "the music changes with the picture, and the last tone rings on");
+    p.frames(140); p.shot(pages[1]);
     p.tap(SDL_SCANCODE_ESCAPE); p.frames(60); p.shot("86_story_paused");
+    const double waits = ear.musicAt(1); p.frames(30); p.check(waits > 0 && ear.musicAt(1) == waits, "the music waits too");
     p.tap(SDL_SCANCODE_RETURN); p.frames(2);
     p.check(g.voyagePage() == 1 && !g.flightPaused(), "Escape waits, and Return goes on");
     p.click(g.buttonPoint(149)); p.frames(170); p.shot(pages[2]);
     p.check(g.voyagePage() == 2, "a click shows the next picture");
     p.tap(SDL_SCANCODE_SPACE); p.frames(170); p.shot(pages[3]);
     p.tap(SDL_SCANCODE_RIGHT); p.frames(200); p.shot(pages[4]);
+    p.check(ear.piece() == 4 && ear.musicAt(3) < 0, "a scene cut short takes its music along");
     p.key(SDL_SCANCODE_SPACE, true); p.frames(100);
+    p.check(ear.piece() < 0 && ear.musicAt(4) < 0, "on the pad the music is over");
     p.check(g.launching() && g.launching()->part == Part::Ready, "a key still held from the story does not start the engines");
     p.key(SDL_SCANCODE_SPACE, false); p.frames(2); p.shot("87_on_the_pad");
     p.tap(SDL_SCANCODE_SPACE); p.frames(130); p.shot("88_countdown");
@@ -2696,6 +2761,13 @@ int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string
         r.shutdown();
         return p.failures ? 1 : 0;
     }
+    if (seed == 783) { // --seed 783: only the regions
+        Player::ears().load(assets + "/sounds");
+        regionPart(p, data, 1, w, h, density);
+        std::printf("Regions: %d checks, %d failed\n", p.checks, p.failures);
+        r.shutdown();
+        return p.failures ? 1 : 0;
+    }
     if (seed == 782) { // --seed 782: only the settler ship
         Player::ears().load(assets + "/sounds");
         crowdPart(p, data, 1, w, h, density);
@@ -2840,6 +2912,7 @@ int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string
     placingPart(p, data, 1, w, h, density);
     windowPart(p, data, 1, w, h, density);
     crowdPart(p, data, 1, w, h, density);
+    regionPart(p, data, 1, w, h, density);
     forkPart(p, data, 1, w, h, density);
     voyagePart(p, data, seed, w, h, density);
     landingPart(p, data, seed, w, h, density);

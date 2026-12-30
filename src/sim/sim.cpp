@@ -2,7 +2,7 @@
 #include <algorithm>
 
 namespace rf {
-Sim::Sim(GameData data, SimConfig cfg) : data_(std::move(data)), seed_(cfg.seed), terrain_(Terrain::generate(cfg.seed, data_.world)) {
+Sim::Sim(GameData data, SimConfig cfg) : data_(data.in(cfg.region)), seed_(cfg.seed), terrain_(Terrain::generate(cfg.seed, data_.world)) {
     spawnRovers(cfg.rovers > 0 ? cfg.rovers : data_.world.startRovers);
     sandbox_ = cfg.sandbox;
     const size_t far = cfg.colony ? foundColony(cfg.seed) : 0;

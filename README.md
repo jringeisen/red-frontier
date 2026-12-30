@@ -50,16 +50,18 @@ cmake -S . -B build -G Ninja && cmake --build build
 build/red_frontier
 ```
 
-Useful options: `--rivals 2 --difficulty hard --seed 7` (start at once on map 7 instead of choosing on screen), `--load FILE`, `--host`, `--join ADDRESS`, `--home DIR` (keep saved games and settings there), `--units 500` (a crowd), `--help` (all options).
+Useful options: `--rivals 2 --difficulty hard --seed 7` (start at once on map 7 instead of choosing on screen), `--region 0..3` (with it: Open plains, Dust Belt, Ice Cap, Crater Field), `--load FILE`, `--host`, `--join ADDRESS`, `--home DIR` (keep saved games and settings there), `--units 500` (a crowd), `--help` (all options).
 
 ## How to play
 
 ### From Earth to Mars
 
-New in version 0.3.0. Your first match alone begins on Earth: five short pictures tell why people leave, then you fly the
+New in version 0.3.0. Your first match alone begins on Earth: five short scenes tell why people leave, then you fly the
 rocket up, steer across to Mars and land. About three and a half minutes in all.
 
-- **Story**: goes on by itself, or with Space or a click.
+- **Story**: runs by itself in about 40 seconds, or goes on with Space or a click. The scenes are drawn live, like the game itself: Earth from space with
+  cities glowing on its night side, a city that people left, overgrown with ivy and grass, a dry lake with a stranded ship and pumps that stand still, a crowd
+  before the rocket at sunset, and the four who go.
 - **Launch**: Space starts the engines. Follow the green path as it bends, with **A** and **D**. When the first stage is
   empty, Space drops it (after 6 seconds it drops by itself). Leave the path and the rocket is lost: try again, as often as you like.
 - **Trip**: keep Mars in the ring with A and D. Off course it only takes longer.
@@ -172,6 +174,18 @@ Prices rise with each age. Only what is of use is on offer. **Each relay mast yo
 says when the ship comes, what it brings and what the forecast is; click it to order later. "Save and stop" ends the session there, and
 "Continue" in the main menu says where you were. In a shared game nothing stops: everybody has the card and orders for their own
 settlement. The numbers are in `data/windows.ini`.
+
+**Regions of Mars.** Under "New game" you choose where to land; in a shared game the host does.
+
+| Region | What is different | What to do about it |
+|---|---|---|
+| Open plains | Mars as usual | |
+| Dust Belt | Storms come twice as often, last longer and leave no sun. Rovers bring 70% more regolith at a time | Reactors can be built from the Outpost age on, for 60% of the price: save up for one |
+| Ice Cap | Shorter days. Rovers bring twice as much ice, but only 60% of the metals | Supply ships come from the first dawn on and take two orders. Earth takes ice as payment, and always sells metals |
+| Crater Field | Three times as many meteors. Rovers bring only 60% of the metals from the ground | Every meteor leaves 240 metals, and rovers bring two and a half times as much from there |
+
+Each has its own ground and sky. At first only the Open plains can be chosen. The first city you reach in a region and the first
+ship you launch from it each open one more, and you pick which. Your saved games count, too. The numbers are in `data/regions.ini`.
 
 **The settler ship.** From the City age on every second ship brings up to 60 people of its own accord. It is announced one ship ahead, on
 the card, in the line and among the goals, together with what is missing: homes, a school, a clinic or another kind of food. As many stay
@@ -323,7 +337,7 @@ press F5 for the quick save, which has one place and is overwritten each time. T
 every 5 minutes and when you leave a match; the last three stay. "Continue" in the main menu takes up the newest of
 all. A loaded game goes on exactly as it would have, with your view, groups and what you remember of the map.
 Saves and settings are in `~/Library/Application Support/Red Frontier/Red Frontier`. A damaged file is refused.
-Saves from 0.5.0 on can be loaded, older ones cannot. In a game saved before there were supply ships, the first one is announced soon after loading; the same goes for settler ships. In a game saved before there were two ways, all four choices are open, except that a city which already has Tall houses is a tall town.
+Saves from 0.5.0 on can be loaded, older ones cannot. In a game saved before there were supply ships, the first one is announced soon after loading; the same goes for settler ships. In a game saved before there were two ways, all four choices are open, except that a city which already has Tall houses is a tall town. Games from before there were regions go on in the Open plains.
 
 ## Playing with others
 
@@ -376,7 +390,9 @@ You hear work where it happens: picks on ice, soil and ore in time with the crew
 and welding at building sites, loads being tipped out, motors, and the hum of a working base. Things far from
 the camera are quieter, and come from the side where you see them. The wind rises when a storm is on its way, a
 siren warns of it, and the storm itself roars and rumbles until it has passed. While you land, the engine roars as hard as it burns. A meteor whistles down and strikes with a blow. News has its own short sounds.
-Every sound is computed by `tools/make_sounds.py`, which needs only Python; nothing is recorded or downloaded.
+The story from Earth has music: one piece for each of its five scenes, from a lonely piano over the dead city to horns, choir and
+drums at the rocket. It keeps time with the pictures, waits with the pause and fades when you skip. The speaker button and M set its loudness too.
+Every sound is computed by `tools/make_sounds.py` and the music by `tools/make_music.py`, which need only Python; nothing is recorded or downloaded.
 
 ## Controls
 
@@ -422,6 +438,7 @@ macOS may reserve Ctrl+number for switching desktops; Option+number does the sam
 - `data/*.ini` - rover, map, building, gathering, needs, weather, climate, water, age, research and match numbers; edit and restart, no rebuild needed.
 - `shaders` - one HLSL set for Metal and Direct3D 12.
 - `assets/sounds` - 16-bit mono WAV at 32 kHz. Replace a file to change a sound.
+- `assets/music` - 16-bit stereo WAV at 32 kHz, one file for each scene of the story (8.5 seconds, then it rings on).
 - `tools` - Blender scripts that made the models, the icon and the font image, the script that made the sounds, and those that make the Mac app.
 - `packaging` - icon, install window and instructions for the Mac app.
 
@@ -431,14 +448,14 @@ macOS may reserve Ctrl+number for switching desktops; Option+number does the sam
 ctest --test-dir build -j 4
 ```
 
-247 tests, two to five minutes on mains power (macOS can slow them several times over on battery): the launch (30 flights by the computer, 400 by imitation players) and the trip, the landing (flown by the computer on 20 maps, and by 400 clumsy imitation players), rules and repeatability, 500 rovers through a gap, 500 rovers across
-30 random maps, crews, gathering, placing, building, power, batteries, neighbours and noise, supply ships with offers and forecasts, settler ships, both sides of every choice, needs, weather, meteors and repairs, ages, research, drones,
+259 tests, two to five minutes on mains power (macOS can slow them several times over on battery): the launch (30 flights by the computer, 400 by imitation players) and the trip, the landing (flown by the computer on 20 maps, and by 400 clumsy imitation players), rules and repeatability, 500 rovers through a gap, 500 rovers across
+30 random maps, crews, gathering, placing, building, power, batteries, neighbours and noise, supply ships with offers and forecasts, settler ships, both sides of every choice, the regions with an opening of their own each, needs, weather, meteors and repairs, ages, research, drones,
 camera and selection, a graphics check, sound files and mixing, fog, key sites, every way to win and to lose, fair landings on
 16 maps, whole matches between computer colonies at each difficulty, the air, planting, plants that spread, wild grass, dust and rain, lakes and rivers on 60 maps and in whole matches (nobody may drown or be cut off), pumps, fords, marinas and boats (which may not sail over land), airports, flights and cargo (planes may not fly through the ground), what a city needs, playing on after a win, saving and going on
 exactly alike, damaged files, shared matches with delays, slow computers, people leaving and nonsense from strangers, a whole opening of 29 minutes on three maps played by commands
 (nobody may be lost), and a playtest that plays by itself with simulated clicks and keys (from landing
 to a small colony with research, then a night and a storm, then meteors, a repair, the reactor, the goals, the chapters and all ages, planting and the first rain, lakes, a pump and a ford, then matches with a win, a defeat and a lost colony, then every menu, saving,
-loading and deleting, placing beside neighbours and the practice mode, the supply ship, the settler ship, the two ways of each age, then the way from Earth: the story, a lost rocket, the launch, the trip and every way to skip; the landing: crashed, tried again, flown cleanly and skipped; then a launch site and its ship, step by step; then a match shared by two games, with one ship for both) and saves pictures in `build/playtest`.
+loading and deleting, placing beside neighbours and the practice mode, the supply ship, the settler ship, the two ways of each age, the regions, then the way from Earth: the story, a lost rocket, the launch, the trip and every way to skip; the landing: crashed, tried again, flown cleanly and skipped; then a launch site and its ship, step by step; then a match shared by two games, with one ship for both) and saves pictures in `build/playtest`.
 
 A crowd passes if every rover stops and at least 98% are within 25 m of their own place.
 Late arrivals often stop at the edge of the group instead of driving right in: about one in eight
@@ -475,7 +492,7 @@ to far); a base of 14 buildings with 500 rovers at work 0 to 15% slower a frame;
 red one (`--green 1000 --rain 1`). A rising lake costs one step of about 12 ms, 22 ms at worst. Finding the places for the water takes about 0.13 s when a map starts.
 
 
-From Earth to Mars, 3456x2234, a frame on average / slowest 1%: story 4.7 / 6.4 ms, launch 6.4 / 7.8 ms, trip 2.7 / 6.1 ms,
+From Earth to Mars, 3456x2234, a frame on average / slowest 1%: story 10.7 / 20 ms, launch 7.9 / 15.6 ms, trip 3.1 / 12.0 ms,
 landing 5.5 / 7.0 ms (`--bench --story`, `--launch`, `--trip`, `--landing`). In a 2880x1800 window launch and trip held 120 frames/s.
 
 Version 0.2.0, measured in turn with the version before: a match of 3 colonies after 40 minutes, 3456x2234, 7.3 to 9.4 ms
@@ -543,7 +560,7 @@ models sooner. The rules of the game stay the same. The heaviest scene, 500 truc
 - The computer players rarely win by key sites; you can.
 - A building that has stopped at a limit (too little ice, or full stores) waits for 5 units more, or 5% room, before it goes on.
   Before, it switched up to 16 times a second and the numbers flickered.
-- Saved games of version 0.5.0 can be loaded, those of 0.4.0 and earlier cannot. Games saved in 0.6.0 or 0.7.0 do not open in 0.5.0; those two open each other's. Games saved in 0.8.0 do not open in any older version, and it opens those of 0.5.0 to 0.7.0. Both sides of a shared match need the same version.
+- Saved games of version 0.5.0 can be loaded, those of 0.4.0 and earlier cannot. Games saved in 0.6.0 or 0.7.0 do not open in 0.5.0; those two open each other's. Games saved in 0.8.0 do not open in any older version, and it opens those of 0.5.0 to 0.7.0. Games saved by this version, which has regions, do not open in 0.8.0. Both sides of a shared match need the same version.
 - Damaged buildings wait for you to send rovers; only rovers that have just finished a building nearby go on to them by
   themselves. The computer players send theirs.
 - The computer players may build a nuclear reactor, but in six matches looked at none ever did.
@@ -645,11 +662,12 @@ notice stays with it. That covers everything made for this game: code, models, s
 | Menu pictures of the buildings, piles and the drone | Taken of the game's own models by the game: `red_frontier --icons assets/ui/icons.png`. Run it last: several of the scripts below still write their old pictures into that file | - |
 | App icon and install window | Made for this game (text in Inter), `tools/make_icon.py`, `tools/make_dmg_background.swift` | - |
 | All sounds | Made for this game, `tools/make_sounds.py` | - |
+| Music of the story | Composed for this game, `tools/make_music.py` | - |
 | Rock models | Made for this game, `tools/make_models.py` | - |
 | Rovers, dump trucks, space suits and people in everyday clothes | Made for this game, `tools/make_living.py` (reuses the parts of `make_port.py`) | - |
-| City blocks, oil pump, dead tree | Made for this game, `tools/make_earth.py` | - |
+| City ruins, cars, bus, oil pump, stranded ship, dead tree | Made for this game, `tools/make_earth.py` | - |
 | Rocket and launch tower on Earth, the ship to Mars, engines and wings of the ship to Titan | Made for this game, `tools/make_rocket.py` (reuses the parts of the other tools) | - |
-| Earth, Mars, sky, clouds and stars | Calculated while playing, `shaders/earth.frag.hlsl` | - |
+| Earth, Mars, sky, clouds and stars | Calculated while playing, `shaders/earth.frag.hlsl`; the ground close by also uses the ground pictures listed here | - |
 | Drone and drone pad, first versions | Made for this game, `tools/make_drone.py` (after `make_buildings.py`) | - |
 | Water pump | Made for this game, `tools/make_pump.py` (after `make_buildings.py`) | - |
 | Town hall, farm, factory and the other city buildings, street lamps, first versions | Made for this game, `tools/make_modern.py` (after `make_city.py`) | - |

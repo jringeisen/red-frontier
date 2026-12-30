@@ -10,8 +10,8 @@ static const glm::vec4 kPick(0.25f, 1.25f, 0.80f, 0.95f);
 
 static GameData tuned(const std::string& dir, const std::function<void(GameData&)>& f) { GameData d = GameData::load(dir); if (f) f(d); return d; }
 Game::Game(const std::string& dataDir, u64 seed, i32 rovers, Mode mode, const std::function<void(GameData&)>& tune, Setup setup)
-    : sim_(tuned(dataDir, tune), {seed, rovers, mode != Mode::DrivingOnly, mode == Mode::Sandbox, mode == Mode::Match, setup.rivals, setup.level, setup.watch}),
-      cfg_{seed, rovers, mode != Mode::DrivingOnly, mode == Mode::Sandbox, mode == Mode::Match, setup.rivals, setup.level, setup.watch}, setup_(setup) {
+    : sim_(tuned(dataDir, tune), {seed, rovers, mode != Mode::DrivingOnly, mode == Mode::Sandbox, mode == Mode::Match, setup.rivals, setup.level, setup.watch, {}, 1, false, u8(setup.region)}),
+      cfg_{seed, rovers, mode != Mode::DrivingOnly, mode == Mode::Sandbox, mode == Mode::Match, setup.rivals, setup.level, setup.watch, {}, 1, false, u8(setup.region)}, setup_(setup) {
     setup_.seed = seed;
     landingRules_ = LandingRules::load(dataDir); voyageRules_ = VoyageRules::load(dataDir);
     if (mode == Mode::Match && (setup.ask || setup.menu)) { screen_ = setup.menu ? Screen::Main : Screen::Start; playing_ = false; if (!setup.menu) behind_ = {Screen::Main}; }
@@ -440,6 +440,12 @@ void Game::start(Renderer& r) { initBase(r); fogDirty_ = mapDirty_ = fogSnap_ = 
 void Game::render(Renderer& r, bool present) {
     r.setLow(settings.low);
     r.units.clear(); r.decals.clear(); r.dust.clear(); r.models.clear(); r.people.clear(); r.lamps.clear();
+    { // each region has its own ground and sky
+        const auto& all = sim_.data().regions;
+        const auto colour = [&](const std::array<i32, 3>& c) { return glm::vec3(c[0], c[1], c[2]) / 100.f; };
+        const RegionType usual{}, &here = sim_.region() < all.size() ? all[sim_.region()] : usual;
+        r.soil = colour(here.ground); r.skyTint = colour(here.sky);
+    }
     r.air = air_; r.back = {}; r.streets = city_.buried(double(sim_.tick()) + double(acc_ * kTicksPerSecond));
     if (r.groundMade() != ground_.made) { r.setGround(ground_); livingFor_ = 0; }
     if (r.drawnFor != this) { fogDirty_ = mapDirty_ = true; townFor_ = livingFor_ = 0; r.setTown(std::vector<uint8_t>(size_t(Renderer::kTownSide) * Renderer::kTownSide * 4, 0)); r.drawnFor = this; }

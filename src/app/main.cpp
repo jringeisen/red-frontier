@@ -20,16 +20,20 @@ using Clock = std::chrono::steady_clock;
 static double msSince(Clock::time_point a) { return std::chrono::duration<double, std::milli>(Clock::now() - a).count(); }
 
 struct Options {
+    std::string film; glm::vec4 move{0, 0, 1, 0}; int fast = 1;
     u64 seed = 1; int units = 0; uint32_t w = 0, h = 0; std::string playtest, shot, icons; bool bench = false, low = false, debug = false, hud = true;
-    float cx = -1, cz = -1, dist = 0, yaw = 0.55f; float run = 0, seconds = 0; int part = -1; bool mute = false, host = false; std::string load, join, home; bool noVsync = false, windowTest = false, storm = false, crews = false; float time = -1, meteor = -99; int base = 0; float scale = 0; /* 0: automatic */ int rivals = -1, level = -1, grow = 0, green = 0; float rain = 0;
+    float cx = -1, cz = -1, dist = 0, yaw = 0.55f; float run = 0, seconds = 0; int part = -1; bool mute = false, host = false; std::string load, join, home; bool noVsync = false, windowTest = false, storm = false, crews = false; float time = -1, meteor = -99; int base = 0; float scale = 0; /* 0: automatic */ int rivals = -1, level = -1, region = 0, grow = 0, green = 0; float rain = 0;
 };
 static void usage() {
     std::puts("red_frontier [--seed N] [--units N]\n"
               "  --rivals 0..3 --difficulty easy|normal|hard   start at once instead of asking\n"
+              "  --region 0..3       with it: Open plains, Dust Belt, Ice Cap, Crater Field\n"
               "  --grow MIN          with --rivals and --shot or --bench: the computer plays that long first, for you too\n"
               "  --playtest DIR      play automatically, save pictures in DIR\n"
               "  --bench             measure speed (add --units 500 --size 3456x2234)\n"
               "  --shot FILE.png     draw one picture and quit; with --cam X,Z,DISTANCE,TURN --run SECONDS --no-hud\n"
+              "  --film FILE         with --run SECONDS: raw RGBA frames, 60 a second, and FILE.f32 with the sound (stereo, 32 kHz);\n"
+              "                      --move X,Z,FACTOR,TURN moves the view meanwhile, --fast N lets the game run faster\n"
               "  --icons FILE.png    make the menu pictures of the buildings anew from their models\n"
               "  --base N            a ready-made base of N buildings, to look around in (also for --shot and --bench)\n"
               "  --crews             with --bench --base: everyone is out gathering\n"
@@ -134,16 +138,59 @@ static int benchFlight(Renderer& r, const Options& o) {
     r.init(nullptr, false, findDir("assets"), g.ground());
     g.resize(w, h, 2); g.settings.low = o.low; g.edgePan = false; g.start(r); g.autoFly = true;
     if (!o.load.empty()) { if (!g.loadGame(o.load)) { std::fprintf(stderr, "%s\n", g.note().c_str()); return 1; } g.leaveNow(o.part); } else g.flyNow(o.part);
-    std::vector<double> t; double sum = 0;
+    std::vector<double> t; double sum = 0; std::vector<std::pair<double, int>> pages;
     while (g.voyagePart() == o.part) {
-        const auto a = Clock::now();
+        const auto a = Clock::now(); const size_t page = size_t(std::max(0, g.voyagePage()));
         for (int i = 0; i < 4; i++) g.update(1.f / 60); // every fourth frame is enough
         g.render(r, false); SDL_WaitForGPUIdle(r.gpu.dev);
         t.push_back(msSince(a)); sum += t.back();
+        if (pages.size() <= page) pages.resize(page + 1);
+        pages[page].first += t.back(); pages[page].second++;
     }
     std::sort(t.begin(), t.end());
+    if (pages.size() > 1) for (const auto& [ms, n] : pages) std::printf("  a scene: %.2f ms\n", ms / std::max(1, n));
     static const char* const names[] = {"the story", "the launch", "the trip", "the landing"};
     std::printf("Speed test: %s, %ux%u, %zu frames: %.2f ms a frame, slowest 1%% %.2f ms\n", names[o.part], w, h, t.size(), sum / double(t.size()), t[t.size() * 99 / 100]);
+    r.shutdown();
+    return 0;
+}
+
+// Scenes for a video: every frame is drawn, however long it takes.
+static int film(Renderer& r, const Options& o) {
+    const uint32_t w = o.w ? o.w : 1920, h = o.h ? o.h : 1080;
+    Game g(findDir("data"), o.seed, o.units, o.base ? Game::Mode::Sandbox : Game::Mode::Match, {}, {std::max(0, o.rivals), 1, false, o.grow > 0, o.part >= 0 && o.load.empty()});
+    r.init(nullptr, false, findDir("assets"), g.ground());
+    Audio audio; audio.load(findDir("assets") + "/sounds");
+    g.audio = &audio; g.setVolume(2);
+    g.resize(w, h, std::max(1.f, float(h) / 675)); g.edgePan = false; g.showHelp = false; r.showUi = o.hud;
+    g.start(r);
+    if (!o.load.empty() && !g.loadGame(o.load)) { std::fprintf(stderr, "%s\n", g.note().c_str()); return 1; }
+    if (o.base) g.demoBase(o.base);
+    if (o.grow) g.skip(o.grow * 60);
+    makeGreen(r, g, o);
+    if (o.time >= 0 || o.storm) g.setSky(o.time >= 0 ? o.time : 0.6f, o.storm);
+    g.guideOn = o.hud;
+    if (o.part >= 0) { g.autoFly = true; if (o.load.empty()) g.flyNow(o.part); else g.leaveNow(o.part); }
+    glm::vec3 from(g.camera().focus, g.camera().dist); float turn = g.camera().yaw;
+    if (o.meteor > -50) { while (!g.sim().meteorComing()) g.skip(1); const u32 at = g.sim().meteor().at; while (float(g.sim().tick()) < float(at) + o.meteor * kTicksPerSecond) g.update(1.f / 60); from = {toMetres(g.sim().meteor().where), o.dist > 0 ? o.dist : 90}; turn = o.yaw; }
+    else if (o.dist > 0) { if (o.cx >= 0) from = {o.cx, o.cz, o.dist}; else from.z = o.dist; turn = o.yaw; }
+    std::printf("From %.0f,%.0f,%.0f,%.2f", double(from.x), double(from.y), double(from.z), double(turn));
+    for (const Building& b : g.sim().buildings()) if (g.sim().typeOf(b).launch || g.sim().typeOf(b).harbour || g.sim().typeOf(b).airport) std::printf("; %s %.0f,%.0f", g.sim().typeOf(b).name.c_str(), double(toMetres(b.pos).x), double(toMetres(b.pos).y));
+    std::puts("");
+    FILE* out = std::fopen(o.film.c_str(), "wb"); FILE* snd = std::fopen((o.film + ".f32").c_str(), "wb");
+    if (!out || !snd) { std::puts("Could not write the film"); return 1; }
+    const int n = int(o.run * 60), before = o.part >= 0 ? int(o.seconds * 60) : 90; // people and rovers get going first
+    for (int i = -before; i < n; i++) {
+        if (o.part < 0) { const float t = std::max(0.f, float(i) / float(n)); g.camera().lookAt(glm::vec2(from) + glm::vec2(o.move) * t, from.z * std::pow(o.move.z, t), turn + o.move.w * t); }
+        for (int k = 0; k < (i < 0 ? 1 : o.fast); k++) g.update(1.f / 60);
+        if (i < -20) continue;
+        g.render(r, false);
+        if (i < 0) continue;
+        const std::vector<uint8_t> px = r.picture();
+        std::fwrite(px.data(), 1, px.size(), out);
+        std::fwrite(audio.last().data(), sizeof(float), audio.last().size(), snd);
+    }
+    std::fclose(out); std::fclose(snd);
     r.shutdown();
     return 0;
 }
@@ -229,6 +276,9 @@ int main(int argc, char** argv) {
         else if (a == "--playtest") o.playtest = next();
         else if (a == "--bench") o.bench = true;
         else if (a == "--shot") o.shot = next();
+        else if (a == "--film") o.film = next();
+        else if (a == "--move") { if (std::sscanf(next(), "%f,%f,%f,%f", &o.move.x, &o.move.y, &o.move.z, &o.move.w) != 4) { usage(); return 2; } }
+        else if (a == "--fast") o.fast = std::max(1, std::atoi(next()));
         else if (a == "--icons") o.icons = next();
         else if (a == "--no-hud") o.hud = false;
         else if (a == "--run") o.run = float(std::atof(next()));
@@ -247,6 +297,7 @@ int main(int argc, char** argv) {
         else if (a == "--grow") o.grow = std::clamp(std::atoi(next()), 0, 300);
         else if (a == "--green") o.green = std::clamp(std::atoi(next()), 0, 1000);
         else if (a == "--rain") o.rain = std::clamp(float(std::atof(next())), 0.f, 1.f);
+        else if (a == "--region") o.region = std::clamp(std::atoi(next()), 0, 7);
         else if (a == "--difficulty") { const std::string l = next(); o.level = l == "easy" ? 0 : l == "normal" ? 1 : l == "hard" ? 2 : -1; if (o.level < 0) { usage(); return 2; } }
         else if (a == "--load") o.load = next();
         else if (a == "--host") o.host = true;
@@ -261,7 +312,7 @@ int main(int argc, char** argv) {
         else if (a == "--gpu-debug") o.debug = true;
         else { usage(); return a == "--help" ? 0 : 2; }
     }
-    const bool headless = o.bench || !o.playtest.empty() || !o.shot.empty() || !o.icons.empty();
+    const bool headless = o.bench || !o.playtest.empty() || !o.shot.empty() || !o.icons.empty() || !o.film.empty();
     if (headless) SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1");
     SDL_SetHint(SDL_HINT_MAC_CTRL_CLICK_EMULATE_RIGHT_CLICK, "1");
     SDL_SetAppMetadata("Red Frontier", RF_VERSION, "redfrontier");
@@ -277,8 +328,9 @@ int main(int argc, char** argv) {
             r.init(nullptr, o.debug, findDir("assets"), Ground{});
             code = makeIcons(r, findDir("assets"), o.icons);
         } else if (o.bench) code = bench(r, o);
+        else if (!o.film.empty()) code = film(r, o);
         else if (!o.shot.empty() && !(o.base && o.seconds > 0)) {
-            Game g(findDir("data"), o.seed, o.units, o.base ? Game::Mode::Sandbox : o.rivals >= 0 || !o.load.empty() ? Game::Mode::Match : Game::Mode::Colony, {}, {std::max(0, o.rivals), o.level < 0 ? 1 : o.level, false, o.grow > 0});
+            Game g(findDir("data"), o.seed, o.units, o.base ? Game::Mode::Sandbox : o.rivals >= 0 || !o.load.empty() ? Game::Mode::Match : Game::Mode::Colony, {}, {std::max(0, o.rivals), o.level < 0 ? 1 : o.level, false, o.grow > 0, false, 1, o.region});
             if (o.time >= 0 || o.storm) g.setSky(o.time >= 0 ? o.time : 0.6f, o.storm);
             r.init(nullptr, o.debug, findDir("assets"), g.ground());
             g.resize(o.w ? o.w : 1920, o.h ? o.h : 1200, 2); g.settings.low = o.low;
@@ -317,7 +369,7 @@ int main(int argc, char** argv) {
                 d.sky.firstStorm = 1 << 28; d.sky.meteorGapMax = 0; d.sky.dayTicks = 3600 * kTicksPerSecond; d.sky.sunTicks = 3000 * kTicksPerSecond; d.sky.startTicks = 0;
                 for (BuildingType& t : d.buildings) if (t.harbour || t.airport || t.launch || t.civic()) t.age = 0;
             };
-            Game g(findDir("data"), o.seed, o.units, demo ? Game::Mode::Sandbox : Game::Mode::Match, soon, {o.rivals < 0 ? 1 : o.rivals, o.level < 0 ? 1 : o.level, false, false, menu});
+            Game g(findDir("data"), o.seed, o.units, demo ? Game::Mode::Sandbox : Game::Mode::Match, soon, {o.rivals < 0 ? 1 : o.rivals, o.level < 0 ? 1 : o.level, false, false, menu, 1, o.region});
             r.init(win, o.debug, findDir("assets"), g.ground());
             r.setVsync(!o.noVsync);
             Audio audio;

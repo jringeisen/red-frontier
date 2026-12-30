@@ -72,7 +72,7 @@ void Sim::foundMatch(const SimConfig& cfg, size_t far) {
         }
         // One deposit of each kind close by and a bigger one further out, as for everyone
         for (i32 k = 0; k < (data_.colony.homeAmount ? 2 : 1) * kResources; k++) for (i32 t = 0; t < 4000; t++) {
-            const i32 r = k % kResources, amount = k < kResources ? data_.colony.nearAmount : data_.colony.homeAmount;
+            const i32 r = k % kResources, amount = rich(static_cast<Resource>(r), k < kResources ? data_.colony.nearAmount : data_.colony.homeAmount);
             const Vec2i d = normalize(rng.range(-1000, 1000), rng.range(-1000, 1000));
             const i64 m = i64((k < kResources ? rng.range(37, 60) : rng.range(80, 120)) + t / 40) * kMetre;
             const Vec2i p{static_cast<i32>(at.x + d.x * m / kDirOne), static_cast<i32>(at.y + d.y * m / kDirOne)}, cell = Terrain::cellOf(p);

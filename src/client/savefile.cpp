@@ -1,6 +1,8 @@
 #include "client/savefile.h"
 #include "sim/sim.h"
 #include <algorithm>
+#include <bit>
+#include <charconv>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -76,6 +78,14 @@ std::string savePath(const std::string& dir, SaveKind kind, i64 now) {
     for (int n = 0;; n++) if (const std::string p = dir + "/game-" + std::to_string(now) + (n ? "-" + std::to_string(n) : "") + ".rfsave"; !fs::exists(at(p), ec)) return p;
 }
 
+int Settings::toOpen() const { return std::max(0, std::popcount(reached) - std::popcount(regions)); }
+bool Settings::reach(size_t region, bool launch) {
+    if (region >= 16) return false;
+    const u32 bit = 1u << (region * 2 + launch);
+    if (reached & bit) return false;
+    reached |= bit;
+    return true;
+}
 void Settings::load(const std::string& path) {
     std::ifstream f(at(path));
     for (std::string l; std::getline(f, l);) {
@@ -93,13 +103,15 @@ void Settings::load(const std::string& path) {
         else if (k == "tray") tray = on;
         else if (k == "map" && v.size() == 1 && v[0] >= '0' && v[0] <= '2') map = v[0] - '0';
         else if (k == "beginning" && v.size() == 1 && v[0] >= '0' && v[0] <= '2') beginning = v[0] - '0';
+        else if (k == "counted") counted = on;
+        else if (k == "reached" || k == "regions") std::from_chars(v.data(), v.data() + v.size(), k == "reached" ? reached : regions);
         else if (k == "name" && !v.empty()) name = v.substr(0, 14);
         else if (k == "address") address = v.substr(0, 40);
     }
 }
 bool Settings::save(const std::string& path) const {
     std::ostringstream o;
-    o << "volume=" << volume << "\nedge_scroll=" << edgeScroll << "\nfullscreen=" << fullscreen << "\nlarge=" << large << "\nlow_graphics=" << low << "\ngoals=" << guide << "\ntray=" << tray << "\nmap=" << map << "\nbeginning=" << beginning << "\nname=" << name << "\naddress=" << address << "\n";
+    o << "volume=" << volume << "\nreached=" << reached << "\nregions=" << regions << "\ncounted=" << counted << "\nedge_scroll=" << edgeScroll << "\nfullscreen=" << fullscreen << "\nlarge=" << large << "\nlow_graphics=" << low << "\ngoals=" << guide << "\ntray=" << tray << "\nmap=" << map << "\nbeginning=" << beginning << "\nname=" << name << "\naddress=" << address << "\n";
     return putFile(path, o.str().data(), o.str().size());
 }
 } // namespace rf

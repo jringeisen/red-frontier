@@ -17,6 +17,7 @@ float4 main(float4 sp : SV_Position, float3 wp : TEXCOORD0, float3 n : TEXCOORD1
     float3 t = normalize(cross(n, float3(0.31, 0.2, 0.93)));
     n = normalize(n + t * dn.x + cross(n, t) * dn.y);
     base = lerp(base, float3(0.42, 0.19, 0.095), smoothstep(0.55, 0.95, n.y) * 0.6); // dust on top
+    base *= soil.rgb;
     base *= lerp(1.0, float3(0.42, 0.46, 0.50), life.z); // wet
     float s = shadowAt(shadowMap, shadowSmp, wp, n);
     return float4(fogOfWar(fog, fogSmp, applyHaze(shade(wp, n, base, 0.9, 0.0, d.w * saturate(0.75 + ln.y * 0.35), s) + base * lampLight(lamps, lampSmp, wp, n), wp), wp), 1);

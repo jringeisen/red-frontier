@@ -195,6 +195,28 @@ int main(int argc, char** argv) {
                 }
             }
         }},
+        {"music: one piece for each scene, in stereo; they ring on, wait and fade away", [] {
+            Mixer m; m.loadMusic(RF_SOURCE_DIR "/assets/music");
+            double before = 0;
+            for (size_t i = 0; i < kPieces; i++) {
+                const auto& c = m.tune(i);
+                double power = 0, wide = 0, mean = 0; float peak = 0;
+                for (size_t k = 0; k + 1 < c.size(); k += 2) { power += double(c[k]) * double(c[k]) + double(c[k + 1]) * double(c[k + 1]); wide += std::abs(double(c[k]) - double(c[k + 1])); mean += c[k]; peak = std::max({peak, std::abs(c[k]), std::abs(c[k + 1])}); }
+                const double loud = std::sqrt(power / double(c.size()));
+                CHECK(c.size() > size_t((Mixer::kScene + 2) * Mixer::kRate) * 2); CHECK(peak < 0.96f && std::abs(mean / double(c.size())) < 0.01); CHECK(wide / double(c.size()) > 0.005);
+                CHECK(std::abs(c.front()) < 0.05f && std::abs(c.back()) < 0.05f);
+                CHECK(loud > before); before = loud;                                   // every scene is louder than the last
+            }
+            std::vector<float> b(Mixer::kRate, 0.f);                                // half a second
+            const auto half = [&](int n) { for (int i = 0; i < n; i++) m.mix(b.data(), b.size() / 2); double p = 0; for (float v : b) { CHECK(std::abs(v) <= 1); p += double(v) * double(v); } return std::sqrt(p / double(b.size())); };
+            CHECK(half(1) == 0);
+            m.music(0); CHECK(half(17) > 0.01); m.music(0); CHECK(m.musicAt(0) == 8.5);  // asked again every frame, it just goes on
+            m.music(1); half(2); CHECK(m.musicAt(0) == 9.5 && m.musicAt(1) == 1);       // the first rings on into the second
+            m.music(2); half(3); CHECK(m.musicAt(1) < 0 && m.musicAt(2) == 1.5);        // cut short, it fades quickly
+            m.music(2, 1, true); half(1); const double at = m.musicAt(2); CHECK(half(4) == 0 && m.musicAt(2) == at); // the pause
+            m.music(2); CHECK(half(2) > 0.01 && m.musicAt(2) > at);
+            m.music(-1); half(3); CHECK(half(1) == 0 && m.musicAt(2) < 0);              // skipped: silence
+        }},
         {"sounds: a wrong file is refused with its name", [] {
             Mixer m; std::string said;
             try { m.load(RF_SOURCE_DIR "/data"); } catch (const std::exception& e) { said = e.what(); }

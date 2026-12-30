@@ -72,7 +72,7 @@ void Game::drawLaunch(Renderer& r) {
                 const float way = k ? 0 : (float(o.boarding) + (o.ship == ShipFlows ? part : 0.f)) / float(std::max(1, sim_.data().colony.ship.boardTicks));
                 SitePose v = volunteerPose(way);
                 if (k || way <= 0) v.pos += glm::vec3(0.8f * float(k), 0, -0.9f - 0.9f * float(i)), v.face = {0, 1};
-                const float beat = std::fmod(v.walked * 2.6f, 6.2831853f);
+                const float beat = std::fmod(v.walked * kStep, 6.2831853f);
                 r.people.push_back({world(v.pos), facing(v.face), kTeam[i % 4], !k && o.ship == ShipFlows ? 10 + beat : 0});
             }
         }

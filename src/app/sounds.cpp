@@ -99,6 +99,7 @@ void Game::updateSound(float dt) {
         if (b.done && b.running == Running::Working && sim_.typeOf(b).powerUse && sim_.colony(b.owner).speed > 0 && sim_.visible(me_, b.pos)) { const float n = nearness(sitePoint(b.pos)); machines += n * n; }
     if (away()) machines = voyagePart() == 2 || (leaving() && !launching()) ? 0.7f : 0;            // the ship hums on its way
     const float quiet = voyagePart() == 0 && (leaving() ? overCity() : voyagePage() > 0) ? 0.5f : voyagePart() == 1 ? 0.5f * std::exp(-launching()->pos.y / 5000) : voyage_ ? 0.f : 1.f; // no wind in space
+    audio->music(voyagePart() == 0 && !leaving() ? voyagePage() : -1, 0.8f, voyage_ && voyage_->paused); // the story from Earth has music, one piece for each scene
     const Landing* ship = flying();
     const rf::Launch* rocket = launching();
     const float jets = flightPaused() ? 0.f : ship && ship->end == Landing::End::Flying ? ship->engine : rocket && rocket->end != rf::Launch::End::Lost ? rocket->engine : crossing() ? 0.18f * std::abs(crossing()->push) : 0.f;

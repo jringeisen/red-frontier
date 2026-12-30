@@ -177,6 +177,8 @@ void Renderer::makePipelines() {
     pRock_ = make({"mesh.vert", "rock.frag", {0, 1}, {5, 1}, mb, ma, kHdr, true, true, true, false, false, true});
     pSky_ = make({"fullscreen.vert", "sky.frag", {}, {0, 2}, {}, {}, kHdr, true, true, false, false});
     pEarth_ = make({"fullscreen.vert", "earth.frag", {}, {2, 2}, {}, {}, kHdr, true, true, false, false});
+    pEarthNear_ = make({"fullscreen.vert", "earth_near.frag", {}, {4, 2}, {}, {}, kHdr, true, true, false, false});
+    pSpace_ = make({"fullscreen.vert", "earth_space.frag", {}, {0, 2}, {}, {}, kHdr, true, true, false, false});
     pDecal_ = make({"decal.vert", "decal.frag", {0, 1}, {0, 1}, {{0, sizeof(DecalVertex), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0}}, {{0, 0, F3, 0}, {1, 0, F4, 12}, {2, 0, F4, 28}}, kHdr, true, true, false, true});
     pDust_ = make({"dust.vert", "dust.frag", {0, 1}, {0, 0}, {{0, sizeof(DustSprite), SDL_GPU_VERTEXINPUTRATE_INSTANCE, 0}}, {{0, 0, F4, 0}, {1, 0, F4, 16}}, kHdr, true, true, false, true, false, false, SDL_GPU_PRIMITIVETYPE_TRIANGLESTRIP});
     pLamp_ = make({"lamp.vert", "lamp.frag", {0, 1}, {0, 0}, {{0, sizeof(Lamp), SDL_GPU_VERTEXINPUTRATE_INSTANCE, 0}}, {{0, 0, F4, 0}, {1, 0, F4, 16}}, kHdr, false, false, false, true, false, false, SDL_GPU_PRIMITIVETYPE_TRIANGLESTRIP, true});
@@ -368,6 +370,7 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
     if (alive && waterStale_) updateWater(g);
     if (alive && plantsStale_) updatePlants(g);
     Atmosphere sky = air;
+    if (alive) { sky.low *= skyTint; sky.high *= skyTint; }
     if (alive) updateClimate(time, cam.dist, sky);
     SDL_GPUDevice* dev = gpu.dev;
     SDL_GPUCommandBuffer* cb = SDL_AcquireGPUCommandBuffer(dev);
@@ -382,6 +385,7 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
     f.skyLow = glm::vec4(sky.low, sky.glow); f.skyHigh = glm::vec4(sky.high, sky.stars); f.ambient = glm::vec4(sky.ambient, sky.storm); f.place = {back.kind > 0 ? 1.f : 0.f, back.fire, alive ? streets : 0, studio};
     f.lightArea = {cam.focus.x, cam.focus.y, 1.f / std::clamp(cam.dist * 2.4f + 50, 80.f, 800.f), lamps.empty() ? 0.f : air.lamps};
     if (alive) { f.life = {now_.cloud, now_.rain, wet_, flash_}; f.life2 = {5.6f, 2.4f, now_.air, 0}; } // wind in m/s
+    f.soil = glm::vec4(alive ? soil : glm::vec3(1), 0);
     fitShadow(cam, g, f);
 
     const float sooner = low_ ? 0.36f : 1.f; // simpler vehicles at a third of the distance; buildings show it more, so theirs come later
@@ -431,7 +435,7 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
         if (!d.plan && inLight(f.lightVP, c, r)) a[4].push_back(mi);
         if (!cam.visible(c, r)) continue;
         if (d.plan) { a[3].push_back(mi); continue; }
-        a[cam.pixelsPerMetre(c) * r * (low_ ? 0.6f : 1.f) > 130 ? 0 : 1].push_back(mi);
+        a[cam.pixelsPerMetre(c) * r * (low_ ? 0.6f : 1.f) > d.fine ? 0 : 1].push_back(mi);
         if (m.glass.indices) a[2].push_back(mi);
     }
     for (size_t k = 0; k < models_.size(); k++) for (size_t j = 0; j < 5; j++) {
@@ -578,14 +582,16 @@ SDL_GPUFence* Renderer::draw(const Camera& cam, const Ground& g, uint32_t w, uin
         SDL_BindGPUFragmentSamplers(rp, land ? 8 : 6, &few[3], 1);
         drawTerrain(cb, rp, cam, g, nullptr);
         }
-        SDL_BindGPUGraphicsPipeline(rp, mars ? pSky_ : pEarth_);
+        const bool space = back.kind == float(Backdrop::Space), close = !space && back.kind != float(Backdrop::Home) && back.height < 1.5f;
+        SDL_BindGPUGraphicsPipeline(rp, mars ? pSky_ : space ? pSpace_ : close ? pEarthNear_ : pEarth_);
         const glm::mat4 inv = glm::inverse(cam.viewProj);
         if (mars) SDL_PushGPUFragmentUniformData(cb, 1, &inv, sizeof inv);
         else {
             const struct { glm::mat4 inv; glm::vec4 what, where, ball[2]; } u{inv, {back.kind, back.height, 2 * std::tan(Camera::kFov / 2) / float(rh_), back.smog}, {back.shift.x, back.shift.y, back.spin, f.lightArea.w},
                 {glm::vec4(back.ball[0].centre, back.ball[0].kind), glm::vec4(back.ball[1].centre, back.ball[1].kind)}};
             SDL_PushGPUFragmentUniformData(cb, 1, &u, sizeof u);
-            SDL_BindGPUFragmentSamplers(rp, 0, few, 2);
+            const SDL_GPUTextureSamplerBinding et[4] = {tex[0], tex[3], tex[1], tex[2]};
+            if (!space) SDL_BindGPUFragmentSamplers(rp, 0, et, close ? 4 : 2);
         }
         if (studio <= 0) SDL_DrawGPUPrimitives(rp, 3, 1, 0, 0);
         SDL_BindGPUGraphicsPipeline(rp, pDecal_);

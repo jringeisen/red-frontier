@@ -31,6 +31,12 @@ struct Settings {
     int map = 1;                              // the small map: 0 folded away, 1 small, 2 large
     int beginning = 2;                        // of a solo match: 2 on Earth, 1 at the landing, 0 on Mars
     std::string name = "Player", address;
+    // Regions of Mars. Every first city and every first launch from a region opens one more, of the player's choice
+    u32 reached = 0, regions = 0;             // reached: two bits for each region, city and launch. regions: the ones opened, the lowest bit is the second in the list
+    bool counted = false;                     // games saved before there were regions have been looked through
+    bool open(size_t region) const { return !region || (region <= 16 && regions >> (region - 1) & 1); }
+    int toOpen() const;                       // so many may be opened now
+    bool reach(size_t region, bool launch);   // true: for the first time
     void load(const std::string& path); // what is missing or odd keeps its usual value
     bool save(const std::string& path) const;
 };

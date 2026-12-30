@@ -134,11 +134,12 @@ enum class EventType : u8 { Refused, Finished, DepositEmpty, Arrived, Lost, Lack
     ShipCame,    // object: how much of it; detail: Offer + 1, or 0
     ForecastCame, // for everyone; object: which
     CrowdSoon,    // for everyone: a settler ship is on its way; object: how many people at most
-    CrowdCame };  // object: how many found a home
+    CrowdCame,    // object: how many found a home
+    PileLeft };   // for everyone: a meteor has left metals; object: the deposit
     // for everyone too. WaterCame: object 0 the first lake, 1 the first river. object: which stage; PlaneCame: object: the airport, detail: how many people. 1 for the first rain ever. detail: thunder. SiteTaken, SiteLost: object: site. GameOver: player is the winner, detail how
 // Supplied: a partner's rover has unloaded. player: who got it; object: how much; detail: which supply + 4 * the sender
 constexpr u8 kNobody = 255;
-constexpr bool forEveryone(EventType t) { return (t >= EventType::StormSoon && t <= EventType::MeteorFell) || (t >= EventType::StageReached && t <= EventType::WaterCame) || t == EventType::ForecastCame || t == EventType::CrowdSoon; }
+constexpr bool forEveryone(EventType t) { return (t >= EventType::StormSoon && t <= EventType::MeteorFell) || (t >= EventType::StageReached && t <= EventType::WaterCame) || t == EventType::ForecastCame || t == EventType::CrowdSoon || t == EventType::PileLeft; }
 struct KeySite { Vec2i pos; u8 owner = kNobody, claimant = kNobody; i32 claim = 0; }; // claim: steps the claimant has gathered
 enum class Win : u8 { None, Terraform, People, Sites, Last };
 struct Result { Win how = Win::None; u8 winner = kNobody; u32 tick = 0; };

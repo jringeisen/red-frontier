@@ -257,6 +257,17 @@ void Game::chapterBegins(int chapter) {
     goalList_ = false;
 }
 void Game::milestones(bool tell) {
+    if (playing_ && !practice_ && sim_.isMatch() && !sim_.data().regions.empty()) { // what opens regions
+        const Colony& c = sim_.colony(me_);
+        bool first = c.age >= 4 && settings.reach(sim_.region(), false);
+        first = (c.gone && settings.reach(sim_.region(), true)) || first;
+        if (first) {
+            keepSettings();
+            size_t shut = 0;
+            for (size_t i = 0; i < sim_.data().regions.size(); i++) shut += !settings.open(i);
+            if (shut && settings.toOpen()) say("Another region of Mars is yours to open: choose it under New game");
+        }
+    }
     const auto once = [&](u32 bit, bool now) { if (!now || (warned_ >> bit & 1)) return false; warned_ |= 1u << bit; if (tell) hear(Sound::Win, 0.8f); return tell && storyOn(); };
     if (sim_.hasColony() && chapterOf(sim_, me_) == 4 && once(19, sim_.peopleOf(me_) >= cityCrowd(sim_))) // the city is what it was meant to be
         card_ = {std::to_string(sim_.peopleOf(me_)) + " people on Mars", "They have homes, schools, doctors and more than one thing to eat. The city stands.", "It is ready to look further. Open the Space age: press T.", 0};

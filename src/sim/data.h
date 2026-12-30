@@ -3,6 +3,7 @@
 #include "sim/climate.h"
 #include <array>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -72,6 +73,9 @@ struct ColonyParams {
     ShipParams ship;
     i32 cityAge = 255, schoolFrom = 0, clinicFrom = 0, foodFrom = 0, foodShare = 0; // [city]; age 255: no such needs
     Amounts start{};
+    Amounts riches{100, 100, 100}; // what lies in the ground, in percent: the region
+    Amounts loads{100, 100, 100};  // what a rover brings at a time, in percent: the region
+    i32 meteorMetals = 0, pileLoad = 100; // what a meteor leaves, and the loads from there
     i32 startOxygen = 0, startPeople = 0;
     i32 load = 0, loadTicks = 0, unloadTicks = 0, nearAmount = 0, farAmount = 0, farDeposits = 0;
     i32 homeAmount = 0, fieldDeposits = 1, fieldNear = 0, fieldFar = 1, fieldFarPct = 100; // fields far from every lander are richer
@@ -118,7 +122,7 @@ struct WaterParams {
 };
 // The supply ship from Earth (window.cpp). days 0: there is none
 enum Forecast : u8 { FQuiet, FDust, FMeteors, FCold, FHarvest, kForecasts };
-enum Offer : u8 { OSettlers, OReactor, OSurvey, OCrews, OSeeds, OGuests, kOffers };
+enum Offer : u8 { OSettlers, OReactor, OSurvey, OCrews, OSeeds, OGuests, OMetals, kOffers };
 constexpr u8 kPayFood = kResources; // OfferType::pay: a Resource, or this
 struct ForecastType { std::string name, about, advice; i32 age = 0, amount = 0; };
 struct OfferType { std::string name, about; i32 age = 0, amount = 1, more = 0, price = 0; // more: with every age after the second
@@ -126,12 +130,23 @@ struct OfferType { std::string name, about; i32 age = 0, amount = 1, more = 0, p
 // From this age on every so many windows the ship brings a crowd of its own accord: as many as find a home. notice: steps ahead of landing
 struct SettlerShip { std::string name, about, advice; i32 age = 99, people = 0, every = 2, notice = 0; };
 struct WindowParams {
+    bool near = false;                     // the first ship comes at the next dawn: the region
     i32 days = 0, fromAge = 0, each = 0, twoAge = 0, twoPct = 0, roomAge = 0; // roomAge: from then on the ship takes two orders
     std::array<i32, 5> pricePct{100, 100, 100, 100, 100}; // from the second age on
     std::array<ForecastType, kForecasts> forecasts;
     std::array<OfferType, kOffers> offers;
     SettlerShip crowd;
     bool on() const { return days > 0; }
+};
+// A part of Mars to land in: what it changes, in percent of the other files, and what is its own
+struct RegionType {
+    std::string id, name, about, opening;
+    i32 stormGap = 100, stormLength = 100, stormSolar = 100, sun = 100, meteorGap = 100, meteorMetals = 0, pileLoad = 100, orders = -1, earlyCost = 100; // orders: two for each ship from this age on
+    Amounts riches{100, 100, 100}, loads{100, 100, 100};
+    i32 early = -1, earlyAge = 0;                                  // a building that comes sooner
+    i32 earthFrom = -1, icePrice = 0, metalsFrom = -1;             // supply ships from this age on; paid in ice; and with metals on offer. -1, 0: as elsewhere
+    std::vector<u8> plan;                                          // of computer players; empty: the usual one
+    std::array<i32, 3> ground{100, 100, 100}, sky{100, 100, 100};  // only to look at
 };
 struct GameData {
     std::vector<UnitType> units;
@@ -145,9 +160,13 @@ struct GameData {
     ClimateParams climate;
     WaterParams water;
     WindowParams window;
+    std::vector<RegionType> regions;       // the first one changes nothing. Empty: there is only one Mars
+    u8 region = 0;                         // these numbers hold there
+    std::shared_ptr<const GameData> usual; // the numbers without a region; none when these are they
+    GameData in(u8 where) const;           // the same rules in another region
     u8 drone() const { for (size_t i = 1; i < units.size(); i++) if (units[i].flies) return static_cast<u8>(i); return 0; } // unit type; 0 (the rover) if there is none
     static GameData parse(const std::string& unitsIni, const std::string& worldIni, const std::string& buildingsIni = "", const std::string& colonyIni = "",
-                          const std::string& agesIni = "", const std::string& techIni = "", const std::string& matchIni = "", const std::string& climateIni = "", const std::string& windowsIni = "");
+                          const std::string& agesIni = "", const std::string& techIni = "", const std::string& matchIni = "", const std::string& climateIni = "", const std::string& windowsIni = "", const std::string& regionsIni = "");
     static GameData load(const std::string& dataDir);
     u64 digest(bool numbers) const; // equal for equal rules. Without numbers: only the lists and the maps, which a saved game needs
     bool opens(u64 rules) const;    // a game saved under rules with this digest(false), also those of version 0.5.0 and the ones before the marina

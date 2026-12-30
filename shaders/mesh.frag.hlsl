@@ -180,7 +180,7 @@ float4 main(float4 sp : SV_Position, float3 wp : TEXCOORD0, float3 n : TEXCOORD1
         }
         d *= 0.55 + 0.75 * broad;
     }
-    base = lerp(base, float3(0.30, 0.143, 0.080), saturate(d) * 0.85);
+    base = lerp(base, float3(0.30, 0.143, 0.080) * soil.rgb, saturate(d) * 0.85);
     rough = lerp(rough, 0.95, saturate(d)); metal *= 1.0 - saturate(d);
     float s = shadowAt(shadowMap, shadowSmp, wp, n);
     float3 c = shade(wp, n, base, rough, metal, ao, s * sunny) + shine * lerp(0.05, 1.0, max(ex.y, ex.z * (1.0 - step(1.5, ex.z))));

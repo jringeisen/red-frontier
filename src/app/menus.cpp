@@ -86,7 +86,7 @@ bool Game::loadGame(const std::string& file) {
         if (!s.isMatch()) throw std::runtime_error("The saved game cannot be read");
         leaveMatch();
         const Bytes view = f.view;
-        cfg_.seed = setup_.seed = s.seed(); cfg_.humans = 1; cfg_.rivals = setup_.rivals = i32(s.players()) - 1;
+        cfg_.seed = setup_.seed = s.seed(); cfg_.humans = 1; cfg_.rivals = setup_.rivals = i32(s.players()) - 1; cfg_.region = s.region(); setup_.region = s.region();
         names_ = {}; me_ = 0;
         try { restart(std::move(s), &view); } catch (const std::runtime_error&) { restart(Sim::load(GameData(sim_.data()), f.sim)); } // the match itself is sound
         playing_ = true;
@@ -137,6 +137,22 @@ void Game::useHome(const std::string& dir) {
     settings.load(folder + "/settings.ini");
     edgePan = settings.edgeScroll;
     setVolume(settings.volume);
+    if (!settings.counted) countOld();
+}
+// Cities and launches in games saved before there were regions
+void Game::countOld() {
+    settings.counted = true;
+    for (const SaveInfo& i : listSaves(folder + "/saves")) if (i.age.starts_with("City") || i.age.starts_with("Space")) {
+        try {
+            const SaveFile f = readSave(i.file);
+            if (!sim_.data().opens(f.rules)) continue;
+            const Sim s = Sim::load(GameData(sim_.data()), f.sim);
+            const size_t me = f.view.empty() ? 0 : std::min<size_t>(f.view[0], s.players() - 1);
+            settings.reach(s.region(), false);
+            if (s.colony(u8(me)).gone) settings.reach(s.region(), true);
+        } catch (const std::runtime_error&) {} // it stays where it is
+    }
+    keepSettings();
 }
 
 // ---- finding the way ----------------------------------------------------------------------------
@@ -189,7 +205,7 @@ void Game::pressMenu(int a) {
             const MatchSetup& m = net_->setup();
             if (m.kept) { note_.clear(); net_->begin(); break; }
             SimConfig c = cfg_;
-            c.seed = m.seed; c.humans = i32(net_->people().size()); c.team = true; c.rivals = c.humans + m.computers - 1; c.level = m.level;
+            c.seed = m.seed; c.humans = i32(net_->people().size()); c.team = true; c.rivals = c.humans + m.computers - 1; c.level = m.level; c.region = m.region;
             const size_t room = Sim(GameData(sim_.data()), c).players(); // a rare map has fewer good landing places
             if (room < net_->people().size()) note_ = "Map " + num(i64(m.seed)) + " has room for only " + num(i64(room)) + ". Choose another map";
             else { note_.clear(); net_->begin(); }
@@ -296,7 +312,7 @@ void Game::drawMenuButton(UiCanvas& ui, float x, float y, float s) { // three ba
 }
 void Game::drawMenu(UiCanvas& ui) {
     const bool list = screen_ == Screen::Load, set = screen_ == Screen::Settings, small = screen_ == Screen::Main || screen_ == Screen::Pause;
-    const float hh = screen_ == Screen::Main ? 478.f : small ? 430.f : list ? 440.f : set ? (updates ? 502.f : 446.f) : 450.f, ww = small ? 380.f : 620.f;
+    const float hh = screen_ == Screen::Main ? 478.f : small ? 430.f : list ? 440.f : set ? (updates ? 502.f : 446.f) : screen_ == Screen::Lobby ? 562.f : 450.f, ww = small ? 380.f : 620.f;
     const float s = std::min(uiScale(), std::min(size_.x / (ww + 30), size_.y / (hh + 20))), w = ww * s, h = hh * s, in = 26 * s;
     const float x = screen_ == Screen::Main ? std::min(size_.x * 0.08f, size_.x - w - 10 * s) : (size_.x - w) / 2, y = (size_.y - h) / 2;
     buttons_.clear(); infoRect_ = {};
@@ -402,7 +418,7 @@ void Game::drawMenu(UiCanvas& ui) {
         const MatchSetup& m = net_->setup();
         const auto& people = net_->people();
         title(mine ? "Your game" : (people.empty() ? "Shared game" : people[0] + "'s game").c_str());
-        if (!note_.empty()) ui.text(x + in, y + 362 * s, 13.5f * s, kWarn, note_);
+        if (!note_.empty()) ui.text(x + in, y + 474 * s, 13.5f * s, kWarn, note_);
         label(58, !mine ? m.kept ? "The host opens a saved game and starts it" : "The host chooses the map and starts the match" : ownAddress_.empty() ? "Others on this network see it under Play with others" : "Others see it under Play with others, or type " + ownAddress_ + (port_ == kPort ? "" : ":" + num(port_)));
         const size_t who[4] = {0, 1, 2, 3};
         if (m.kept) for (size_t i = 0; i < m.kept; i++) { // the settlements of a saved game, and who has come back to them
@@ -430,6 +446,7 @@ void Game::drawMenu(UiCanvas& ui) {
         if (m.kept) {
             label(262, "Map " + num(i64(m.seed)) + ", " + num(m.tick / (60 * kTicksPerSecond)) + " min played");
             label(288, "Computers look after settlements nobody has come back to.");
+            if (m.region && m.region < sim_.data().regions.size()) label(314, "Region: " + sim_.data().regions[m.region].name);
         } else {
         label(246, "Computer partners");
         for (int i = 0; i < 4; i++) menuButton(ui, {half + float(i) * (room + g) / 4, y + 238 * s, (room + g) / 4 - g, 34 * s}, i ? num(i) : "None", Computers + i, m.computers == i, 15 * s, mine && size_t(i) + people.size() <= 4);
@@ -442,6 +459,7 @@ void Game::drawMenu(UiCanvas& ui) {
         ui.text(half + 90 * s - ui.textWidth(17 * s, map) / 2, y + 328 * s, 17 * s, kText, map);
         menuButton(ui, {half + 144 * s, y + 322 * s, 36 * s, 34 * s}, "+", MapMore, false, 17 * s, mine);
         menuButton(ui, {half + 192 * s, y + 322 * s, 130 * s, 34 * s}, "Random map", MapRandom, false, 14.5f * s, mine);
+        drawRegions(ui, x + in, y + 368 * s, full, s, m.region, mine);
         }
         menuButton(ui, {x + in, y + h - 62 * s, 130 * s, 42 * s}, "Leave", Back, false, 16 * s);
         const bool go = mine && people.size() > 1;

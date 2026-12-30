@@ -14,19 +14,19 @@ const char* Mixer::name(Sound s) {
 }
 int Mixer::versions(Sound s) { return s == Sound::Thunder ? 2 : s >= Sound::DigIce && s <= Sound::Hammer ? 3 : 0; }
 
-static std::vector<float> readWav(const std::string& path) { // 16-bit mono at our own rate: all the game uses
+static std::vector<float> readWav(const std::string& path, uint32_t sides = 1) { // 16-bit at our own rate: all the game uses
     std::ifstream f(path, std::ios::binary);
     if (!f) throw std::runtime_error("Missing sound " + path);
     const std::vector<char> b((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
     const auto u = [&](size_t at, int bytes) { uint32_t v = 0; for (int i = 0; i < bytes; i++) v |= uint32_t(uint8_t(b[at + size_t(i)])) << (8 * i); return v; };
-    const auto wrong = [&] { return std::runtime_error(path + " must be a 16-bit mono WAV at " + std::to_string(Mixer::kRate) + " Hz"); };
+    const auto wrong = [&] { return std::runtime_error(path + " must be a 16-bit " + (sides == 1 ? "mono" : "stereo") + " WAV at " + std::to_string(Mixer::kRate) + " Hz"); };
     if (b.size() < 44 || std::memcmp(b.data(), "RIFF", 4) || std::memcmp(b.data() + 8, "WAVE", 4)) throw wrong();
     bool known = false;
     for (size_t at = 12; at + 8 <= b.size();) {
         const size_t size = u(at + 4, 4), body = at + 8;
         if (size > b.size() - body) throw wrong();
         if (!std::memcmp(b.data() + at, "fmt ", 4)) {
-            if (size < 16 || u(body, 2) != 1 || u(body + 2, 2) != 1 || u(body + 4, 4) != uint32_t(Mixer::kRate) || u(body + 14, 2) != 16) throw wrong();
+            if (size < 16 || u(body, 2) != 1 || u(body + 2, 2) != sides || u(body + 4, 4) != uint32_t(Mixer::kRate) || u(body + 14, 2) != 16) throw wrong();
             known = true;
         } else if (!std::memcmp(b.data() + at, "data", 4)) {
             if (!known || size < 64) throw wrong();
@@ -45,6 +45,18 @@ void Mixer::load(const std::string& dir) {
         if (!versions(s)) clips_[i].push_back(readWav(dir + "/" + name(s) + ".wav"));
         for (int k = 1; k <= versions(s); k++) clips_[i].push_back(readWav(dir + "/" + name(s) + "_" + std::to_string(k) + ".wav"));
     }
+}
+void Mixer::loadMusic(const std::string& dir) {
+    for (size_t i = 0; i < kPieces; i++) tunes_[i] = {readWav(dir + "/story_" + std::to_string(i + 1) + ".wav", 2)};
+    piece_ = -1;
+}
+void Mixer::music(int piece, float volume, bool held) {
+    loud_ = volume; held_ = held;
+    if (piece < 0 || piece >= int(kPieces)) piece = -1;
+    if (piece == piece_) return;
+    for (Tune& t : tunes_) if (t.on && double(t.at) < (kScene - 0.6) * kRate) t.fading = true; // cut short
+    piece_ = piece;
+    if (piece >= 0 && !tunes_[size_t(piece)].clip.empty()) { Tune& t = tunes_[size_t(piece)]; t.at = 0; t.on = true; t.fading = false; t.gain = 1; }
 }
 void Mixer::play(Sound s, float volume, float pan, float pitch) {
     const auto& c = clips_[size_t(s)];
@@ -102,6 +114,17 @@ void Mixer::mix(float* out, size_t frames) {
             out[i * 2] += a * 0.75f + b * 0.35f; out[i * 2 + 1] += a * 0.35f + b * 0.75f;
             l.at += double(l.pitch);
             if (l.at >= size) l.at -= size;
+        }
+    }
+    for (size_t i = 0; i < frames; i++) {
+        flow_ = std::clamp(flow_ + (held_ ? -1.f : 1.f) / (0.15f * kRate), 0.f, 1.f);
+        if (flow_ <= 0) break;                    // only the pause can bring it here
+        for (Tune& t : tunes_) {
+            if (!t.on) continue;
+            if (t.fading) t.gain -= 1.f / (0.9f * kRate);
+            if (t.gain <= 0 || (t.at + 1) * 2 > t.clip.size()) { t.on = false; continue; }
+            const float g = t.gain * t.gain * flow_ * loud_;
+            out[i * 2] += t.clip[t.at * 2] * g; out[i * 2 + 1] += t.clip[t.at * 2 + 1] * g; t.at++;
         }
     }
     for (size_t i = 0; i < frames; i++) {

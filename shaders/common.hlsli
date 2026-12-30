@@ -18,6 +18,7 @@ cbuffer Frame : register(b0, space1)
     float4 lightArea; // map of lamp light: centre x,z, 1/half size, strength (0 by day)
     float4 life;      // clouds, rain, wet ground, lightning; all 0 on the red Mars
     float4 life2;     // xy: wind, z: air
+    float4 soil;      // the colour of the ground in this region, 1 on usual Mars
 };
 
 static const float PI = 3.14159265;

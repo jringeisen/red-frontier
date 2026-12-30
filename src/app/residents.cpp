@@ -152,8 +152,8 @@ void Game::drawChildren(Renderer& r) {
             const glm::vec2 from = spot(n), to = spot(n + 1), way = to - from;
             const float far = glm::length(way), go = std::min(1.f, (t - float(n)) * 1.35f), at = go * far;
             const bool runs = go < 1 && far > 0.3f;
-            const float beat = std::fmod(at * 5.2f + float(k), glm::two_pi<float>());
-            put(from + way * go, far > 0.01f ? way / far : glm::vec2(1, 0), runs ? 0.10f * std::abs(std::cos(beat)) : 0, runs ? 10 + beat : 0, k + b.id);
+            const float beat = std::fmod(at * kStep / 0.66f + float(k), glm::two_pi<float>());
+            put(from + way * go, far > 0.01f ? way / far : glm::vec2(1, 0), 0, runs ? 10 + beat : 0, k + b.id);
         }
         { // one hops along the chalk squares and back
             const float t = std::fmod(now * 1.6f + float(b.id), 10.f), i = t < 5 ? t : 10 - t, h = i - std::floor(i);
@@ -173,8 +173,7 @@ void Game::drawResidents(Renderer& r) {
             const glm::vec2 d = glm::abs(q - toMetres(b->pos));
             p.y = glm::mix(p.y, std::max(p.y, baseHeight(*b) + 0.32f), std::clamp((8.1f - std::max(d.x, d.y)) / 0.6f, 0.f, 1.f));
         }
-        const float t = std::fmod(walked * 2.6f + float(one.who) * 1.7f, glm::two_pi<float>()), yaw = -std::atan2(face.y, face.x);
-        p.y += 0.07f * std::abs(std::cos(t));
+        const float t = std::fmod(walked * kStep + float(one.who) * 1.7f, glm::two_pi<float>()), yaw = -std::atan2(face.y, face.x);
         r.people.push_back({p, {0, std::sin(yaw / 2), 0, std::cos(yaw / 2)}, wear[one.who * 5 % std::size(wear)], 10 + t, 1 + int(one.who % 2)});
     }
 }

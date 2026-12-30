@@ -28,7 +28,7 @@ struct Command {
 template <class A> void archive(A& a, Command& c); // for Writer and Reader
 template <class A> void archive(A& a, Building& b);
 bool savedByTeam(const std::vector<u8>& save); // a look at the first bytes only
-constexpr u32 kSaveVersion = 14; // from 4, of version 0.5.0, on they can be read
+constexpr u32 kSaveVersion = 15; // from 4, of version 0.5.0, on they can be read
 
 enum class UnitState : u8 { Idle, Moving };
 struct Unit {
@@ -65,6 +65,7 @@ struct SimConfig {
     Amounts gift{};            // added to the first colony's supplies at the start
     i32 humans = 1;            // the first colonies are people's; rivals counts all but the first
     bool team = false;         // all colonies settle Mars together: shared sight, nobody wins, nobody is lost
+    u8 region = 0;             // index in regions.ini
 };
 
 class Sim {
@@ -210,6 +211,8 @@ public:
     const UnitType& typeOf(const Unit& u) const { return data_.units[u.type]; }
     bool flies(const Unit& u) const { return data_.units[u.type].flies; }
     i32 fleet(u8 player, bool drones) const;            // rovers or drones it has, and those on order
+    u8 region() const { return data_.region; }        // index in regions.ini
+    i32 loadPct(const Deposit& d) const;              // of a usual load, in this region
     i32 loadSize(const Unit& u) const;
     bool canLand(const Unit& u, Vec2i p) const;         // level ground or a place on its own pad, and nobody there
 
@@ -234,6 +237,9 @@ private:
 
     // colony.cpp
     size_t foundColony(u64 seed);             // the first of the far deposits
+    i32 rich(Resource kind, i32 amount) const;       // what a deposit holds in this region
+    void meteorPile();
+    bool left(const Deposit& d) const { return data_.colony.meteorMetals && d.kind == Metals && d.full == data_.colony.meteorMetals; } // by a meteor
     void fillFields(size_t from, size_t to, i32 percent); // far deposits: the further from every lander, the richer
     void executeColony(const Command& c, const std::vector<size_t>& who);
     void stepColony();

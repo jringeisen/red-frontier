@@ -30,6 +30,7 @@ void Game::finishLanding(bool clean) {
     restart(Sim(GameData(sim_.data()), cfg_));     // the same match, with what was saved
     cfg_.gift = {};                                // for this match only
     playing_ = true;
+    regionAdvice();
     arriving_ = 2.6f;
     cam_.lookAt(toMetres(sim_.terrain().start()), 42, Approach::kYaw);
     const glm::vec3 p = sitePoint(sim_.buildings()[0].pos);

@@ -53,6 +53,7 @@ bool Sim::useful(u8 player, Offer o) const {
     const Colony& c = colonies_[player];
     if (data_.window.offers[o].age > c.age) return false;
     if (o == OReactor) return c.kits[KReactor] < 3;
+    if (o == OMetals) return c.whole(Metals) < c.capacity * 3 / 4;
     if (o == OCrews) return !breathable() && !c.crews && !c.perks[PSeals];
     if (o == OSeeds) return stage(SMoss) && c.kits[KSeeds] <= 200;
     if (o == OGuests) {
@@ -78,6 +79,10 @@ void Sim::drawOffers(u8 player) {
     Rng r{window_.rng};
     for (size_t i = all.size(); i > 1; i--) std::swap(all[i - 1], all[static_cast<size_t>(r.range(0, static_cast<i32>(i) - 1))]);
     window_.rng = r.state;
+    if (data_.region && useful(player, OMetals)) { // where Earth sells metals, it always does
+        std::erase(all, static_cast<u8>(OMetals + 1));
+        all.insert(all.begin(), static_cast<u8>(OMetals + 1));
+    }
     c.offers = {};
     const size_t n = std::min(all.size(), static_cast<size_t>(data_.window.each + sitesOf(player) + (skill(player, PCharter) ? 1 : 0)));
     for (size_t i = 0; i < n && i < c.offers.size(); i++) c.offers[i] = all[i];
@@ -98,6 +103,7 @@ void Sim::unload(u8 player) {
             purse(c, data_.window.offers[o].pay) += i64(c.paid[i]) * kSupply * (all - amount) / all;
         } else if (o == OReactor) c.kits[KReactor] = static_cast<u16>(c.kits[KReactor] + amount);
         else if (o == OSeeds) c.kits[KSeeds] = static_cast<u16>(c.kits[KSeeds] + amount);
+        else if (o == OMetals) c.stock[Metals] = std::max(c.stock[Metals], std::min(c.capacity * i64(kSupply), c.stock[Metals] + i64(amount) * kSupply)); // what finds no room flies back
         else if (o == OCrews) c.crews = true;
         else if (o == OGuests) c.guests = true;
         else if (o == OSurvey && match_) {
@@ -180,10 +186,10 @@ void Sim::stepWindow() {
     bool any = false, first = false;
     for (const Colony& c : colonies_) any = any || takesPart(c);
     if (!any) return;
-    if (!window_.number) { // the first word from Earth. The ship comes at a dawn, at least a day from now
+    if (!window_.number) { // the first word from Earth. The ship comes at a dawn, usually at least a day from now
         window_.rng = seed_ * 0xC2B2AE3D27D4EB4Full + 23;
         window_.from = tick_;
-        window_.next = tick_ + day - static_cast<u32>(timeOfDay()) + static_cast<u32>(w.days - 1) * day;
+        window_.next = tick_ + day - static_cast<u32>(timeOfDay()) + static_cast<u32>(w.near ? 0 : w.days - 1) * day;
         first = true;
     } else if (tick_ >= window_.next) {
         for (size_t p = 0; p < colonies_.size(); p++) if (takesPart(colonies_[p])) unload(static_cast<u8>(p));

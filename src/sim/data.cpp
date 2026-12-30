@@ -229,7 +229,7 @@ static void parseMatch(GameData& d, const std::string& ini) {
 static void parseWindows(GameData& d, const std::string& ini) {
     const std::string wf = "windows.ini";
     static const char* const forecasts[kForecasts] = {"forecast.quiet", "forecast.dust", "forecast.meteors", "forecast.cold", "forecast.harvest"};
-    static const char* const offers[kOffers] = {"offer.settlers", "offer.reactor", "offer.survey", "offer.crews", "offer.seedlings", "offer.scientists"};
+    static const char* const offers[kOffers] = {"offer.settlers", "offer.reactor", "offer.survey", "offer.crews", "offer.seedlings", "offer.scientists", "offer.metals"};
     static const char* const pays[kPayFood + 1] = {"ice", "regolith", "metals", "food"};
     WindowParams& w = d.window;
     u32 seen = 0;
@@ -268,6 +268,63 @@ static void parseWindows(GameData& d, const std::string& ini) {
         } else throw std::runtime_error(wf + " has an unknown part [" + s.first + "]");
     }
     if (seen != (4u << (size_t(kForecasts) + kOffers)) - 1) throw std::runtime_error(wf + " needs [window], [settler_ship], every forecast and every offer");
+}
+
+static void parseRegions(GameData& d, const std::string& ini) {
+    const std::string rf = "regions.ini";
+    for (const auto& s : parseIni(ini, rf)) {
+        const auto wrong = [&](const std::string& m) { return std::runtime_error(rf + " [" + s.first + "] " + m); };
+        std::vector<std::string> known{"name", "about", "opening"};
+        const auto text = [&](const char* k) { const auto it = s.second.find(k); if (it == s.second.end()) throw wrong(std::string(k) + " is missing"); return it->second; };
+        const auto opt = [&](const char* k, i32 usual, i32 lo, i32 hi) { known.push_back(k); return s.second.count(k) ? getInt(rf, s, k, lo, hi) : usual; };
+        const auto building = [&](const std::string& id) { for (size_t i = 1; i < d.buildings.size(); i++) if (d.buildings[i].id == id) return static_cast<u8>(i); throw wrong("unknown building " + id); };
+        const auto colour = [&](const char* k) {
+            std::array<i32, 3> c{100, 100, 100};
+            known.push_back(k);
+            if (const auto it = s.second.find(k); it != s.second.end()) { std::istringstream n(it->second); for (i32& v : c) if (!(n >> v) || v < 10 || v > 500) throw wrong(std::string(k) + " needs three numbers, 10..500"); }
+            return c;
+        };
+        RegionType r;
+        r.id = s.first; r.name = text("name"); r.about = text("about"); r.opening = text("opening");
+        r.stormGap = opt("storm_gap_pct", 100, 10, 1000); r.stormLength = opt("storm_length_pct", 100, 10, 1000); r.stormSolar = opt("storm_solar_pct", 100, 0, 200);
+        r.sun = opt("sun_pct", 100, 20, 130); r.meteorGap = opt("meteor_gap_pct", 100, 20, 1000); r.meteorMetals = opt("meteor_metals", 0, 0, 10000);
+        r.riches = {opt("ice_pct", 100, 10, 1000), opt("regolith_pct", 100, 10, 1000), opt("metals_pct", 100, 10, 1000)};
+        r.loads = {opt("ice_load_pct", 100, 10, 500), opt("regolith_load_pct", 100, 10, 500), opt("metals_load_pct", 100, 10, 500)};
+        r.pileLoad = opt("pile_load_pct", 100, 10, 500); r.orders = opt("two_orders_from_age", -1, 0, 99); r.earlyCost = opt("early_cost_pct", 100, 10, 100);
+        r.earlyAge = opt("early_age", 0, 0, 5); r.earthFrom = opt("earth_from_age", -1, 0, 99); r.icePrice = opt("ice_price_pct", 0, 1, 1000); r.metalsFrom = opt("metals_from_age", -1, 0, 99);
+        known.insert(known.end(), {"early", "plan"});
+        if (s.second.count("early")) r.early = building(text("early"));
+        if (s.second.count("plan")) { std::istringstream n(text("plan")); for (std::string b; n >> b;) r.plan.push_back(building(b)); }
+        r.ground = colour("ground"); r.sky = colour("sky");
+        for (const auto& kv : s.second) if (std::find(known.begin(), known.end(), kv.first) == known.end()) throw wrong("unknown key " + kv.first);
+        d.regions.push_back(std::move(r));
+        if (d.regions.size() > 32) throw wrong("too many regions");
+    }
+}
+// Always worked out from the usual numbers, so that going from one region to another adds nothing up
+GameData GameData::in(u8 where) const {
+    if (where == region) return *this;
+    if (where && where >= regions.size()) throw std::runtime_error("There is no such region");
+    const std::shared_ptr<const GameData> plain = usual ? usual : std::make_shared<const GameData>(*this);
+    GameData d = *plain;
+    if (!where) return d;
+    d.usual = plain; d.region = where;
+    const RegionType& r = d.regions[where];
+    const auto pct = [](i32& v, i32 p) { v = static_cast<i32>(i64(v) * p / 100); };
+    for (i32* v : {&d.sky.firstStorm, &d.sky.gapMin, &d.sky.gapMax}) pct(*v, r.stormGap);
+    for (i32* v : {&d.sky.stormMin, &d.sky.stormMax}) pct(*v, r.stormLength);
+    pct(d.sky.solarPct, r.stormSolar); pct(d.sky.sunTicks, r.sun);
+    for (i32* v : {&d.sky.meteorFirst, &d.sky.meteorGapMin, &d.sky.meteorGapMax}) pct(*v, r.meteorGap);
+    d.colony.riches = r.riches; d.colony.loads = r.loads; d.colony.pileLoad = r.pileLoad; d.colony.meteorMetals = r.meteorMetals;
+    if (r.early >= 0) { BuildingType& b = d.buildings[static_cast<size_t>(r.early)]; b.age = std::min(b.age, r.earlyAge); for (i32& v : b.cost) pct(v, r.earlyCost); }
+    if (!r.plan.empty()) d.match.plan = r.plan;
+    if (WindowParams& w = d.window; w.on()) {
+        if (r.earthFrom >= 0) { for (OfferType& o : w.offers) if (o.age == w.fromAge) o.age = r.earthFrom; w.fromAge = r.earthFrom; w.near = true; }
+        if (r.orders >= 0) w.roomAge = r.orders;
+        if (r.metalsFrom >= 0) w.offers[OMetals].age = r.metalsFrom;
+        if (r.icePrice) for (OfferType& o : w.offers) if (o.pay == kPayFood) { o.pay = Ice; pct(o.price, r.icePrice); }
+    }
+    return d;
 }
 
 static void parseClimate(GameData& d, const std::string& ini) {
@@ -322,7 +379,7 @@ static void parseClimate(GameData& d, const std::string& ini) {
     if (c.at[SMoss] > c.at[SBushes] || c.at[SBushes] > c.at[STrees]) throw std::runtime_error(cf + " must need more air for bushes than for moss, and most for trees");
 }
 
-GameData GameData::parse(const std::string& unitsIni, const std::string& worldIni, const std::string& buildingsIni, const std::string& colonyIni, const std::string& agesIni, const std::string& techIni, const std::string& matchIni, const std::string& climateIni, const std::string& windowsIni) {
+GameData GameData::parse(const std::string& unitsIni, const std::string& worldIni, const std::string& buildingsIni, const std::string& colonyIni, const std::string& agesIni, const std::string& techIni, const std::string& matchIni, const std::string& climateIni, const std::string& windowsIni, const std::string& regionsIni) {
     GameData d;
     for (const auto& s : parseIni(unitsIni, "units.ini")) {
         UnitType u;
@@ -373,6 +430,7 @@ GameData GameData::parse(const std::string& unitsIni, const std::string& worldIn
     if (!matchIni.empty()) parseMatch(d, matchIni);
     if (!climateIni.empty()) parseClimate(d, climateIni);
     if (!windowsIni.empty()) parseWindows(d, windowsIni);
+    if (!regionsIni.empty()) parseRegions(d, regionsIni);
     return d;
 }
 
@@ -383,5 +441,5 @@ static std::string slurp(const std::string& path) {
     ss << f.rdbuf();
     return ss.str();
 }
-GameData GameData::load(const std::string& dir) { return parse(slurp(dir + "/units.ini"), slurp(dir + "/world.ini"), slurp(dir + "/buildings.ini"), slurp(dir + "/colony.ini"), slurp(dir + "/ages.ini"), slurp(dir + "/tech.ini"), slurp(dir + "/match.ini"), slurp(dir + "/climate.ini"), slurp(dir + "/windows.ini")); }
+GameData GameData::load(const std::string& dir) { return parse(slurp(dir + "/units.ini"), slurp(dir + "/world.ini"), slurp(dir + "/buildings.ini"), slurp(dir + "/colony.ini"), slurp(dir + "/ages.ini"), slurp(dir + "/tech.ini"), slurp(dir + "/match.ini"), slurp(dir + "/climate.ini"), slurp(dir + "/windows.ini"), slurp(dir + "/regions.ini")); }
 } // namespace rf

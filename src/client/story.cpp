@@ -12,7 +12,7 @@ static const ChapterText kTexts[kChapters] = {
     {"Terraforming", "Can Mars live?",
         "A real community lives here now, but only under glass and in suits.", "Thicken the air. Plants, rain and in the end a breath without a mask will follow."},
     {"City", "Is it a good life?",
-        "Children play outside who have never worn a suit.", "Earth has no room left. A city needs more than homes: schools, doctors and something good to eat."},
+        "Children play outside who have never worn a suit.", "Earth has nothing left to give. A city needs more than homes: schools, doctors and something good to eat."},
     {"Space age", "What do we give back?",
         "The city stands. From here the stars look close again.", "Four people came from Earth. Build a ship, and four of yours go on to Titan."}};
 const ChapterText& chapterText(int c) { return kTexts[std::clamp(c, 0, kChapters - 1)]; }

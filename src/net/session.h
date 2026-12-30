@@ -9,12 +9,12 @@
 #include <map>
 
 namespace rf {
-constexpr u32 kTurnTicks = 2, kProtocol = 12, kCompareTicks = 100; // games are compared every 5 s
+constexpr u32 kTurnTicks = 2, kProtocol = 13, kCompareTicks = 100; // games are compared every 5 s
 constexpr u32 kMostBehind = 25;                                    // turns before the others wait
 constexpr u32 kMaxBuffered = 256;                                  // turns a guest will hold unplayed (far above any real backlog) before it gives up on a flooding host
 constexpr auto kHelloBy = std::chrono::seconds(3);                 // a visitor that never introduces itself is let go, freeing its slot (well under a joiner's own wait, so a real player gets the freed slot before giving up)
 
-struct MatchSetup { u64 seed = 1; u8 computers = 0, level = 1; u8 kept = 0; u32 tick = 0; }; // computers: besides the people. kept: a saved game goes on, with so many settlements, from this step
+struct MatchSetup { u64 seed = 1; u8 computers = 0, level = 1; u8 kept = 0; u32 tick = 0; u8 region = 0; }; // computers: besides the people. kept: a saved game goes on, with so many settlements, from this step
 struct KeptGame { Bytes sim; std::vector<std::string> names; u8 mine = 0; u32 tick = 0; u64 seed = 1; }; // names: who had which settlement, "" for computers. mine: the host's
 
 class Session {

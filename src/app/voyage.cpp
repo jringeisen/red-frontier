@@ -1,6 +1,7 @@
 // Before the landing: the story of why, the launch from Earth and the way across. At the end: the launch from Mars and what follows it.
 // A solo match waits all the while. How the rocket flies is in client/voyage.h; this file shows it.
 #include "app/game.h"
+#include "client/mixer.h"
 #include "client/launchsite.h"
 #include "client/story.h"
 #include <algorithm>
@@ -9,17 +10,17 @@
 
 namespace rf {
 static const uint32_t kText = rgba(0xf6ece4), kDim = rgba(0xdacabf), kAccent = rgba(0x7dffd0), kWarn = rgba(0xffc861), kBad = rgba(0xff8a70);
-constexpr float kPage = 8.5f, kSwing = 4.5f, kAfter = 2.6f, kFade = 0.7f, kPanelAfter = 1.4f, kFrozen = 2000, kCloud = 650;
+constexpr float kPage = Mixer::kScene, kSwing = 4.5f, kAfter = 2.6f, kFade = 0.7f, kPanelAfter = 1.4f, kFrozen = 2000, kCloud = 650;
 struct Page { Backdrop::Kind where; const char* text; };
 static const Page kPages[] = {
     {Backdrop::Space, "Earth, the year 2091. Eleven billion people share one planet."},
-    {Backdrop::City, "The cities grew until there was no room left to grow."},
+    {Backdrop::City, "The great cities could not feed their people. One by one they fell silent."},
     {Backdrop::Dry, "Wells ran dry and mines ran empty. Almost everything was used up."},
     {Backdrop::Pad, "With what was left, people from every country built one rocket."},
     {Backdrop::Pad, "Four of them go first. If they can make a home on Mars, others will follow."}};
 // After the launch from Mars, the same pictures the other way round. The first text is filled in
 enum Farewell { GreenMars, OverCity, BetterEarth, Ahead, Titan };
-static const char* const kFarewell[] = {"", "They came because Earth had no room left. They leave a living world behind.", "What was learned here is making Earth green again.",
+static const char* const kFarewell[] = {"", "They came because Earth had nothing left to give. They leave a living world behind.", "What was learned here is making Earth green again.",
     "Ahead lies Titan, a moon of Saturn with ice, seas and thick air.", "Four of them go first. If they can make a home there, others will follow."};
 static_assert(std::size(kPages) == std::size(kFarewell));
 constexpr int kLast = int(std::size(kPages)) - 1;
@@ -207,9 +208,9 @@ void Game::filmVoyage(float dt) {
         if (v.low) { eye = v.pad + around(glm::angleAxis(0.16f * k, glm::vec3(0, 1, 0)) * glm::vec3(34, 34 + 8 * k, 150)); at = v.pad + glm::vec3(0, 40 + 14 * k, 0); }
     } else if (v.part == VoyagePart::Story) switch (v.page) {
         case 0: eye = {0, 0, 0}; at = {0, 0, -10}; break;
-        case 1: eye = {0.5f, 88 + 5 * k, 74 - 30 * k}; at = eye + glm::vec3(0.02f, -0.30f, -1) * 100.f; break;
+        case 1: eye = {2.6f - 1.4f * k, 9.5f - 3.5f * k, 66 - 17 * k}; at = {-1.5f, 8.5f + 1.5f * k, -40}; break; // floating down the avenue
         case 2: eye = {9 - 7 * k, 2.6f, 27 - 3 * k}; at = {-6, 4.6f, -20}; break;
-        case 3: eye = {88 - 14 * k, 9 + 7 * k, 122 - 8 * k}; at = {-2, 31, 0}; break;
+        case 3: eye = {94 - 14 * k, 8 + 6 * k, 134 - 9 * k}; at = {-2, 24, 0}; break;
         default: eye = {4.2f - 1.2f * k, 2.0f, 76 - 1.35f * t}; at = {-0.6f, 6.0f + 5 * k, 30}; break;
     } else if (v.part == VoyagePart::Launch) {
         const Launch& l = v.launch;
@@ -234,7 +235,8 @@ void Game::filmVoyage(float dt) {
 
 void Game::drawVoyage(Renderer& r) {
     const auto model = [&](const char* n) { const int m = r.model(n); if (m < 0) fatal(std::string("Missing model ") + n); return m; };
-    static const int one = model("stage_one"), two = model("stage_two"), wings = model("wings"), tower = model("tower"), flame = model("flame"), pump = model("derrick"), tree = model("dead_tree"), engines = model("titan_engines"), sails = model("titan_wings"), block[3] = {model("block_a"), model("block_b"), model("block_c")};
+    static const int one = model("stage_one"), two = model("stage_two"), wings = model("wings"), tower = model("tower"), flame = model("flame"), pump = model("derrick"), tree = model("dead_tree"), engines = model("titan_engines"), sails = model("titan_wings"), ship = model("wreck"), car = model("car"), van = model("van"), bus = model("bus"), post = model("lamp_post"), block[6] = {model("ruin_a"), model("ruin_b"), model("ruin_c"), model("ruin_d"), model("ruin_f"), model("ruin_e")},
+        wild[3] = {model("wild_birch"), model("wild_willow"), model("wild_pine")}, tuft = model("wild_grass"), shrub = model("wild_juniper");
     const Voyage& v = *voyage_;
     const float t = v.age;
     const glm::vec4 still(0, 0, 0, 1);
@@ -271,19 +273,55 @@ void Game::drawVoyage(Renderer& r) {
         b.ball[0] = {{0.75f, 0.12f, -3.5f + 0.045f * t}, 0};
         day({-0.80f, 0.30f, 0.22f}, glm::vec3(1, 0.97f, 0.92f) * 4.6f, 0.1f, {0, 0, 0}, {0, 0, 0}, 0);
     } else if (v.part == VoyagePart::Story && v.page == 1) {
-        b.kind = Backdrop::City; b.smog = 0.42f;
-        day({0.42f, 0.17f, -0.90f}, glm::vec3(1, 0.55f, 0.27f) * 3.4f, 0.55f, {0.60f, 0.36f, 0.22f}, {0.26f, 0.23f, 0.25f}, 0.0030f);
-        for (int z = 3; z >= -20; z--) for (int x = -11; x <= 10; x++) {
-            const u32 h = u32(x * 73856093) ^ u32(z * 19349663) ^ 0x5bd1e995u, q = (h * 2654435761u) >> 7;
-            const glm::vec3 p((float(x) + 0.5f) * 40, 0, (float(z) + 0.5f) * 40);
-            if (cam_.visible(p + glm::vec3(0, 45, 0), 75)) put(block[q % 3], p, turned(float((q >> 4) % 4) * glm::half_pi<float>()), 0.82f + 0.03f * float((q >> 7) % 12));
+        b.kind = Backdrop::City; b.smog = 0.34f;                      // nobody has been here for years: a still, hazy morning
+        day({-0.52f, 0.40f, -0.42f}, glm::vec3(1, 0.86f, 0.66f) * 4.9f, 0.80f, {0.60f, 0.60f, 0.53f}, {0.36f, 0.42f, 0.46f}, 0.0036f);
+        static const glm::vec3 walls[] = {{0.34f, 0.31f, 0.26f}, {0.27f, 0.265f, 0.25f}, {0.38f, 0.32f, 0.24f}, {0.25f, 0.26f, 0.255f}, {0.33f, 0.25f, 0.20f}, {0.30f, 0.32f, 0.29f}};
+        static const glm::vec3 paints[] = {{0.30f, 0.29f, 0.27f}, {0.10f, 0.09f, 0.085f}, {0.24f, 0.10f, 0.06f}, {0.09f, 0.13f, 0.16f}, {0.27f, 0.21f, 0.09f}, {0.20f, 0.13f, 0.09f}};
+        const auto dice = [](int x, int z, u32 salt) { u32 h = (u32(x) * 73856093u) ^ (u32(z) * 19349663u) ^ (salt * 83492791u); h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15; return float(h % 4096) / 4096.f; };
+        const auto grow = [&](int m, glm::vec3 p, float turn, float size) { if (cam_.visible(p + glm::vec3(0, 2, 0), 6 * size)) r.models.push_back({m, p, turned(turn), glm::vec3(1), size, 1e5f, false, true, false, false, false, 420}); };
+        for (int z = 1; z >= -13; z--) for (int x = -7; x <= 6; x++) {
+            const glm::vec3 p((float(x) + 0.5f) * 40 + (x < 0 ? -6.f : 6.f), 0, (float(z) + 0.5f) * 40); // the avenue in the middle is wider
+            if (!cam_.visible(p + glm::vec3(0, 20, 0), 45)) continue;
+            const float q = dice(x, z, 1);
+            if (q > 0.93f && z < -1) continue;                        // here nothing stands any more
+            const bool street = x == -1 || x == 0;
+            static const int first[2][3] = {{3, 0, 2}, {1, 2, 0}};    // chosen by hand where the eye looks
+            const int which = street && z > -2 ? first[x + 1][1 - z] : z < -3 && dice(x, z, 2) < 0.10f ? 5 : int(q / 0.931f * 5) % 5; // few are tall, and those are far away
+            r.models.push_back({block[which], p, turned(float(int(dice(x, z, 3) * 4)) * glm::half_pi<float>()), walls[size_t(dice(x, z, 4) * float(std::size(walls)))], 0.94f + 0.08f * dice(x, z, 5), 1e5f, false, true, false, false, false, 900});
+        }
+        for (int k = 0; k < 44; k++) for (int lane = 0; lane < 4; lane++) { // cars stand where they were left
+            const float z = 44 - float(k) * 7.6f, x = (float(lane) - 1.5f) * 3.6f;
+            if (dice(k, lane, 10) > 0.40f || (z > 26 && lane < 3 && lane > 0)) continue;
+            const float askew = (dice(k, lane, 11) - 0.5f) * (dice(k, lane, 12) < 0.25f ? 2.4f : 0.35f);
+            const glm::vec3 p(x + 1.2f * (dice(k, lane, 13) - 0.5f), 0, z + 3 * dice(k, lane, 14));
+            r.models.push_back({dice(k, lane, 15) < 0.25f ? van : car, p, turned((lane > 1 ? 0 : glm::pi<float>()) + askew), paints[size_t(dice(k, lane, 16) * float(std::size(paints)))], 1.06f, 1e5f, false, true});
+            for (int i = 0; i < 5; i++) { const float a = 6.28f * dice(k * 5 + i, lane, 17); grow(tuft, p + glm::vec3(1.25f * std::sin(a), 0, 2.3f * std::cos(a)), a, 0.7f + 0.8f * dice(k * 5 + i, lane, 18)); }
+        }
+        r.models.push_back({bus, {-5.4f, 0, 12}, turned(0.42f), {0.30f, 0.16f, 0.05f}, 1, 1e5f, false, true});
+        for (int k = 0; k < 14; k++) for (int side : {-1, 1}) if (dice(k, side, 20) < 0.75f)
+            r.models.push_back({post, {float(side) * 9.6f, 0, 48 - 24.f * float(k)}, packed(glm::angleAxis((dice(k, side, 21) - 0.5f) * 0.35f, glm::vec3(0, 0, 1)) * glm::angleAxis((side > 0 ? glm::pi<float>() : 0.f) + (dice(k, side, 22) - 0.5f), glm::vec3(0, 1, 0))), kTeam[0], 1, 1e5f, false, true});
+        for (int k = 0; k < 46; k++) for (int row = 0; row < 4; row++) { // trees on the pavements, and some that broke through the road
+            const bool road = row == 1 || row == 2; const float z = 50 - 7.5f * float(k) - 5 * dice(k, row, 30), far = 1 + std::max(0.f, -z) * 0.004f;
+            if (dice(k, row, 31) > (road ? 0.24f : 0.66f) || (road && z > 22)) continue;
+            const float x = (row < 2 ? -1.f : 1.f) * (road ? 1.5f + 4.5f * dice(k, row, 32) : 8.6f + 3.2f * dice(k, row, 32)), kind = dice(k, row, 33);
+            grow(wild[kind < 0.62f ? 0 : kind < 0.80f ? 1 : 2], {x, 0, z}, 6.28f * dice(k, row, 34), (kind >= 0.62f && kind < 0.80f ? 2.4f : 1.25f) * (0.8f + 0.75f * dice(k, row, 35)) * far);
+        }
+        for (int k = 0; k < 1500; k++) { // weeds: thick along the walls, thinner on the road
+            const float z = 60 - 175 * std::pow(dice(k, 1, 40), 1.25f), e = dice(k, 2, 40), x = (dice(k, 3, 40) < 0.5f ? -1.f : 1.f) * (e < 0.68f ? 7.2f + 5.4f * dice(k, 4, 40) : 7.2f * dice(k, 4, 40));
+            grow(e > 0.62f && e < 0.70f ? shrub : tuft, {x, 0, z}, 6.28f * dice(k, 5, 40), 0.55f + 0.95f * dice(k, 6, 40) * dice(k, 7, 40) + (e < 0.68f ? 0.35f : 0.f));
         }
     } else if (v.part == VoyagePart::Story && v.page == 2) {
-        b.kind = Backdrop::Dry; b.smog = 0.30f;
-        day({-0.55f, 0.36f, -0.55f}, glm::vec3(1, 0.78f, 0.52f) * 4.6f, 0.75f, {0.72f, 0.56f, 0.38f}, {0.35f, 0.36f, 0.36f}, 0.0016f);
-        static const glm::vec4 pumps[] = {{-13, -14, 0.5f, 1.1f}, {17, -38, 2.6f, 1.1f}, {-34, -62, 0.9f, 1.1f}, {44, -95, 3.6f, 1.1f}, {-8, -118, 1.4f, 1.1f}, {-70, -140, 0.2f, 1.1f}}, trees[] = {{8.5f, 5, 0, 1.0f}, {-24, -8, 2, 1.2f}, {24, -14, 4, 1.1f}, {2, -52, 1, 1.3f}, {-52, -40, 3, 1.2f}, {60, -60, 5, 1.4f}, {33, -120, 2, 1.4f}};
+        b.kind = Backdrop::Dry; b.smog = 0.24f;
+        day({-0.90f, 0.33f, 0.16f}, glm::vec3(1, 0.76f, 0.50f) * 5.2f, 0.70f, {0.72f, 0.56f, 0.38f}, {0.33f, 0.36f, 0.38f}, 0.0019f);
+        static const glm::vec4 pumps[] = {{-15, -16, 0.35f, 1.1f}, {52, -96, 2.6f, 1.1f}, {-46, -74, 0.7f, 1.1f}, {64, -120, 3.6f, 1.1f}, {-20, -128, 1.4f, 1.1f}, {-90, -150, 0.2f, 1.1f}}, trees[] = {{-11.6f, 12.2f, 0.6f, 0.95f}, {-46, -22, 2, 1.1f}, {38, -30, 4, 1.2f}, {-62, -44, 3, 1.2f}, {74, -62, 5, 1.3f}, {-6, -96, 1, 1.3f}};
         for (const auto& p : pumps) put(pump, {p.x, 0, p.y}, turned(p.z), p.w);
         for (const auto& p : trees) put(tree, {p.x, 0, p.y}, turned(p.z), p.w);
+        put(ship, {13.5f, 0, -58}, turned(2.72f));
+        static const glm::vec3 coats[] = {{0.20f, 0.15f, 0.11f}, {0.12f, 0.14f, 0.17f}, {0.25f, 0.09f, 0.07f}, {0.27f, 0.24f, 0.19f}, {0.09f, 0.09f, 0.10f}};
+        for (int i = 0; i < 26; i++) { // they leave, in one long line
+            const float f = float(i), size = i % 6 == 2 ? 0.68f : 0.94f + 0.02f * float(i * 5 % 7), pace = 0.95f + 0.05f * std::sin(f * 3.7f), z = -4 - 2.3f * f - pace * t, x = -5.5f + 0.045f * z + 0.9f * std::sin(f * 2.4f) + 0.5f * std::sin(f * 5.1f);
+            r.people.push_back({{x, 0, z}, turned(glm::half_pi<float>()), coats[size_t(i * 7) % std::size(coats)], 10 + std::fmod(kStep * pace * t / size + f * 1.9f, glm::two_pi<float>()), 1 + i % 2, size});
+        }
     } else if (v.part == VoyagePart::Trip) {
         b.kind = Backdrop::Space; b.spin = 0.9f + t * 0.01f;
         const Trip& w = v.trip;
@@ -302,12 +340,12 @@ void Game::drawVoyage(Renderer& r) {
     } else { // at the launch pad, or on the way up
         const Launch& l = v.launch;
         const bool flying = v.part == VoyagePart::Launch, dusk = !flying && v.page == 3;
-        b.kind = v.out ? Backdrop::Home : Backdrop::Pad; b.smog = v.out ? 0.03f : 0.13f;
+        b.kind = v.out ? Backdrop::Home : Backdrop::Pad; b.smog = v.out ? 0.03f : dusk ? 0.045f : 0.10f;
         const float h = l.pos.y > kFrozen ? l.pos.y - kFrozen : 0;
         b.height += h / 1000; b.base = l.pos.y > 600 ? rocketAt().y : 0;
         b.shift = {l.pos.y > kFrozen ? l.pos.x - v.crossed : 0.f, 0};
         const float thin = std::exp(-b.height / 9);
-        if (dusk) day({-0.62f, 0.085f, -0.75f}, glm::vec3(1, 0.42f, 0.20f) * 2.2f, 0.34f, glm::vec3(0.34f, 0.24f, 0.22f), {0.09f, 0.11f, 0.18f}, 0.0004f);
+        if (dusk) day({-0.62f, 0.060f, -0.75f}, glm::vec3(1, 0.44f, 0.20f) * 2.4f, 0.55f, glm::vec3(0.34f, 0.24f, 0.22f), {0.085f, 0.145f, 0.30f}, 0.0004f);
         else day({-0.62f, 0.40f, 0.62f}, glm::vec3(1, 0.86f, 0.70f) * 4.6f, glm::mix(0.28f, 0.85f, thin), glm::vec3(0.55f, 0.62f, 0.72f) * thin, glm::vec3(0.20f, 0.33f, 0.58f) * thin, 0.0003f * thin);
         const glm::quat face = glm::angleAxis(v.low ? v.face : 0.f, glm::vec3(0, 1, 0)), lean = glm::angleAxis(-l.lean, face * glm::vec3(0, 0, 1));
         const glm::vec3 at = rocketAt(), axis = leaning(l.lean);
@@ -342,9 +380,24 @@ void Game::drawVoyage(Renderer& r) {
             b.fire = 0.45f * l.engine * std::exp(-l.pos.y / 260);
             if (!v.low) r.lamps.push_back({{at.x, 0, 60, 0}, {glm::vec3(9, 4.6f, 1.6f) * l.engine * low, 0}});
         }
+        if (dusk) { // they came from everywhere to see it, and stand behind the fence
+            for (float side : {0.1f, 0.45f, 0.8f, 1.15f, 1.5f}) r.lamps.push_back({{std::sin(side) * 70, std::cos(side) * 70, 24, 0}, {glm::vec3(1.5f, 0.85f, 0.42f), 0}});
+            static const glm::vec3 coats[] = {{0.20f, 0.15f, 0.11f}, {0.10f, 0.13f, 0.19f}, {0.28f, 0.07f, 0.06f}, {0.30f, 0.27f, 0.22f}, {0.07f, 0.07f, 0.08f}, {0.08f, 0.15f, 0.12f}, {0.42f, 0.30f, 0.06f}};
+            for (int i = 0; i < 620; i++) {
+                const auto luck = [&](int k) { return std::fmod(std::abs(std::sin(float(i * 13 + k * 71) * 12.9898f)) * 4375.85f, 1.f); };
+                const float a = -0.05f + 1.75f * (float(i) + luck(1)) / 620, d = 62 + 17 * luck(2) * luck(2), x = std::sin(a) * d, z = std::cos(a) * d;
+                r.people.push_back({{x, 0, z}, turned(a + glm::half_pi<float>() + 0.5f * (luck(3) - 0.5f)), coats[size_t(i * 5) % std::size(coats)], std::fmod(t * (0.5f + 0.5f * luck(5)) + 6 * luck(6), glm::two_pi<float>()), 1 + i % 2, i % 9 == 4 ? 0.66f : 0.94f + 0.12f * luck(4)});
+            }
+        }
+        if (!flying && !v.out) for (int i = 0; i < 46; i++) { // cold gas escapes and drifts away with the wind
+            const float life = 5.5f, f = std::fmod(t + 20 + float(i) * life / 46 * 7.0f, life) / life, seed = std::fmod(float(i) * 0.618f, 1.f);
+            const float height = i % 3 == 0 ? 37.5f : i % 3 == 1 ? 6.0f : 3.2f, side = i % 3 == 0 ? 4.6f : 3.0f + 3 * seed;
+            const glm::vec3 p(side + (i % 3 ? 15 : 11) * f + 1.6f * std::sin(float(i) * 3.1f) * f, height - (i % 3 == 0 ? 3.5f * f : -2.2f * f * seed), 2.5f * std::sin(float(i) * 1.7f) + 5 * f);
+            r.dust.push_back({{p, 0.7f + (i % 3 ? 5.0f : 3.2f) * f}, {seed * 6.28f + 0.4f * f, 0.34f * std::sin(glm::pi<float>() * std::min(1.f, f * 1.05f)) * (1 - 0.4f * f), 0, seed}});
+        }
         if (!flying && v.page == 4) for (int i = 0; i < 4; i++) { // the first four, on their way
             const float x = (i & 1 ? 1.25f : -1.25f) + 0.25f * std::sin(float(i) * 2.1f), z = 66 - float(i / 2) * 3.4f - float(i & 1) * 0.8f - 1.35f * t;
-            r.people.push_back({{x, 0.05f, z}, turned(glm::half_pi<float>()), kTeam[i], 10 + std::fmod(t * 5.2f + float(i) * 1.7f, glm::two_pi<float>())});
+            r.people.push_back({{x, 0.05f, z}, turned(glm::half_pi<float>()), kTeam[i], 10 + std::fmod(kStep * 1.35f * t + float(i) * 1.7f, glm::two_pi<float>())});
         }
     }
     if (burst_.age < 1.6f) b.fire = std::max(b.fire, 1.8f * (1 - burst_.age / 1.6f));
@@ -380,7 +433,10 @@ void Game::drawVoyageUi(UiCanvas& ui) {
             lines.back() += (lines.back().empty() ? "" : " ") + word;
         }
         const float foot = 74 * s + 32 * s * float(lines.size());
-        ui.rect(0, size_.y - foot, size_.x, foot, rgba(0x000000, 0.80f));
+        for (int i = 0; i < 40; i++) { // a soft shade instead of a strip: more of the picture stays in sight
+            const float top = size_.y - foot * 1.25f, step = foot * 1.25f / 40, u = std::min(1.f, float(i + 1) / 16);
+            ui.rect(0, top + float(i) * step, size_.x, step, rgba(0x000000, 0.74f * u * u * (3 - 2 * u)));
+        }
         const float a = std::clamp((v.age - 0.3f) / 0.7f, 0.f, 1.f);
         for (size_t i = 0; i < lines.size(); i++) centred(size_.y - foot + (18 + 32 * float(i)) * s, size, rgba(0xf6ece4, a), lines[i]);
         for (int i = 0; i <= kLast; i++) ui.rect(size_.x / 2 + (float(i) - float(kLast) / 2) * 22 * s - 8 * s, size_.y - 38 * s, 16 * s, 3 * s, i <= v.page ? kAccent : rgba(0xffffff, 0.25f));

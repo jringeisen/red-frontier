@@ -167,6 +167,7 @@ void Game::press(int action) {
     if (action > 0 && action < int(sim_.data().buildings.size())) { startPlacing(placing_ == action ? 0 : u8(action)); return; }
     if (action >= Rivals && action < Rivals + 4) { setup_.rivals = action - Rivals; return; }
     if (action >= Level && action < Level + 3) { setup_.level = action - Level; if (net_) { MatchSetup m = net_->setup(); m.level = u8(setup_.level); net_->change(m); } return; }
+    if (action >= Region0 && action < Region0 + 8) { pickRegion(action - Region0); return; }
     if (action == Back) { back(); return; }
     if (action >= MapLess && action <= MapRandom) {
         const u64 now = net_ ? net_->setup().seed : setup_.seed;
@@ -300,6 +301,7 @@ void Game::readEvents() {
         switch (e.type) {
         case EventType::Refused: if (const std::string why = Placing(e.detail) >= Placing::ThinAir && Placing(e.detail) <= Placing::TooFarOut ? refusal(Placing(e.detail)) : Placing(e.detail) >= Placing::HasRoad && Placing(e.detail) <= Placing::LakeBed ? roadRefusal(Placing(e.detail)) : reason(Placing(e.detail), sim_, 255, me_); why != lastMessage()) say(why, true); break;
         case EventType::Finished: if (b) say((pit(*b) ? "Open pit" : nameOf(sim_.typeOf(*b))) + (isHome(sim_.typeOf(*b)) ? " are finished" : " finished")); break;
+        case EventType::PileLeft: if (d && sim_.visible(me_, d->pos)) say("The meteor has left " + num(d->amount) + " metals"); break;
         case EventType::DepositEmpty: if (d) say(std::string("A deposit of ") + kLower[d->kind] + " is used up", true); break;
         case EventType::Arrived: say("New people have arrived"); break;
         case EventType::Lost: { static const char* const why[kNeeds] = {"no oxygen", "no water", "no food", "the cold"}; say(std::string("One of your people has died: ") + why[e.detail % kNeeds], true); break; }
@@ -553,7 +555,7 @@ float Game::drawSiteCard(UiCanvas& ui) {
     if (d) {
         ui.icon(IIce + int(d->kind), x + 10 * s, y + 5 * s, ic);
         ui.text(tx, y + 8 * s, 17 * s, kText, std::string(kNames[d->kind]) + " deposit");
-        ui.text(tx, y + 30 * s, 13.5f * s, kDim, num(depositSeen_[size_t(d - sim_.deposits().data())].first) + " of " + num(d->full) + (sim_.visible(me_, d->pos) ? " left" : " left when last seen"));
+        ui.text(tx, y + 30 * s, 13.5f * s, kDim, num(depositSeen_[size_t(d - sim_.deposits().data())].first) + " of " + num(d->full) + (sim_.visible(me_, d->pos) ? " left" : " left when last seen") + (sim_.loadPct(*d) > 100 ? " · big loads" : sim_.loadPct(*d) < 100 ? " · small loads" : ""));
         infoDot(ui, x + w - 15 * s, y + 16 * s, InfoIce + int(d->kind));
         return h;
     }

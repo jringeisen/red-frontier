@@ -41,8 +41,16 @@ template <class A> static void list(A& a, GameData& d, bool numbers) { // what a
     { i32 x = p.crowd.age, y = p.crowd.people, z = p.crowd.every, n = p.crowd.notice; rest(x, y, z, n); }
     for (OfferType& t : d.window.offers) rest(t.age, t.amount, t.more, t.price, t.pay, t.building);
     rest(s.meteorFirst, s.meteorGapMin, s.meteorGapMax, s.meteorWarning, s.meteorRadius, s.meteorDamage);
+    if (numbers) each(a, d.regions, 32, [](A& b, RegionType& t) {
+        b(t.id); b(t.stormGap); b(t.stormLength); b(t.stormSolar); b(t.sun); b(t.meteorGap); b(t.meteorMetals); b(t.riches); b(t.loads); b(t.pileLoad); b(t.orders); b(t.earlyCost); b(t.early); b(t.earlyAge); b(t.earthFrom); b(t.icePrice); b(t.metalsFrom);
+        each(b, t.plan, 9999, [](A& q, u8& v) { q(v); });
+    });
 }
-u64 GameData::digest(bool numbers) const { Writer w; GameData copy = *this; list(w, copy, numbers); return digestOf(w.out); }
+u64 GameData::digest(bool numbers) const {
+    if (usual) return usual->digest(numbers); // in every region the same rules
+    Writer w; GameData copy = *this; list(w, copy, numbers);
+    return digestOf(w.out);
+}
 bool GameData::opens(u64 rules) const {
     if (digest(false) == rules) return true;
     // What came later stands behind the rest in the lists. Before the marina there were fifteen buildings, the lander among them ...
@@ -82,6 +90,9 @@ template <class A> void Sim::archiveAll(A& a) {
     if ((version < 4 || version > kSaveVersion)) throw std::runtime_error("it was saved by another version of the game");
     a(seed_); a(tick_); a(nextOrder_); a(sandbox_); a(match_); a(nextBuilding_);
     if (version >= 9) a(team_);
+    u8 region = version >= 15 ? data_.region : u8(0);
+    if (version >= 15) a(region);
+    if constexpr (A::reading) { if (region && region >= data_.regions.size()) throw std::runtime_error("bad data"); data_ = data_.in(region); }
     a(weather_.from); a(weather_.to); a(weather_.rng);
     a(meteor_.at); a(meteor_.where); a(meteor_.rng);
     Climate& k = climate_;

@@ -20,11 +20,12 @@ static std::string amountText(Offer o, i32 n) {
     case OSurvey: return "Survey";
     case OCrews: return "Storm crews";
     case OSeeds: return "Seedlings for " + few(n, "square", "squares");
+    case OMetals: return num(n) + " metals";
     default: return "Guest scientists";
     }
 }
 static int signOf(u8 forecast) { static const int k[kForecasts] = {ISun, IStorm, IMeteor, IMoon, IFood}; return k[forecast % kForecasts]; }
-static int signOf(Offer o) { static const int k[kOffers] = {IPeople, IReactor, IFlag, IRover, IPlant, IResearch}; return k[o]; }
+static int signOf(Offer o) { static const int k[kOffers] = {IPeople, IReactor, IFlag, IRover, IPlant, IResearch, IIce + 2}; return k[o]; }
 // "Cold spell", "Cold spell and dust season"
 std::string Game::aheadText() const {
     const Window& w = sim_.window();
