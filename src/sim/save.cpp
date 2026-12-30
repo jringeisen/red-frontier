@@ -22,7 +22,7 @@ template <class A> static void list(A& a, GameData& d, bool numbers) { // what a
     rest(m.people, m.terraform, m.relief, m.sites, m.siteAge, m.siteRadius, m.claimTicks, m.holdTicks, m.apart, m.depositsPct);
     if (numbers) each(a, m.plan, 9999, [](A& b, u8& v) { b(v); });
     ColonyParams& c = d.colony;
-    rest(c.start, c.startOxygen, c.startPeople, c.load, c.loadTicks, c.unloadTicks, c.nearAmount, c.farAmount, c.farDeposits, c.homeAmount, c.fieldDeposits, c.fieldNear, c.fieldFar, c.fieldFarPct, c.pipeRange, c.flat, c.beside, c.startFood, c.oxygenUse, c.saveIce, c.saveRegolith, c.waterUse, c.foodUse, c.arriveTicks, c.lossTicks, c.grace, c.roverCost, c.roverTicks, c.roverMost, c.droneCost, c.droneTicks, c.droneMost, c.droneLoad, c.droneLoadTicks, c.dronePower, c.boatCost, c.boatTicks, c.boatMost, c.boatFood, c.boatWater, c.boatShore, c.roadCost, c.flightTicks, c.flightSeats, c.flightCargo);
+    rest(c.start, c.startOxygen, c.startPeople, c.load, c.loadTicks, c.unloadTicks, c.nearAmount, c.farAmount, c.farDeposits, c.homeAmount, c.fieldDeposits, c.fieldNear, c.fieldFar, c.fieldFarPct, c.pipeRange, c.flat, c.beside, c.startFood, c.oxygenUse, c.saveIce, c.saveRegolith, c.saveSoilPct, c.waterUse, c.foodUse, c.arriveTicks, c.lossTicks, c.grace, c.roverCost, c.roverTicks, c.roverMost, c.droneCost, c.droneTicks, c.droneMost, c.droneLoad, c.droneLoadTicks, c.dronePower, c.boatCost, c.boatTicks, c.boatMost, c.boatFood, c.boatWater, c.boatShore, c.roadCost, c.flightTicks, c.flightSeats, c.flightCargo);
     rest(c.cityAge, c.schoolFrom, c.clinicFrom, c.foodFrom, c.foodShare);
     rest(c.ship.need, c.ship.rate, c.ship.crew, c.ship.boardTicks, c.ship.keep);
     SkyParams& s = d.sky;
@@ -38,6 +38,7 @@ template <class A> static void list(A& a, GameData& d, bool numbers) { // what a
     for (i32 v : {p.days, p.fromAge, p.each, p.twoAge, p.twoPct, p.roomAge}) rest(v);
     for (i32 v : p.pricePct) rest(v);
     for (const ForecastType& t : p.forecasts) { i32 x = t.age, y = t.amount; rest(x, y); }
+    { i32 x = p.crowd.age, y = p.crowd.people, z = p.crowd.every, n = p.crowd.notice; rest(x, y, z, n); }
     for (OfferType& t : d.window.offers) rest(t.age, t.amount, t.more, t.price, t.pay, t.building);
     rest(s.meteorFirst, s.meteorGapMin, s.meteorGapMax, s.meteorWarning, s.meteorRadius, s.meteorDamage);
 }
@@ -120,12 +121,14 @@ template <class A> void Sim::archiveAll(A& a) {
         b(c.energyCapacity);
         for (size_t i = 0; i < (version == 4 ? 10 : version < 13 ? 12 : c.perks.size()); i++) b(c.perks[i]); // version 4: there were ten
         if (version >= 10) { b(c.given); b(c.sent); b(c.boarding); b(c.shipRest); }
+        if constexpr (std::is_same_v<std::remove_cvref_t<decltype(b)>, Reader>) // the ship may have needed more when the game was saved
+            for (size_t i = 0; i < kShipParts; i++) c.given[i] = std::min(c.given[i], data_.colony.ship.need[i] * i64(kSupply));
         if (version >= 11) b(c.gone);
         if (version >= 12) {
             const size_t room = version < 13 ? 2 : kShipRoom;
             const auto each3 = [&](auto& v) { for (size_t i = 0; i < room; i++) b(v[i]); };
             b(c.offers); each3(c.ordered); each3(c.paid); b(c.kits); b(c.crews); b(c.guests); b(c.window);
-            for (Report* r : {&c.report, &c.before}) { each3(r->came); each3(r->amount); b(r->people); b(r->buildings); b(r->lost); b(r->hurt); }
+            for (Report* r : {&c.report, &c.before}) { each3(r->came); each3(r->amount); b(r->people); b(r->buildings); b(r->lost); b(r->hurt); if (version >= 14) b(r->settled); }
         }
     });
     each(a, sites_, 99, [](A& b, KeySite& s) { b(s.pos); b(s.owner); b(s.claimant); b(s.claim); });
@@ -137,7 +140,7 @@ template <class A> void Sim::archiveAll(A& a) {
     });
     each(a, brains_, 4, [](A& b, Brain& k) { b(k.player); b(k.level); b(k.step); b(k.wait); b(k.scouted); b(k.sent); b(k.rng); b(k.full); });
     a(result_.how); a(result_.winner); a(result_.tick);
-    if (version >= 12) { Window& w = window_; a(w.number); a(w.from); a(w.next); a(w.forecast); a(w.struck); a(w.shower); a(w.rng); }
+    if (version >= 12) { Window& w = window_; a(w.number); a(w.from); a(w.next); a(w.forecast); a(w.struck); a(w.shower); a(w.rng); if (version >= 14) a(w.crowd); }
     if (version >= 6) each(a, harbours_, 20000, [](A& b, Harbour& h) { b(h.building); b(h.lake); b(h.boats); });
     if (version >= 7) {
         std::vector<std::pair<u16, u8>> laid;     // square, whose
@@ -196,6 +199,7 @@ void Sim::checkLoaded(const std::vector<i32>& goals) const {
         last = u.id;
     }
     must(window_.forecast[0] < kForecasts && window_.forecast[1] < kForecasts && window_.from <= tick_ && (!window_.number || (window_.next >= tick_ && window_.next - tick_ < 1000000)));
+    must(window_.crowd <= window_.number);
     for (const Colony& c : colonies_) {
         for (u8 o : c.offers) must(o <= kOffers);
         for (size_t i = 0; i < kShipRoom; i++) must(c.ordered[i] <= kOffers && c.report.came[i] <= kOffers && c.paid[i] >= 0 && c.paid[i] <= 1000000);

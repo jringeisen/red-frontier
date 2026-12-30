@@ -28,7 +28,7 @@ struct Command {
 template <class A> void archive(A& a, Command& c); // for Writer and Reader
 template <class A> void archive(A& a, Building& b);
 bool savedByTeam(const std::vector<u8>& save); // a look at the first bytes only
-constexpr u32 kSaveVersion = 13; // from 4, of version 0.5.0, on they can be read
+constexpr u32 kSaveVersion = 14; // from 4, of version 0.5.0, on they can be read
 
 enum class UnitState : u8 { Idle, Moving };
 struct Unit {
@@ -167,6 +167,7 @@ public:
     ShipStage ownStage(const Colony& c) const;          // what this settlement gives now
     i32 shipShare(u8 player, size_t part) const;        // per mille of what all have to give
     i32 crewShare(u8 player) const;
+    i32 soilKept(u8 player) const;                      // regolith that refineries leave
     bool hullWaits(u8 player) const;                    // for regolith: refineries leave it some
     i32 shipCrew(u8 player) const;                      // on board
     enum class Launch : u8 { Ok, NotReady, Storm, Gone };
@@ -178,6 +179,8 @@ public:
     const Window& window() const { return window_; }
     bool brings(Forecast f) const;                      // now
     bool foretold(Forecast f) const;                    // for this window
+    bool crowdComes() const { return window_.number && window_.crowd == window_.number; } // the next ship is a settler ship
+    i32 crowdRoom(u8 player) const;                     // so many of its people would find a home now, after those that were ordered
     i32 heatPct() const;                                // of what homes need at night
     i32 offerPrice(u8 player, Offer o) const;
     i32 offerAmount(u8 player, Offer o) const;

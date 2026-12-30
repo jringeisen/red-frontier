@@ -603,7 +603,7 @@ void Sim::stepEconomy(Colony& c, u8 player) {
     // Buildings leave everyone two minutes of drinking water.
     const std::array<i64, kResources> spareStock{c.stock[Ice] - i64(c.people) * data_.colony.waterUse * 2 * kSupply, c.stock[Regolith], c.stock[Metals]};
     c.taught = c.cared = 0;
-    const i32 saveSoil = hullWaits(player) ? std::max(data_.colony.saveRegolith, data_.colony.ship.keep + 100) : data_.colony.saveRegolith;
+    const i32 saveSoil = soilKept(player);
     std::array<i32, 3> kinds{}; // what farms, orchards and boats can bring a minute; also while the stores are full or a storm keeps the boats in
     for (Building& b : buildings_) {
         if (b.owner != player || !b.done) continue;

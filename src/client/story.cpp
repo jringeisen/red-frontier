@@ -98,6 +98,10 @@ std::vector<Goal> goalsOf(const Sim& s, u8 player, Told told) {
         bool tall = false; // or not in these rules
         for (size_t i = 0; i < d.techs.size(); i++) tall = tall || (d.techs[i].id == "tall" && s.canResearch(player, i) != Sim::Blocked::Known && s.canResearch(player, i) != Sim::Blocked::Closed);
         build("school", "Build a school", "Families wait until there is one. Each is enough for 100 people");
+        if (s.crowdComes()) { // at most what this age still needs
+            const i64 most = d.window.crowd.people;
+            reach("Get ready for the settler ship: homes for " + num(most) + " more", "It lands with the next supply ship. Whoever finds no home, school or doctor flies back", s.crowdRoom(player), most, "dome");
+        }
         reach("Build homes for 80 people", "The first families are on their way", std::max(c.housing, c.people), 80, "dome");
         way(4);
         build("clinic", "Build a clinic", "Past 60 people a city needs doctors. Each clinic is enough for 100");

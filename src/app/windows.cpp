@@ -45,6 +45,15 @@ std::string Game::savedAge() const { // what the lists of saved games say
     return t;
 }
 
+// What keeps people of the settler ship from staying: homes first, then what a city lacks
+std::string Game::crowdText() const {
+    const Colony& c = sim_.colony(me_);
+    const i32 most = sim_.data().window.crowd.people, find = sim_.crowdRoom(me_), beds = c.housing - c.people - (c.coming(OSettlers) ? sim_.offerAmount(me_, OSettlers) : 0);
+    if (find >= most) return "";
+    if (beds <= find) return "build homes";
+    return c.limit == std::max(c.taught, sim_.data().colony.schoolFrom) ? "build a school" : c.limit == std::max(c.cared, sim_.data().colony.clinicFrom) ? "build a clinic" : "more kinds of food";
+}
+
 // ---- news ---------------------------------------------------------------------------
 void Game::windowEvent(const Event& e) {
     const WindowParams& w = sim_.data().window;
@@ -53,6 +62,10 @@ void Game::windowEvent(const Event& e) {
     } else if (e.type == EventType::ForecastCame) {
         const ForecastType& f = w.forecasts[e.object % kForecasts];
         say(f.name + ": " + f.advice, true);
+    } else if (e.type == EventType::CrowdSoon) {
+        if (sim_.colony(me_).age >= w.crowd.age && !quiet_) say("Settler ship in " + clock(sim_.window().next - sim_.tick()) + " min: homes for up to " + num(e.object) + " people are needed", true);
+    } else if (e.type == EventType::CrowdCame) {
+        say(e.object ? "The settler ship has landed: " + few(i32(e.object), "person has", "people have") + " found a home" : "The settler ship flew back: nobody could stay. Homes, schools or clinics are missing", !e.object);
     } else if (e.type == EventType::WindowBegan) {
         if (quiet_ || !playing_) return;
         if (e.object > 1 && !net_) saveGame(SaveKind::Automatic);
@@ -96,13 +109,17 @@ float Game::drawWindow(UiCanvas& ui, float y) {
         const std::string ship = "Ship in " + clock(w.next - std::min(w.next, sim_.tick())), has = orderedText();
         const std::string what = !has.empty() ? has : can ? "Choose an order" : "Nothing ordered";
         const std::string sky = w.forecast[0] == FQuiet ? "" : w.struck ? aheadText() + " now" : aheadText() + " in " + clock(strikes - std::min(strikes, sim_.tick()));
-        const float z = 13.5f * s, tw = ui.textWidth(z, ship) + ui.textWidth(z, what) + (sky.empty() ? 0 : ui.textWidth(z, sky) + 36 * s) + 38 * s;
+        const bool crowd = sim_.crowdComes() && c.age >= d.crowd.age;
+        const i32 find = sim_.crowdRoom(me_);
+        const std::string lack = crowd ? crowdText() : "", many = crowd ? "Settlers: room for " + num(find) + " of " + num(d.crowd.people) + (lack.empty() ? "" : ", " + lack) : "";
+        const float z = 13.5f * s, tw = ui.textWidth(z, ship) + ui.textWidth(z, what) + (crowd ? ui.textWidth(z, many) + 36 * s : 0) + (sky.empty() ? 0 : ui.textWidth(z, sky) + 36 * s) + 38 * s;
         const Rect q{map.w > 0 && !mapWide() && y + 25 * s > map.y ? map.x + map.w + 10 * s : pad, y, tw, 25 * s};
         ui.panel(q.x, q.y, q.w, q.h, s, inside(q) ? 0.96f : 0.88f, can && has.empty() ? kAccent : kEdge, true);
         panels_.push_back(q); buttons_.push_back({q, WindowCard});
         float x = q.x + 12 * s;
         x += ui.text(x, y + 5 * s, z, kText, ship) + 14 * s;
         x += ui.text(x, y + 5 * s, z, can && has.empty() ? kAccent : kDim, what) + 14 * s;
+        if (crowd) { ui.icon(IPeople, x, y + 3.5f * s, 18 * s); x += 22 * s + ui.text(x + 22 * s, y + 5 * s, z, lack.empty() ? kAccent : kWarn, many) + 14 * s; }
         if (!sky.empty()) { ui.icon(signOf(w.forecast[0]), x, y + 3.5f * s, 18 * s); ui.text(x + 22 * s, y + 5 * s, z, kWarn, sky); }
         return q.h + 6 * s;
     }
@@ -114,16 +131,18 @@ float Game::drawWindow(UiCanvas& ui, float y) {
     if (w.number > 1) {
         std::string came;
         for (size_t i = 0; i < kShipRoom; i++) if (r.came[i]) came += (came.empty() ? "On board: " : ", ") + amountText(Offer(r.came[i] - 1), r.amount[i]);
-        news.push_back({came.empty() ? "It came without cargo: nothing was ordered" : came, came.empty() ? kDim : kAccent});
+        if (!came.empty() || r.settled < 0) news.push_back({came.empty() ? "It came without cargo: nothing was ordered" : came, came.empty() ? kDim : kAccent});
+        if (r.settled >= 0) news.push_back({"Settler ship: " + (r.settled ? few(r.settled, "person has", "people have") + " found a home" : std::string("nobody could stay, so all flew back")), r.settled ? kAccent : kWarn});
         std::string grew;
         if (r.people > 0) grew = few(r.people, "more person", "more people");
         if (r.buildings > 0) grew += (grew.empty() ? "" : ", ") + few(r.buildings, "more building", "more buildings");
         if (!grew.empty()) news.push_back({"Since the last ship: " + grew, kDim});
         if (r.lost || r.hurt) news.push_back({(r.lost ? few(r.lost, "person", "people") + " lost" : std::string()) + (r.lost && r.hurt ? ", " : "") + (r.hurt ? few(r.hurt, "building", "buildings") + " hit by meteors" : std::string()), kWarn});
     } else news.push_back({"From now on a supply ship lands every " + (d.days == 2 ? std::string("second") : num(d.days) + "th") + " dawn", kDim});
-    const int skies = w.forecast[1] != FQuiet ? 2 : 1;
+    const bool crowd = sim_.crowdComes() && c.age >= d.crowd.age;
+    const int skies = w.forecast[1] != FQuiet ? 2 : crowd && w.forecast[0] == FQuiet ? 0 : 1; // a crowd is news enough
     const float wide = std::min(470 * s, size_.x - 2 * pad - (mapWide() ? 0 : 190 * s));
-    const auto tall = [&] { return 50 * s + 18 * s * float(news.size()) + 10 * s + 50 * s * float(skies) + 26 * s + 42 * s * float(std::max<size_t>(1, offers.size())) + 44 * s; };
+    const auto tall = [&] { return 50 * s + 18 * s * float(news.size()) + 10 * s + 50 * s * float(skies + crowd) + 26 * s + 42 * s * float(std::max<size_t>(1, offers.size())) + 44 * s; };
     s *= std::min(1.f, (size_.y - pad / 2 - y) / tall()); // a very low window: everything smaller, so that the buttons stay inside
     const float h = tall(), ow = 38 * s, in = 15 * s;
     dawnBottom_ = y + h;
@@ -136,6 +155,15 @@ float Game::drawWindow(UiCanvas& ui, float y) {
     float at = y + 50 * s;
     for (const Line& l : news) { line(x + in, at, 13.5f * s, l.color, word(l.text)); at += 18 * s; }
     at += 4 * s; ui.rect(x + in, at, wide - 2 * in, std::max(1.f, s), kEdge); at += 6 * s;
+    if (crowd) { // with the next ship, whatever the sky does
+        const std::string lack = crowdText();
+        ui.icon(IPeople, x + in, at + 6 * s, 32 * s);
+        const float tx = x + in + 42 * s;
+        line(tx + ui.text(tx, at, 14.5f * s, kAccent, d.crowd.name) + 8 * s, at + 1 * s, 12.5f * s, kDim, "with the next ship");
+        line(tx, at + 17 * s, 13 * s, kText, word(d.crowd.about));
+        line(tx, at + 32 * s, 13 * s, lack.empty() ? kAccent : kWarn, "Now there is room for " + (sim_.crowdRoom(me_) ? num(sim_.crowdRoom(me_)) : std::string("nobody")) + (lack.empty() ? ": all of them" : ": " + lack));
+        at += 50 * s;
+    }
     for (int i = 0; i < skies; i++) {
         const ForecastType& f = d.forecasts[w.forecast[size_t(i)]];
         const bool calm = w.forecast[size_t(i)] == FQuiet;

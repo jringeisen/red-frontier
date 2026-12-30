@@ -8,6 +8,12 @@ bool Sim::foretold(Forecast f) const { return window_.number && (window_.forecas
 i32 Sim::heatPct() const { return brings(FCold) ? data_.window.forecasts[FCold].amount : 100; }
 bool Sim::kitFor(u8 player, u8 type) const { return data_.window.on() && colonies_[player].kits[KReactor] && type == data_.window.offers[OReactor].building; }
 
+i32 Sim::crowdRoom(u8 player) const {
+    const Colony& c = colonies_[player];
+    if (c.out || c.age < data_.window.crowd.age) return 0;
+    const i32 ordered = c.coming(OSettlers) ? offerAmount(player, OSettlers) : 0;
+    return std::clamp(std::min(c.housing, c.limit) - ordered - c.people, 0, data_.window.crowd.people);
+}
 i32 Sim::offerPrice(u8 player, Offer o) const {
     const OfferType& t = data_.window.offers[o];
     const i32 price = t.price * data_.window.pricePct[static_cast<size_t>(std::clamp(colonies_[player].age - 1, 0, 4))] / 100;
@@ -104,9 +110,15 @@ void Sim::unload(u8 player) {
         tell(EventType::ShipCame, player, static_cast<u32>(amount), came[i]);
     }
     if (!came[0] && !came[1] && !came[2]) tell(EventType::ShipCame, player);
-    c.report = {came, amounts, c.people - c.before.people, c.buildings - c.before.buildings, c.before.lost, c.before.hurt};
-    c.before = {{}, {}, c.people, c.buildings, 0, 0};
     c.ordered = {}; c.paid = {};
+    i32 settled = -1;
+    if (crowdComes() && c.age >= data_.window.crowd.age) { // whoever finds no home, school or doctor flies back
+        settled = crowdRoom(player);
+        c.people += settled;
+        tell(EventType::CrowdCame, player, static_cast<u32>(settled));
+    }
+    c.report = {came, amounts, c.people - c.before.people, c.buildings - c.before.buildings, c.before.lost, c.before.hurt, settled};
+    c.before = {{}, {}, c.people, c.buildings, 0, 0};
 }
 
 // ---- the forecast -----------------------------------------------------------------
@@ -193,12 +205,19 @@ void Sim::stepWindow() {
         tell(EventType::WindowBegan, static_cast<u8>(p), window_.number);
     }
     if (!window_.struck && tick_ + day >= window_.next) strike();
+    // A settler ship: as soon as somebody has a city, and there is time to get ready
+    if (const SettlerShip& s = w.crowd; s.people && breathable() && (!window_.crowd || window_.number >= window_.crowd + s.every) && window_.next >= tick_ + static_cast<u32>(s.notice)) {
+        bool city = false;
+        for (const Colony& c : colonies_) city = city || (!c.out && c.age >= s.age);
+        if (city) { window_.crowd = window_.number; tell(EventType::CrowdSoon, kNobody, static_cast<u32>(s.people)); }
+    }
 }
 
 void Sim::hashWindow(Hasher& h) const {
     if (!data_.window.on() || !window_.number) return;
     h.add(u64(window_.from) | u64(window_.next) << 32); h.add(window_.rng);
     h.add(u64(window_.number) | u64(window_.forecast[0]) << 16 | u64(window_.forecast[1]) << 24 | u64(window_.struck) << 32 | u64(window_.shower) << 40);
+    if (window_.crowd) h.add(window_.crowd);
     for (const Colony& c : colonies_) {
         u64 o = 0;
         for (u8 v : c.offers) o = o << 8 | v;

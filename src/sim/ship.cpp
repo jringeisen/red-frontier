@@ -31,6 +31,11 @@ i32 Sim::shipShare(u8 player, size_t part) const {
 }
 i32 Sim::shipCrew(u8 player) const { i32 n = 0; for (size_t p = 0; p < colonies_.size(); p++) if (team_ || p == player) n += colonies_[p].sent; return n; }
 
+// So much regolith refineries leave: more, the more metals there are already, and enough for the hull of the ship
+i32 Sim::soilKept(u8 player) const {
+    const ColonyParams& p = data_.colony;
+    return std::max({p.saveRegolith, colonies_[player].whole(Metals) * p.saveSoilPct / 100, hullWaits(player) ? p.ship.keep + 100 : 0});
+}
 bool Sim::hullWaits(u8 player) const {
     const Colony& c = colonies_[player];
     const ShipParams& s = data_.colony.ship;

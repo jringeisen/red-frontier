@@ -65,8 +65,8 @@ int main(int argc, char** argv) {
             std::string none = c; const size_t from = none.find("[ship]"), to = none.find("[road]"); none.erase(from, to - from);
             CHECK(message(b, none, a).find("launch needs [ship]") != std::string::npos);
             const ShipParams& p = full().colony.ship;
-            CHECK(p.need[ShipMetals] == 5000 && p.need[ShipRegolith] == 2000 && p.need[ShipIce] == 6000 && p.need[ShipFood] == 1000 && p.crew == 4);
-            CHECK(full().ages.back().name == "Space" && full().ages.back().people == 200 && full().ages.back().team == 150 && full().buildings[type("launchsite")].age == 5);
+            CHECK(p.need[ShipMetals] == 3000 && p.need[ShipRegolith] == 1200 && p.need[ShipIce] == 3500 && p.need[ShipFood] == 700 && p.crew == 4);
+            CHECK(full().ages.back().name == "Space" && full().ages.back().people == 150 && full().ages.back().team == 120 && full().buildings[type("launchsite")].age == 5);
             GameData other = full(); other.colony.ship.need[ShipIce]++; CHECK(other.digest(true) != full().digest(true)); // players with other rules cannot meet
         }},
         {"stage by stage: hull, fuel, food, crew, and never more than it takes", [] {
@@ -79,28 +79,28 @@ int main(int argc, char** argv) {
                 s.step();
                 CHECK(int(s.shipStage(0)) >= last); last = s.shipStage(0);
                 if (last == ShipHull) CHECK(!given(s, 0, ShipIce) && !given(s, 0, ShipFood) && !c.sent);
-                if (last == ShipFuel) CHECK(!given(s, 0, ShipFood) && c.given[ShipMetals] == i64(5000) * kSupply && c.given[ShipRegolith] == i64(2000) * kSupply);
+                if (last == ShipFuel) CHECK(!given(s, 0, ShipFood) && c.given[ShipMetals] == i64(3000) * kSupply && c.given[ShipRegolith] == i64(1200) * kSupply);
                 if (last < ShipCrew) CHECK(c.people == people);
                 for (const Event& e : s.takeEvents()) if (e.type == EventType::ShipGrew) told.push_back(e.detail);
             }
             CHECK((told == std::vector<u32>{ShipFuel, ShipProvisions, ShipCrew, ShipReady}));
             const auto near = [](i64 x, i64 y) { return std::abs(x - y) <= 1; };
-            CHECK(near(had[Metals] - c.whole(Metals), 5000 - first[0]) && near(had[Regolith] - c.whole(Regolith), 2000 - first[1]) && had[Ice] - c.whole(Ice) == 6000 && food - c.wholeFood() == 1000);
+            CHECK(near(had[Metals] - c.whole(Metals), 3000 - first[0]) && near(had[Regolith] - c.whole(Regolith), 1200 - first[1]) && had[Ice] - c.whole(Ice) == 3500 && food - c.wholeFood() == 700);
             CHECK(c.people == people - 4 && c.sent == 4 && s.shipCrew(0) == 4);
-            run(s, 60); CHECK(c.ship == ShipDone && c.people == people - 4 && given(s, 0, ShipIce) == 6000 && shipSays(s, 0) == "The ship is ready"); // it stays there
+            run(s, 60); CHECK(c.ship == ShipDone && c.people == people - 4 && given(s, 0, ShipIce) == 3500 && shipSays(s, 0) == "The ship is ready"); // it stays there
         }},
         {"the stores keep enough to go on building, drinking and eating", [] {
             GameData d = easy(); d.colony.start = {9000, 9000, 1700}; d.colony.startPeople = 60; d.colony.waterUse = 1; d.colony.foodUse = 1; d.colony.startFood = 400;
             Sim s(d, cfg(4)); build(s, "launchsite"); run(s, 60);
             const Colony& c = s.colony(0);
             CHECK(c.whole(Metals) == d.colony.ship.keep && c.ship == ShipShort && s.shipStage(0) == ShipHull && shipSays(s, 0).find("no metals or regolith") != std::string::npos);
-            GameData rich = easy(); rich.colony.start = {5000, 9000, 9000}; rich.colony.startPeople = 60; rich.colony.waterUse = 1;
+            GameData rich = easy(); rich.colony.start = {3000, 9000, 9000}; rich.colony.startPeople = 60; rich.colony.waterUse = 1;
             Sim t(rich, cfg(4)); build(t, "launchsite"); CHECK(until(t, 300, [&] { return t.shipStage(0) == ShipFuel && t.colony(0).ship == ShipShort; }));
             CHECK(t.colony(0).whole(Ice) <= rich.colony.ship.keep + 120 && t.colony(0).whole(Ice) >= rich.colony.ship.keep + 100);
         }},
         {"a pause stops the flow, and only the owner can order it", [] {
             Sim s(easy(), cfg(4)); const u32 site = build(s, "launchsite"); run(s, 5);
-            send(s, CommandType::Ship, site, 1); const i64 had = given(s, 0, ShipMetals); CHECK(had > 0 && had < 5000);
+            send(s, CommandType::Ship, site, 1); const i64 had = given(s, 0, ShipMetals); CHECK(had > 0 && had < 3000);
             run(s, 60); CHECK(given(s, 0, ShipMetals) == had && s.colony(0).ship == ShipPaused);
             send(s, CommandType::Ship, site, 0); run(s, 5); CHECK(given(s, 0, ShipMetals) > had && s.colony(0).ship == ShipFlows);
             send(s, CommandType::Ship, 99999, 1); send(s, CommandType::Ship, s.buildings()[0].id, 1); send(s, CommandType::Ship, site, 200); run(s, 1); // nonsense changes nothing bad
@@ -131,7 +131,7 @@ int main(int argc, char** argv) {
             CHECK(s.shipStage(0) == ShipHull && s.shipCrew(0) == 0 && s.colony(2).ship == ShipPaused && s.shipShare(0, ShipIce) >= 660 && shipSays(s, 0).find("Your share is done") == 0);
             (void)s.takeEvents(); send(s, CommandType::Ship, site, 0, 2);
             CHECK(until(s, 300, [&] { return s.shipStage(0) == ShipReady; }));
-            for (u8 p = 0; p < 3; p++) { CHECK(given(s, p, ShipMetals) == 5000 && given(s, p, ShipIce) == 6000 && s.colony(p).sent == s.crewShare(p)); }
+            for (u8 p = 0; p < 3; p++) { CHECK(given(s, p, ShipMetals) == 3000 && given(s, p, ShipIce) == 3500 && s.colony(p).sent == s.crewShare(p)); }
             CHECK(s.peopleOf(0) == before - 4 && s.shipCrew(2) == 4);
             int told[3]{}; for (const Event& e : s.takeEvents()) if (e.type == EventType::ShipGrew && e.detail == ShipReady) told[e.player]++;
             CHECK(told[0] == 1 && told[1] == 1 && told[2] == 1);
@@ -154,6 +154,14 @@ int main(int argc, char** argv) {
             Sim s(easy(), cfg(4)); const u32 site = build(s, "launchsite"); run(s, 20); const i64 had = given(s, 0, ShipMetals); CHECK(had > 1000);
             send(s, CommandType::Demolish, site); run(s, 5); CHECK(!s.launchSite(0) && s.colony(0).ship == ShipNoSite && given(s, 0, ShipMetals) >= had);
             build(s, "launchsite"); CHECK(until(s, 400, [&] { return s.shipStage(0) == ShipReady; }));
+        }},
+        {"saved when a ship took more: it opens, and nobody has given too much", [] {
+            GameData old = easy(); old.colony.ship.need = {5000, 2000, 6000, 1000};
+            Sim s(old, cfg(4)); build(s, "launchsite");
+            CHECK(until(s, 600, [&] { return given(s, 0, ShipIce) > 4500; }));
+            Sim t = Sim::load(easy(), s.save());
+            CHECK(given(t, 0, ShipMetals) == 3000 && given(t, 0, ShipRegolith) == 1200 && given(t, 0, ShipIce) == 3500);
+            CHECK(until(t, 300, [&] { return t.shipStage(0) == ShipReady; }) && t.shipCrew(0) == 4);
         }},
         {"saved while the ship grows, it goes on the same", [] {
             const GameData d = easy(); Sim s(d, cfg(3, 1)); const u32 site = build(s, "launchsite"); run(s, 25); send(s, CommandType::Ship, site, 1, 1);

@@ -151,7 +151,7 @@ static void parseColony(GameData& d, const std::string& buildingsIni, const std:
         } else if (s.first == "people") {
             seen |= 8;
             c.oxygenUse = get("oxygen_use", 0, 1000);
-            c.arriveTicks = get("arrive_s", 1, 3600) * kTicksPerSecond; c.waterUse = get("water_use", 0, 1000); c.saveIce = get("save_ice", 0, 100000); c.saveRegolith = get("save_regolith", 0, 100000); c.foodUse = get("food_use", 0, 1000);
+            c.arriveTicks = get("arrive_s", 1, 3600) * kTicksPerSecond; c.waterUse = get("water_use", 0, 1000); c.saveIce = get("save_ice", 0, 100000); c.saveRegolith = get("save_regolith", 0, 100000); c.saveSoilPct = get("save_regolith_pct", 0, 1000); c.foodUse = get("food_use", 0, 1000);
             c.grace = {get("grace_s", 0, 3600) * kTicksPerSecond, get("water_grace_s", 0, 3600) * kTicksPerSecond, get("food_grace_s", 0, 3600) * kTicksPerSecond, get("cold_grace_s", 0, 3600) * kTicksPerSecond}; c.lossTicks = get("loss_s", 1, 3600) * kTicksPerSecond;
         }
     }
@@ -244,6 +244,9 @@ static void parseWindows(GameData& d, const std::string& ini) {
             w.days = get("days", 1, 20); w.fromAge = get("from_age", 0, 99); w.each = get("offers", 1, 6); w.twoAge = get("two_from_age", 0, 99); w.twoPct = get("two_pct", 0, 100); w.roomAge = get("two_orders_from_age", 0, 99);
             std::istringstream n(text("price_pct"));
             for (i32& p : w.pricePct) if (!(n >> p) || p < 1 || p > 10000) throw std::runtime_error(wf + " [window] price_pct needs five numbers, 1..10000");
+        } else if (s.first == "settler_ship") {
+            seen |= 2u << (size_t(kForecasts) + kOffers);
+            w.crowd = {text("name"), text("about"), text("advice"), get("age", 0, 99), get("people", 1, 1000), get("every", 1, 20), get("notice_s", 0, 3600) * kTicksPerSecond};
         } else if (const size_t f = which(forecasts, kForecasts); f < kForecasts) {
             seen |= 2u << f;
             w.forecasts[f] = {text("name"), text("about"), text("advice"), get("age", 0, 99), f == FQuiet ? 0 : get("amount", 0, 3600)};
@@ -264,7 +267,7 @@ static void parseWindows(GameData& d, const std::string& ini) {
             }
         } else throw std::runtime_error(wf + " has an unknown part [" + s.first + "]");
     }
-    if (seen != (2u << (size_t(kForecasts) + kOffers)) - 1) throw std::runtime_error(wf + " needs [window], every forecast and every offer");
+    if (seen != (4u << (size_t(kForecasts) + kOffers)) - 1) throw std::runtime_error(wf + " needs [window], [settler_ship], every forecast and every offer");
 }
 
 static void parseClimate(GameData& d, const std::string& ini) {

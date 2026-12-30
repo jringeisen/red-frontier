@@ -31,6 +31,14 @@ static GameData quick() {
     return d;
 }
 static GameData only(Forecast f) { GameData d = quick(); d.window.forecasts[f].age = 0; d.window.forecasts[FQuiet].age = 99; return d; }
+// Good air within seconds, and a settler ship of twenty for everybody, whatever their age
+static GameData crowds() {
+    GameData d = quick();
+    d.buildings[0].terraform = d.match.terraform * 4; d.buildings[0].housing = 200;
+    d.window.crowd.age = 0; d.window.crowd.people = 20; d.window.crowd.notice = 30 * kTicksPerSecond;
+    return d;
+}
+static int heard(Sim& s, EventType t, i32 object = -1) { int n = 0; for (const Event& e : s.takeEvents()) n += e.type == t && (object < 0 || i32(e.object) == object); return n; }
 static SimConfig cfg(i32 rivals = 0, bool team = false) { SimConfig c; c.seed = 4; c.colony = c.match = true; c.rivals = rivals; c.humans = rivals + 1; c.team = team; return c; }
 static void run(Sim& s, i32 seconds) { for (i32 i = 0; i < seconds * kTicksPerSecond; i++) s.step(); }
 static void toShip(Sim& s) { if (!s.window().number) s.step(); const u16 n = s.window().number; while (s.window().number == n) s.step(); }
@@ -51,11 +59,13 @@ int main(int argc, char** argv) {
             CHECK(d.window.offers[OReactor].building == type("reactor"));
             CHECK(!parse("").window.on());
             const std::string w = text("windows.ini");
-            for (const auto& [a, b] : std::vector<std::pair<std::string, std::string>>{{"pay = food", "pay = gold"}, {"days = 2", "days = 0"}, {"[offer.survey]", "[offer.sauna]"}, {"building = reactor", "building = castle"}, {"[forecast.cold]", "[forecast.warm]"}}) {
+            for (const auto& [a, b] : std::vector<std::pair<std::string, std::string>>{{"pay = food", "pay = gold"}, {"days = 2", "days = 0"}, {"[offer.survey]", "[offer.sauna]"}, {"[settler_ship]", "[settler_train]"}, {"people = 60", "people = 0"}, {"building = reactor", "building = castle"}, {"[forecast.cold]", "[forecast.warm]"}}) {
                 bool threw = false;
                 try { parse(swapped(w, a, b)); } catch (const std::runtime_error&) { threw = true; }
                 CHECK(threw);
             }
+            CHECK(d.window.crowd.age == 4 && d.window.crowd.people == 60 && d.window.crowd.every == 2);
+            CHECK(parse(swapped(w, "people = 60", "people = 61")).digest(true) != d.digest(true));
             CHECK(parse(swapped(w, "price = 110", "price = 111")).digest(true) != d.digest(true)); // players of a shared game need the same rules
             CHECK(parse(swapped(w, "price = 110", "price = 111")).digest(false) == d.digest(false)); // saves do not
         }},
@@ -113,6 +123,63 @@ int main(int argc, char** argv) {
             const i64 food = t.colony(0).food;
             toShip(t);
             CHECK(t.colony(0).people == d.colony.startPeople + 2 && t.colony(0).food - food > 80 * kSupply); // the rest flew back
+        }},
+        {"settler ship: told ahead, and every second ship", [] {
+            Sim s(crowds(), cfg());
+            CHECK(!s.crowdComes());
+            while (!s.crowdComes() && s.tick() < u32(4 * kDay * kTicksPerSecond)) s.step();
+            CHECK(s.breathable() && s.crowdComes() && s.window().next - s.tick() >= u32(30 * kTicksPerSecond) && s.crowdRoom(0) == 20);
+            CHECK(heard(s, EventType::CrowdSoon, 20) == 1);
+            bool with = true;
+            for (int i = 0; i < 5; i++) {
+                const i32 had = s.colony(0).people;
+                toShip(s);
+                CHECK(s.colony(0).people == had + (with ? 20 : 0) && s.colony(0).report.settled == (with ? 20 : -1));
+                CHECK(heard(s, EventType::CrowdCame) == (with ? 1 : 0));
+                with = !with; s.step();
+                CHECK(s.crowdComes() == with);
+            }
+        }},
+        {"settler ship: not in thin air, not before the age, not in the last moment", [] {
+            GameData thin = crowds(); thin.buildings[0].terraform = 0;
+            GameData young = crowds(); young.window.crowd.age = 1;
+            GameData none = crowds(); none.window.crowd = {};
+            GameData late = crowds(); late.window.crowd.notice = 10 * kDay * kTicksPerSecond;
+            for (const GameData* d : {&thin, &young, &none, &late}) { Sim s(*d, cfg()); run(s, 5 * kDay); CHECK(!s.crowdComes() && !s.window().crowd && !heard(s, EventType::CrowdSoon) && s.colony(0).report.settled < 0); }
+            CHECK(Sim(young, cfg()).crowdRoom(0) == 0);
+        }},
+        {"settler ship: as many as homes, school, clinic and food allow", [] {
+            const auto settled = [](const GameData& d, bool ordered = false) {
+                Sim s(d, cfg()); while (!s.crowdComes()) s.step();
+                if (ordered) { while (!offered(s, OSettlers)) s.step(); order(s, OSettlers); }
+                run(s, 1); const i32 expected = s.crowdRoom(0);
+                toShip(s);
+                CHECK(s.colony(0).report.settled == expected);
+                return expected;
+            };
+            GameData d = crowds(); const i32 had = d.colony.startPeople;
+            d.buildings[0].housing = had + 7; CHECK(settled(d) == 7);
+            d.buildings[0].housing = had; CHECK(settled(d) == 0);
+            d.buildings[0].housing = had + 12; CHECK(settled(d, true) == 4); // eight beds are for those that were ordered
+            d.buildings[0].housing = 200; d.colony.cityAge = 0; d.colony.schoolFrom = had + 5; d.colony.clinicFrom = d.colony.foodFrom = 1000; CHECK(settled(d) == 5);
+            CHECK(settled(d, true) == 0);
+            d.colony.schoolFrom = 1000; d.colony.clinicFrom = had + 6; CHECK(settled(d) == 6);
+            d.colony.clinicFrom = 1000; d.colony.foodFrom = had + 9; CHECK(settled(d) == 9);
+        }},
+        {"settler ship: a team hears it together, each city takes its own", [] {
+            GameData d = crowds(); d.window.crowd.age = 1; d.buildings[0].housing = d.colony.startPeople + 15;
+            AgeType& a = d.ages[1]; a.ticks = 5; a.buildings = a.people = a.techs = a.air = 0; a.cost = {};
+            Sim s(d, cfg(1, true)); run(s, 20); CHECK(!s.crowdComes());
+            Command c; c.tick = s.tick(); c.player = 1; c.type = CommandType::Advance; s.queue(c);
+            while (!s.crowdComes() && s.tick() < u32(6 * kDay * kTicksPerSecond)) s.step();
+            CHECK(s.colony(1).age == 1 && s.crowdComes() && s.crowdRoom(0) == 0 && s.crowdRoom(1) == 15);
+            toShip(s);
+            CHECK(s.colony(0).report.settled == -1 && s.colony(1).report.settled == 15);
+        }},
+        {"settler ship: saved and loaded", [] {
+            const GameData d = crowds(); Sim s(d, cfg()); while (!s.crowdComes()) s.step();
+            Sim t = Sim::load(d, s.save()); CHECK(t.crowdComes() && t.hash() == s.hash());
+            for (int i = 0; i < 3; i++) { toShip(s); toShip(t); CHECK(t.hash() == s.hash() && t.save() == s.save() && t.colony(0).report.settled == s.colony(0).report.settled); }
         }},
         {"reactor kit: placed without cost, before its age", [] {
             Sim s(quick(), cfg()); s.step(); order(s, OReactor);

@@ -89,7 +89,7 @@ for what is done; the arrow in its corner folds it down to the chapter and the y
 The story has a chapter for every age: Landing (2091), Outpost, Colony, Terraforming, City and Space. A card tells when a new one
 begins. The calendar moves on a year with every day, and faster while the air thickens: about a century passes until it can be
 breathed. Goals are worked out from the state of the game, so older saved games find their place by themselves. The City
-chapter ends with 200 people, and the last one with a ship of your own, ready to go on to Titan. You give the word, fly it up
+chapter ends with 150 people, and the last one with a ship of your own, ready to go on to Titan. You give the word, fly it up
 yourself, and see what became of Earth and Mars. After that Mars goes on for as long as you like. Titan itself cannot be played.
 
 1. Your 4 people have oxygen for 10 minutes. Send rovers to gather: select some, right-click the
@@ -173,6 +173,10 @@ says when the ship comes, what it brings and what the forecast is; click it to o
 "Continue" in the main menu says where you were. In a shared game nothing stops: everybody has the card and orders for their own
 settlement. The numbers are in `data/windows.ini`.
 
+**The settler ship.** From the City age on every second ship brings up to 60 people of its own accord. It is announced one ship ahead, on
+the card, in the line and among the goals, together with what is missing: homes, a school, a clinic or another kind of food. As many stay
+as there is room for; the rest fly back. In a shared game every city gets its own 60. People also still come one by one in between.
+
 **Practice placing** in the main menu is only that: everything is free and stands at once, nobody needs anything, no storms, no goals,
 and nothing is saved. A building stays in your hand until Esc or a right-click. Esc or F10 opens the menu, which leads back.
 
@@ -180,7 +184,8 @@ Buildings within 50 m of each other join up by pipes. A building with no way bac
 cut off and does nothing. With too little power everything that needs it slows down equally.
 People need oxygen, water (they melt ice), food and warmth. After 30 seconds without oxygen, 60 in the
 cold, 90 without water or 150 without food, they start to die. If all are lost, a relief crew of 2 lands.
-Greenhouses and refineries leave a small reserve of ice and regolith for you to build with.
+Greenhouses and refineries leave a small reserve of ice and regolith for you to build with. Refineries leave more when you have metals
+enough: regolith worth half of the metals in store.
 
 ### Air, plants and rain
 
@@ -217,11 +222,11 @@ The meter above the build menu shows how far it has come and what the next chang
   two of each. Farms, fishing boats and **orchards** (they turn ice into fruit) are three kinds; the kinds beside the biggest must cover
   a quarter of what people eat. Nobody dies or leaves for lack of these. Computer players build them too. By day children play in the
   school yard. The numbers are in `data/colony.ini`, `[city]`, and `data/buildings.ini`.
-- The **Space age** needs 200 people, 30 buildings and supplies. It opens the **launch site**: one is enough, on a large, fairly level
-  place, with 60 kW and 8 crew. The ship grows there from what your stores hold, in this order: the hull (5,000 metals and 2,000
-  regolith), fuel (6,000 ice), food for the journey (1,000), and four volunteers from your city. Everything flows by itself, and a
+- The **Space age** needs 150 people (in a team 120 for each settlement), 30 buildings and supplies. It opens the **launch site**: one is enough, on a large, fairly level
+  place, with 60 kW and 8 crew. The ship grows there from what your stores hold, in this order: the hull (3,000 metals and 1,200
+  regolith), fuel (3,500 ice), food for the journey (700), and four volunteers from your city. Everything flows by itself, and a
   reserve always stays at home; **Pause** on the site's card stops the flow. Taking the site down loses nothing that was given. Played by the
-  computer it takes 23 to 32 minutes from the finished site to the finished ship. The numbers are in `data/colony.ini`, `[ship]`.
+  computer it takes 15 to 25 minutes from the finished site to the finished ship. The numbers are in `data/colony.ini`, `[ship]`.
 - The **launch**: click the finished ship's site, then **Launch the ship**. Only a dust storm or a thunderstorm makes you wait. **Space**
   starts the engines and drops the first stage; **A** and **D** keep the ship on the green path. Who strays too far simply tries again: the
   ship and its crew are never lost. The flight can be skipped, and the closing pictures too. The city waits meanwhile. Afterwards the
@@ -318,7 +323,7 @@ press F5 for the quick save, which has one place and is overwritten each time. T
 every 5 minutes and when you leave a match; the last three stay. "Continue" in the main menu takes up the newest of
 all. A loaded game goes on exactly as it would have, with your view, groups and what you remember of the map.
 Saves and settings are in `~/Library/Application Support/Red Frontier/Red Frontier`. A damaged file is refused.
-Saves from 0.5.0 on can be loaded, older ones cannot. In a game saved before there were supply ships, the first one is announced soon after loading. In a game saved before there were two ways, all four choices are open, except that a city which already has Tall houses is a tall town.
+Saves from 0.5.0 on can be loaded, older ones cannot. In a game saved before there were supply ships, the first one is announced soon after loading; the same goes for settler ships. In a game saved before there were two ways, all four choices are open, except that a city which already has Tall houses is a tall town.
 
 ## Playing with others
 
@@ -426,14 +431,14 @@ macOS may reserve Ctrl+number for switching desktops; Option+number does the sam
 ctest --test-dir build -j 4
 ```
 
-240 tests, two to five minutes on mains power (macOS can slow them several times over on battery): the launch (30 flights by the computer, 400 by imitation players) and the trip, the landing (flown by the computer on 20 maps, and by 400 clumsy imitation players), rules and repeatability, 500 rovers through a gap, 500 rovers across
-30 random maps, crews, gathering, placing, building, power, batteries, neighbours and noise, supply ships with offers and forecasts, both sides of every choice, needs, weather, meteors and repairs, ages, research, drones,
+247 tests, two to five minutes on mains power (macOS can slow them several times over on battery): the launch (30 flights by the computer, 400 by imitation players) and the trip, the landing (flown by the computer on 20 maps, and by 400 clumsy imitation players), rules and repeatability, 500 rovers through a gap, 500 rovers across
+30 random maps, crews, gathering, placing, building, power, batteries, neighbours and noise, supply ships with offers and forecasts, settler ships, both sides of every choice, needs, weather, meteors and repairs, ages, research, drones,
 camera and selection, a graphics check, sound files and mixing, fog, key sites, every way to win and to lose, fair landings on
 16 maps, whole matches between computer colonies at each difficulty, the air, planting, plants that spread, wild grass, dust and rain, lakes and rivers on 60 maps and in whole matches (nobody may drown or be cut off), pumps, fords, marinas and boats (which may not sail over land), airports, flights and cargo (planes may not fly through the ground), what a city needs, playing on after a win, saving and going on
 exactly alike, damaged files, shared matches with delays, slow computers, people leaving and nonsense from strangers, a whole opening of 29 minutes on three maps played by commands
 (nobody may be lost), and a playtest that plays by itself with simulated clicks and keys (from landing
 to a small colony with research, then a night and a storm, then meteors, a repair, the reactor, the goals, the chapters and all ages, planting and the first rain, lakes, a pump and a ford, then matches with a win, a defeat and a lost colony, then every menu, saving,
-loading and deleting, placing beside neighbours and the practice mode, the supply ship, the two ways of each age, then the way from Earth: the story, a lost rocket, the launch, the trip and every way to skip; the landing: crashed, tried again, flown cleanly and skipped; then a launch site and its ship, step by step; then a match shared by two games, with one ship for both) and saves pictures in `build/playtest`.
+loading and deleting, placing beside neighbours and the practice mode, the supply ship, the settler ship, the two ways of each age, then the way from Earth: the story, a lost rocket, the launch, the trip and every way to skip; the landing: crashed, tried again, flown cleanly and skipped; then a launch site and its ship, step by step; then a match shared by two games, with one ship for both) and saves pictures in `build/playtest`.
 
 A crowd passes if every rover stops and at least 98% are within 25 m of their own place.
 Late arrivals often stop at the edge of the group instead of driving right in: about one in eight
@@ -617,8 +622,8 @@ models sooner. The rules of the game stay the same. The heaviest scene, 500 truc
 - Input by hand with a real mouse or trackpad; the playtest feeds in simulated input.
 
 - Whether a marina or an airport is worth its price to a person: the numbers were only tried with computer colonies.
-- How the needs of the city feel to a person. In six games the computer went from the City age to 200 people in 40 to 73 minutes;
-  in one easy game it had 196 after two hours.
+- How long a game takes a person. Played by the computer alone on 32 maps (normal), the ship was ready after 128 minutes on average
+  (108 to 180). The City age took 30 of them and the Space age 27.
 
 ## Sources and licences
 

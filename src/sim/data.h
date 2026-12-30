@@ -77,7 +77,7 @@ struct ColonyParams {
     i32 homeAmount = 0, fieldDeposits = 1, fieldNear = 0, fieldFar = 1, fieldFarPct = 100; // fields far from every lander are richer
     i32 pipeRange = 0, flat = 0, beside = 0; // beside: neighbours stand this close, from edge to edge
     i32 startFood = 0;
-    i32 oxygenUse = 0, saveIce = 0, saveRegolith = 0, waterUse = 0, foodUse = 0, arriveTicks = 0, lossTicks = 0;
+    i32 oxygenUse = 0, saveIce = 0, saveRegolith = 0, saveSoilPct = 0, waterUse = 0, foodUse = 0, arriveTicks = 0, lossTicks = 0;
     std::array<i32, kNeeds> grace{};
     Amounts roverCost{};
     i32 roverTicks = 0, roverMost = 0;
@@ -123,11 +123,14 @@ constexpr u8 kPayFood = kResources; // OfferType::pay: a Resource, or this
 struct ForecastType { std::string name, about, advice; i32 age = 0, amount = 0; };
 struct OfferType { std::string name, about; i32 age = 0, amount = 1, more = 0, price = 0; // more: with every age after the second
     u8 pay = kPayFood, building = 0; };
+// From this age on every so many windows the ship brings a crowd of its own accord: as many as find a home. notice: steps ahead of landing
+struct SettlerShip { std::string name, about, advice; i32 age = 99, people = 0, every = 2, notice = 0; };
 struct WindowParams {
     i32 days = 0, fromAge = 0, each = 0, twoAge = 0, twoPct = 0, roomAge = 0; // roomAge: from then on the ship takes two orders
     std::array<i32, 5> pricePct{100, 100, 100, 100, 100}; // from the second age on
     std::array<ForecastType, kForecasts> forecasts;
     std::array<OfferType, kOffers> offers;
+    SettlerShip crowd;
     bool on() const { return days > 0; }
 };
 struct GameData {

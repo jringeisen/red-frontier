@@ -1,6 +1,6 @@
 # The game loop of Red Frontier
 
-A design, based on version 0.8.0. Steps 1 (neighbours, feedback while placing, practice mode), 2 (supply ships, forecasts, offers) and 3 (two ways in each age) are built; the rest is not. "Now" means what the game does today, "New" what is proposed.
+A design, based on version 0.8.0. Steps 1 (neighbours, feedback while placing, practice mode), 2 (supply ships, forecasts, offers), 3 (two ways in each age) and 4 (settler ships, a shorter City and Space age) are built; the rest is not. "Now" means what the game does today, "New" what is proposed.
 
 ## Where the loop stands today
 
@@ -261,6 +261,28 @@ Measured with the computer playing alone, minutes until its ship leaves for Tita
 | Tall town, Garden town | 16 | 167 | 171 | 2% |
 
 A game was stopped after 300 minutes and then counts as 300. The time varies more from map to map (133 to 300 minutes) than between the two ways.
+
+**What step 4 does differently from this plan:**
+
+- Big ships are called **settler ships** and come with every second window by themselves, not as a forecast that may or may not turn up. They bring up to **60** people, not 20: with fewer the City stayed long.
+- The City chapter ends with **150** people instead of 200 (in a team 120 for each settlement instead of 150).
+- The Space age costs 800 of each supply (was 1,000), the launch site 700 regolith and 700 metals (was 1,200 each) and two minutes (was three). The ship takes 3,000 metals, 1,200 regolith, 3,500 ice and 700 food (was 5,000, 2,000, 6,000 and 1,000).
+- Refineries leave more regolith when metals are plentiful. Before, they used up the regolith that homes need.
+- Computer players save up for the launch site instead of building homes without end, and lead pipes to level ground when none is near.
+
+Measured with the computer playing alone, minutes until its ship is ready:
+
+| | Maps | Before | After |
+|---|---|---|---|
+| Whole game, normal | 32 (before: 16) | about 166 | 128 (108 to 180; 20 of 32 within 130) |
+| City age | | 58 | 30 |
+| Space age | | 43 | 27 |
+| Whole game, easy | 8 | 222 | 169 |
+| Whole game, hard | 8 | 128, and one never finished | 100 |
+
+The four pairs of step 3 are still even: 125 and 131, 123 and 131, 130 and 121, 126 and 126 minutes (16 maps each).
+
+**Not reached:** "no more than 6 minutes without something new to decide". The longest wait in a game is 8 minutes on average (11.6 at worst), and there are three or four above 6 minutes. Most begin at a landing and last until the next day. Expeditions (step 5) could fill them.
 
 ### Data files
 

@@ -1265,10 +1265,10 @@ void launchPart(Player& first, const std::string& data, u64 seed, uint32_t w, ui
     p.click(g.buttonPoint(178)); p.wait(0.5f, never); const i64 held = c.given[ShipMetals]; p.wait(5, never);
     p.check(c.shipRest && c.given[ShipMetals] == held, "Pause keeps the supplies at home"); p.shot("90h_paused");
     p.click(g.buttonPoint(178)); p.wait(3, never); p.check(!c.shipRest && c.given[ShipMetals] > held, "and another click lets them flow again"); p.tap(SDL_SCANCODE_ESCAPE);
-    p.check(stage(ShipFuel, ShipIce, 3500), "ice fills the tanks"); g.camera().lookAt(toMetres(spot), 90, 0.3f); p.wait(5, never); p.shot("90i_fuel");
+    p.check(stage(ShipFuel, ShipIce, 2300), "ice fills the tanks"); g.camera().lookAt(toMetres(spot), 90, 0.3f); p.wait(5, never); p.shot("90i_fuel");
     p.check(stage(ShipProvisions, ShipFood, 60), "food follows");
     g.camera().lookAt(toMetres(spot) + glm::vec2(6, 4), 60, -0.5f); int trucks = 0; for (int i = 0; i < 60 && sim.shipStage(0) == ShipProvisions; i++) { p.wait(0.5f, never); if (++trucks == 14) p.shot("90j_food_by_truck"); }
-    p.check(stage(ShipCrew, ShipFood, 1000), "then the crew"); const i32 people = c.people;
+    p.check(stage(ShipCrew, ShipFood, sim.data().colony.ship.need[ShipFood]), "then the crew"); const i32 people = c.people;
     p.wait(11, never); g.camera().lookAt(toMetres(spot) + glm::vec2(-3, 3), 46, 0.3f); p.frames(12); p.shot("90k_the_crew_walks");
     for (int i = 0; i < 200 && sim.shipStage(0) != ShipReady; i++) g.skip(1);
     p.frames(8); p.check(sim.shipStage(0) == ShipReady && c.people >= people - 4 && c.people < people && sim.shipCrew(0) == 4, "four people are on board");
@@ -1914,6 +1914,59 @@ void forkPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint
 
 // Placing alone: what suits whom is seen and heard before the click, and practice has nothing else in it.
 // The supply ship from Earth: its card at dawn, orders, what comes, and the line in between. With one more match, for two.
+// The settler ship: told on the card, the line and among the goals; what is missing; and the report. Then the fullest card in a small window
+void crowdPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
+    std::printf("The settler ship\n");
+    for (const bool small : {false, true}) {
+        Game g(data, seed, 0, Game::Mode::Match, [&](GameData& d) {
+            d.window.fromAge = d.window.twoAge = d.window.roomAge = 0; d.window.twoPct = 100; d.window.each = 6;
+            for (auto& o : d.window.offers) o.age = 0;
+            for (auto& f : d.window.forecasts) f.age = 99;
+            d.window.forecasts[FMeteors].age = d.window.forecasts[FDust].age = 0; d.window.forecasts[FDust].amount = 5;
+            d.sky.dayTicks = 40 * kTicksPerSecond; d.sky.sunTicks = 28 * kTicksPerSecond; d.sky.startTicks = 6 * kTicksPerSecond; d.sky.firstStorm = d.sky.meteorFirst = 1 << 29;
+            d.window.crowd.age = 0; d.window.crowd.notice = 20 * kTicksPerSecond; d.colony.cityAge = 0;
+            BuildingType& l = d.buildings[0]; l.store = l.foodStore = l.oxygenStore = 3000; l.housing = 30; l.powerMake = 900; l.terraform = d.match.terraform * 4;
+            d.colony.start = {2500, 2500, 2500}; d.colony.startFood = 2500; d.colony.startOxygen = 2000; d.colony.arriveTicks = 1 << 24; d.colony.startPeople = 12;
+            for (BuildingType& t : d.buildings) if (t.id == "dome") t.age = 0, t.buildTicks = 20, t.housing = 40;
+        }, {0, 1, false, false, false});
+        const float sw = small ? 1280.f : float(w) / density, sh = small ? 720.f : float(h) / density;
+        g.resize(uint32_t(sw * density), uint32_t(sh * density), density); g.edgePan = false; g.showHelp = false; g.guideOn = g.shipStops = true; g.start(first.r); g.audio = &Player::ears();
+        Player p{&g, first.r, first.dir};
+        const Sim& sim = g.sim();
+        const auto go = [&] { g.render(first.r, false); p.click(g.buttonPoint(Game::WindowGo)); p.frames(10); };
+        const auto dawn = [&](u16 n) { return p.wait(120, [&] { return g.waits() && sim.window().number == n; }); };
+        p.frames(5); if (g.waits()) go();
+        p.check(p.wait(90, [&] { return sim.crowdComes(); }), "a settler ship is announced once the air is good");
+        if (g.waits()) go();
+        p.wait(5, [&] { return !g.chapterCard().empty(); }); if (!g.chapterCard().empty()) { g.render(first.r, false); p.click(g.buttonPoint(151)); }
+        p.frames(10); const std::string lack = g.crowdText();
+        p.check(sim.crowdRoom(0) == 18 && lack == "build homes" && g.panelsApart(), "it says that homes are missing"); p.shot(small ? "61e_small_line" : "61a_line");
+        p.click(g.buttonPoint(Game::WindowCard)); p.frames(10);
+        p.check(g.dawnCard() && g.panelsApart(), "the card tells of it too"); p.shot(small ? "61f_small_card" : "61b_card");
+        p.click(g.buttonPoint(Game::WindowCard)); p.frames(5); if (g.dawnCard()) { p.tap(SDL_SCANCODE_ESCAPE); p.frames(3); }
+        const u8 dome = typeId(g, "dome"); const Vec2i home = sim.buildings()[0].pos;
+        for (int k = 0; k < 2; k++) { // homes, as a player would who has read it
+            Command c; c.type = CommandType::Place; c.building = dome; for (const Unit& u : sim.units()) c.units.push_back(u.id);
+            for (i32 q = 5; q < 16 && !c.target.x; q++) for (i32 x = -q; x <= q; x++) if (const Vec2i z = sim.snap(dome, {home.x + x * 4 * kMetre, home.y + q * 4 * kMetre}); sim.canPlace(0, dome, z) == Placing::Ok) { c.target = z; break; }
+            g.issue(c); p.frames(20);
+        }
+        const u16 now = sim.window().number;
+        p.wait(60, [&] { return sim.colony(0).housing >= 100 || g.waits(); });
+        p.frames(5); const i32 room = sim.crowdRoom(0), had = sim.colony(0).people;
+        std::printf("          %d of %d homes, room for %d, now: %s\n", had, sim.colony(0).housing, room, g.crowdText().c_str());
+        p.check(room == 28 && g.crowdText() == "build a school", "with homes enough, it asks for a school"); p.shot(small ? "61g_small_school" : "61c_school");
+        p.check(dawn(u16(now + 1)) && sim.colony(0).people == had + room && sim.colony(0).report.settled == room, "as many as there is room for settle"); p.frames(5);
+        p.check(g.panelsApart() && g.buttonPoint(Game::WindowGo).y > 0 && g.buttonPoint(Game::WindowGo).y < sh, "the report fits"); p.shot(small ? "61h_small_report" : "61d_report");
+        go(); p.frames(10); p.check(!sim.crowdComes() && g.crowdText() == "build a school", "the next ship is an ordinary one");
+        if (small) { // no room at all
+            p.check(dawn(u16(now + 2)) && sim.crowdComes(), "then a settler ship again"); p.frames(5); p.shot("61i_small_fullest");
+            p.check(g.panelsApart() && g.buttonPoint(Game::WindowGo).y > 0 && g.buttonPoint(Game::WindowGo).y < sh, "the fullest card fits into a small window"); go();
+            const i32 people = sim.colony(0).people;
+            p.check(dawn(u16(now + 3)) && sim.colony(0).people == people && sim.colony(0).report.settled == 0, "without a school everybody flies back"); p.frames(5); p.shot("61j_small_none");
+        }
+        first.checks += p.checks; first.failures += p.failures;
+    }
+}
 void windowPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
     std::printf("The supply ship\n");
     const auto change = [](GameData& d) { // short days, and everybody begins in the second age
@@ -2643,6 +2696,13 @@ int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string
         r.shutdown();
         return p.failures ? 1 : 0;
     }
+    if (seed == 782) { // --seed 782: only the settler ship
+        Player::ears().load(assets + "/sounds");
+        crowdPart(p, data, 1, w, h, density);
+        std::printf("Settler ship: %d checks, %d failed\n", p.checks, p.failures);
+        r.shutdown();
+        return p.failures ? 1 : 0;
+    }
     if (seed == 781) { // --seed 781: only the forks
         Player::ears().load(assets + "/sounds");
         forkPart(p, data, 1, w, h, density);
@@ -2779,6 +2839,7 @@ int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string
     menuPart(p, data, seed, w, h, density);
     placingPart(p, data, 1, w, h, density);
     windowPart(p, data, 1, w, h, density);
+    crowdPart(p, data, 1, w, h, density);
     forkPart(p, data, 1, w, h, density);
     voyagePart(p, data, seed, w, h, density);
     landingPart(p, data, seed, w, h, density);

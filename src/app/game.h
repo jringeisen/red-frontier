@@ -67,6 +67,7 @@ public:
     int suitsOut() const { int n = 0; for (const View& v : views_) for (const auto& c : v.crew) n += c.what != 0 && !c.look; return n; }
     int childrenOut() const { return children_; } // in the last picture
     std::vector<glm::vec2> residentsOut() const;  // where they are
+    std::string crowdText() const;               // how ready the city is for the settler ship; empty: it is
     int boatsOut() const;                         // at sea just now
     std::vector<glm::vec2> boatsAt() const;
     size_t pipesDrawn() const { return city_.buried(double(sim_.tick())) >= 1 ? 0 : pipes_.size(); }

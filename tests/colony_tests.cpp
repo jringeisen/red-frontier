@@ -11,7 +11,7 @@ static const GameData& full() { static const GameData d = GameData::load(RF_SOUR
 // Always a calm afternoon, everything allowed and only oxygen needed: exact numbers for single rules.
 static GameData calm() {
     GameData d = full();
-    d.sky = {}; d.colony.waterUse = d.colony.foodUse = d.colony.saveIce = d.colony.saveRegolith = 0;
+    d.sky = {}; d.colony.waterUse = d.colony.foodUse = d.colony.saveIce = d.colony.saveRegolith = d.colony.saveSoilPct = 0;
     for (auto& b : d.buildings) b.age = 0;
     return d;
 }
@@ -580,6 +580,19 @@ int main(int argc, char** argv) {
             while (s.findBuilding(g)->running == Running::Working || s.findBuilding(g)->running == Running::Site) s.step();
             CHECK(s.findBuilding(g)->running == Running::NoInput && s.colony(0).whole(Ice) >= 7);
             CHECK(s.colony(0).wholeFood() > d.colony.startFood);
+        }},
+        {"needs: refineries leave more regolith, the more metals there are", [] {
+            for (const i32 metals : {0, 800}) {
+                GameData d = full(); d.sky = {}; d.colony.waterUse = d.colony.foodUse = 0; d.colony.start = {900, 700, metals + d.buildings[type("refinery")].cost[Metals]}; d.colony.startPeople = 20;
+                BuildingType& l = d.buildings[0]; l.store = 5000; l.housing = 40; l.powerMake = 900;
+                Sim s(d, {1, 0, true, true});
+                const u32 r = build(s, "refinery"); int guard = 0;
+                while (s.findBuilding(r)->running != Running::Saving && guard++ < 60 * 60 * kTicksPerSecond) s.step();
+                const Colony& c = s.colony(0);
+                CHECK(s.findBuilding(r)->running == Running::Saving && c.whole(Metals) > metals);
+                CHECK(s.soilKept(0) == std::max(d.colony.saveRegolith, c.whole(Metals) * d.colony.saveSoilPct / 100));
+                CHECK(std::abs(c.whole(Regolith) - s.soilKept(0)) <= 25);
+            }
         }},
         {"needs: greenhouses save ice for building once there is enough air", [] {
             GameData d = full(); d.sky = {}; d.colony.startOxygen = 300; d.colony.startFood = 150; d.colony.start[Ice] = 44; d.colony.waterUse = 0;

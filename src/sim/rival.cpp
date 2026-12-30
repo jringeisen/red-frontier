@@ -117,7 +117,7 @@ void Sim::think(Brain& b) {
     const ShipStage part = ownStage(c);
     const i32 packed = giving && (part == ShipFuel || part == ShipProvisions) ? 60 : 0; // food a minute
     // What a city will soon need: before more homes, or they would stay empty
-    const i32 fruit = orchard < 0 ? 0 : amount(orchard) * at(orchard).foodMake, soon = c.people + 10;
+    const i32 fruit = orchard < 0 ? 0 : amount(orchard) * at(orchard).foodMake, crowd = crowdComes() && ahead && c.people < ahead->people ? std::min(data_.window.crowd.people, ahead->people + 10 - c.people) : 0, soon = c.people + std::max(10, crowd); // a settler ship: homes and all the rest for its people
     i32 lacks = -1;
     if (const ColonyParams& p = data_.colony; c.age >= p.cityAge && c.people >= crew) {
         if (allowed(school) && soon > std::max(p.schoolFrom, teach)) lacks = school;
@@ -149,7 +149,7 @@ void Sim::think(Brain& b) {
     const auto needsRoom = [&](const Amounts& cost) { for (i32 v : cost) if (v > store * 9 / 10) return true; return false; };
     if (want < 0 && ahead && needsRoom(ahead->cost)) want = stores;
     if (want < 0 && grand && !saving) want = needsRoom(at(airport).cost) ? stores : airport;
-    if (want < 0 && mine && !thin && c.people >= crew && tick_ / (60 * kTicksPerSecond) % 10 < 5) want = needsRoom(at(yard).cost) ? stores : yard;
+    if (want < 0 && mine && !thin && c.people >= crew && tick_ / (60 * kTicksPerSecond) % 10 < 9) want = needsRoom(at(yard).cost) ? stores : yard;
     if (want < 0 && b.step < data_.match.plan.size()) {
         const i32 t = data_.match.plan[b.step];
         if (const Deposit* d = near(Ice); t == digger && (!d || toPipe(d->pos) > 130 * kMetre)) b.step++;
@@ -172,7 +172,7 @@ void Sim::think(Brain& b) {
         else if (thin) want = -1;
         else if (level.drones && garage && allowed(roost) && !amount(roost) && b.step >= data_.match.plan.size() && affords(me, at(roost).cost)) want = roost; // never saves up for it
         else if (lacks >= 0) want = lacks;
-        else if (allowed(dome) && housing < c.people + 3) want = dome;
+        else if (allowed(dome) && housing < c.people + std::max(3, crowd) && !(allowed(yard) && c.people >= data_.ages[c.age].people + 40)) want = dome; // enough for the ship
         else if (allowed(plant) && !open && amount(plant) < level.plants && c.people >= crew && iceUse <= iceMake + 40) want = plant;
         else if (allowed(pad) && !amount(pad) && !amount(airport)) want = pad;
         else if (allowed(smelter) && amount(smelter) * 10 < c.people && c.people >= crew + 2 && c.whole(Metals) < 3000) want = smelter;
@@ -290,6 +290,16 @@ void Sim::think(Brain& b) {
                 std::vector<Vec2i> own;
                 for (const Building& o : buildings_) if (o.owner == me && !o.camp()) own.push_back(o.pos);
                 spot = findSpot(me, static_cast<u8>(want), own[tick_ / (static_cast<u32>(t.launch ? 5 : 30) * kTicksPerSecond) % own.size()]);
+            }
+            if (spot.x < 0 && t.launch) { // no level ground within reach of a pipe: lead one to the nearest that is known
+                Vec2i level{-1, -1};
+                i32 least = INT32_MAX;
+                for (i32 y = 24; y < kWorldSize / kMetre; y += 12) for (i32 x = 24; x < kWorldSize / kMetre; x += 12) {
+                    const Vec2i q{x * kMetre, y * kMetre};
+                    if (!explored(me, q)) continue;
+                    if (const i32 w = toPipe(q); w < least && canPlace(me, static_cast<u8>(want), q) == Placing::TooFar) { least = w; level = q; }
+                }
+                if (level.x >= 0) { type = stores; spot = findSpot(me, static_cast<u8>(type), closer(level)); }
             }
             if (spot.x >= 0) {
                 order(CommandType::Place, take(spot, 2 + (c.age > 1), false), 0, spot, static_cast<u8>(type), static_cast<u8>(turn));

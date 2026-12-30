@@ -226,7 +226,7 @@ int main(int argc, char** argv) {
             CHECK(yearOf(s) == kFirstYear && chapterOf(s, 0) == 0);
             CHECK(nextGoal(goalsOf(s, 0, {false, false})) == 0); CHECK(nextGoal(goalsOf(s, 0, {true, false})) == 1); CHECK(nextGoal(goalsOf(s, 0, {true, true})) == 2);
             int chapter = 0, year = kFirstYear; std::set<int> seen;
-            for (int half = 0; half < 170 && !(chapter == 4 && nextGoal(goalsOf(s, 0)) < 0); half++) {
+            for (int half = 0; half < 170 && chapter < 5 && !(chapter == 4 && nextGoal(goalsOf(s, 0)) < 0); half++) {
                 for (int i = 0; i < 30 * kTicksPerSecond; i++) s.step();
                 (void)s.takeEvents();
                 const u64 before = s.hash();
@@ -240,7 +240,8 @@ int main(int argc, char** argv) {
                 if (n >= 0) { CHECK(!g[size_t(n)].done() && g[size_t(n)].open); }
                 if (n >= 0 && !g[size_t(n)].building.empty()) CHECK(std::any_of(d.buildings.begin(), d.buildings.end(), [&](const BuildingType& t) { return t.id == g[size_t(n)].building && t.age <= chapter; }));
             }
-            CHECK(chapter == 4 && seen.size() == 5); CHECK(year >= kFirstYear + 100 && year < kFirstYear + 130); // about a century until the air is made
+            CHECK(chapter >= 4 && seen.size() == size_t(chapter) + 1); // some reach the space age in this time
+            CHECK(year >= kFirstYear + 100 && year < kFirstYear + 130); // about a century until the air is made
             for (int c = 0; c < kChapters; c++) CHECK(*chapterText(c).name && *chapterText(c).won && *chapterText(c).next && *chapterText(c).question);
         }},
         {"the story in a team: masts and the city are goals for all together", [] {
@@ -253,7 +254,7 @@ int main(int argc, char** argv) {
             for (int i = 0; i < 2; i++) { on(s); on(apart); }
             CHECK(chapterOf(s, 0) == 2 && has(s, "relay masts") && !has(apart, "relay masts"));
             for (int i = 0; i < 2; i++) { on(s); on(apart); }
-            CHECK(chapterOf(s, 0) == 4 && has(s, "300 people") && has(apart, "200 people") && !has(apart, "300 people"));
+            CHECK(chapterOf(s, 0) == 4 && has(s, "240 people") && has(apart, "150 people") && !has(apart, "240 people"));
             for (const char* t : {"a school", "a clinic", "second kind of food", "second school", "second clinic"}) CHECK(has(s, t) && has(apart, t));
             for (const Goal& g : goalsOf(s, 0)) if (g.text.find("Grow to") == 0) CHECK(g.have == s.colony(0).people + s.colony(1).people);
         }},

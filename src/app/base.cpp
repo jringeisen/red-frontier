@@ -498,7 +498,7 @@ static std::string stateText(const Building& b, const Sim& sim, bool& bad) {
     case Running::Cut: return "Cut off: no pipe reaches it";
     case Running::NoCrew: return "Needs " + num(t.crew + (sim.harbour(b.id) ? sim.harbour(b.id)->boats : 0)) + " free people";
     case Running::NoInput: for (size_t r = 0; r < kResources; r++) if (t.use[r]) return std::string("Needs ") + kLower[r]; return "Needs supplies";
-    case Running::Saving: bad = false; return "Waiting: leaves you " + num(t.use[Ice] ? sim.data().colony.saveIce : sim.data().colony.saveRegolith) + (t.use[Ice] ? " ice" : " regolith");
+    case Running::Saving: bad = false; return "Waiting: leaves you " + num(t.use[Ice] ? sim.data().colony.saveIce : sim.soilKept(b.owner)) + (t.use[Ice] ? " ice" : " regolith");
     case Running::Resting: bad = false; return t.arrivePct ? "Resting: people come by plane now" : t.terraform ? "Shut down: its work is done" : t.lab ? "Ready for research" : t.harbour ? "Ready to build a boat" : t.drones ? "Ready to build a drone" : "Ready to build a rover";
     case Running::Full: bad = false; return t.oxygenMake ? "Waiting: the tanks are full" : "Waiting: the stores are full";
     case Running::Empty: return "The deposit is used up";
