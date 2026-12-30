@@ -1,14 +1,13 @@
-## New in 0.8.0: From Earth to Titan
+## New in 0.9.0: Choose your Mars
 
-**Before you update:** your saved games from 0.5.0 to 0.7.0 still open, but games you save in 0.8.0 do not open in older versions. To play together, everybody needs 0.8.0.
+**Before you update:** your saved games from 0.5.0 to 0.8.0 still open, but games you save in 0.9.0 do not open in older versions. To play together, everybody needs 0.9.0.
 
-The game now has a story from beginning to end, and you always know what to do next.
-
-- **Six chapters:** a line at the top left shows your next goal and why it matters. The years go by from 2091 while the red planet turns green. Older saved games find their place in the story by themselves.
-- **A real city:** build schools, clinics and orchards. Without them a large city stops growing, but nobody dies or leaves.
-- **The Space age:** with 200 people you can build a launch site. Fill the ship with metal, fuel, food and a crew of four.
-- **The launch to Titan:** you choose the moment and fly the ship up from your own city. If you lose the path, simply try again. After the ending you can keep building on Mars.
-- **Shared games are now one team:** everybody has a settlement of their own, and you settle Mars together. Send each other supplies, help to build, and share one ship. Computers can join as partners.
-- **Go on another day:** the host opens a saved team game, and everybody gets their own settlement back.
-- **Without rivals nobody wins any more:** the old victories are milestones, and the game goes on. Matches against computer rivals are won as before.
-- The rocket and the ship to Mars have a new, more realistic look.
+- **Three new regions:** besides the open plains you can settle the Dust Belt with its endless storms and early reactors, the Ice Cap with short days and a trade in ice, or the Crater Field, where every meteor leaves metals to fetch.
+- **Supply ships from Earth:** from the Outpost age on, a ship lands every second dawn. The game waits (shared games go on), shows what lies ahead, such as a storm season or a meteor shower, and lets you order for the next one: settlers, a reactor, seedlings, scientists and more. Most orders cost food.
+- **Settler ships:** once you have a city, every second ship brings up to 60 people, if there is room, food and care for them.
+- **Neighbours count:** a greenhouse beside ice, a refinery beside storage or homes beside green do 25% more. You see it before you build. "Practice placing" in the main menu lets you try it freely.
+- **Two ways in each age:** four pairs of studies, such as field camps or flying crews. Choosing one closes the other.
+- **A shorter road to Titan:** the City and Space ages ask for less, so a whole game takes less time.
+- **A new intro with music:** the story from Earth looks far more real, with a deserted, overgrown city and dramatic music for each scene.
+- **People move like people:** they walk with a natural step and use both hands to dig and carry.
+- The download is larger than before, because of the new intro.

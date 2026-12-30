@@ -19,6 +19,8 @@ and matches for 2 to 4 people over a network. There is no music. The Mac app of 
 
 ![The main menu](screenshots/menu.png)
 
+![The story: a city that people left](screenshots/story.png)
+
 ![The launch from Earth](screenshots/launch.png)
 
 ![The ship to Titan leaves a green Mars](screenshots/titan.png)
@@ -30,6 +32,8 @@ and matches for 2 to 4 people over a network. There is no music. The Mac app of 
 ![Green spreads as the air thickens](screenshots/green.png)
 
 ![A city once the air can be breathed](screenshots/city.png)
+
+![The Ice Cap, one of four regions](screenshots/ice-cap.png)
 
 ![A small colony](screenshots/colony.png)
 
@@ -480,6 +484,9 @@ Eight were won by air, two by people. Nobody died in any of them. Moss could be 
 
 ### Speed
 
+Version 0.9.0 against version 0.8.0, measured in turn on an M2 Max at 2880x1800 with 500 rovers on a half-green Mars, seen from 340 m: the same within 2%
+(192 to 198 frames/s). Only the story from Earth is slower: 10.7 ms a frame at 3456x2234, about twice as long as before.
+
 Version 0.8.0 against version 0.7.0, measured in turn on an M2 Max at 2880x1800 with 500 rovers on a green Mars: the same within 2%
 (80 to 172 frames/s from near to far). The launch from a full-size city takes 5.3 ms a frame on average, 6.9 ms for the slowest 1%.
 
@@ -560,7 +567,7 @@ models sooner. The rules of the game stay the same. The heaviest scene, 500 truc
 - The computer players rarely win by key sites; you can.
 - A building that has stopped at a limit (too little ice, or full stores) waits for 5 units more, or 5% room, before it goes on.
   Before, it switched up to 16 times a second and the numbers flickered.
-- Saved games of version 0.5.0 can be loaded, those of 0.4.0 and earlier cannot. Games saved in 0.6.0 or 0.7.0 do not open in 0.5.0; those two open each other's. Games saved in 0.8.0 do not open in any older version, and it opens those of 0.5.0 to 0.7.0. Games saved by this version, which has regions, do not open in 0.8.0. Both sides of a shared match need the same version.
+- Saved games of version 0.5.0 can be loaded, those of 0.4.0 and earlier cannot. Games saved in 0.6.0 or 0.7.0 do not open in 0.5.0; those two open each other's. Games saved in 0.8.0 do not open in any older version, and it opens those of 0.5.0 to 0.7.0. Games saved in 0.9.0 do not open in 0.8.0 or older, and it opens those of 0.5.0 to 0.8.0. Both sides of a shared match need the same version.
 - Damaged buildings wait for you to send rovers; only rovers that have just finished a building nearby go on to them by
   themselves. The computer players send theirs.
 - The computer players may build a nuclear reactor, but in six matches looked at none ever did.
@@ -611,6 +618,7 @@ models sooner. The rules of the game stay the same. The heaviest scene, 500 truc
 - The Mac app on any other Mac, or on a macOS older than 27.2 (it is built for 13 and newer, and the compiler checks that).
 - Starting the signed app on somebody else's Mac. Versions 0.2.0 to 0.8.0 are signed and passed Apple's check, and macOS accepts
   a copy marked as downloaded on the Mac that made it.
+- An installed 0.8.0 replacing itself with 0.9.0.
 - Updating an installed copy on more than one Mac. From 0.4.0 to 0.5.0, 0.6.0 to 0.7.0 and 0.7.0 to 0.8.0 it worked on one.
 - Whether the choice of an order is a real one for a person, whether the prices are right, and whether stopping at dawn is welcome or a nuisance.
   The numbers were only tried with computers playing. Survey and storm crews were not compared with the other offers.
