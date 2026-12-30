@@ -168,7 +168,7 @@ int main(int argc, char** argv) {
             CHECK(bad > 0);
         }},
         {"a game saved before the space age opens under these rules", [] {
-            GameData old = full(); old.ages.resize(5); old.buildings.resize(20); CHECK(old.buildings.back().id == "orchard" && full().opens(old.digest(false)));
+            GameData old = full(); old.ages.resize(5); old.buildings.resize(20); old.techs.resize(15); CHECK(old.buildings.back().id == "orchard" && full().opens(old.digest(false)));
             old.ages.resize(4); CHECK(!full().opens(old.digest(false)));
         }},
         {"what is seen: the rocket grows with what is given, and never shrinks", [] {

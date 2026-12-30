@@ -32,7 +32,7 @@ inline const char* const kColony[4] = {"Blue colony", "Red colony", "Yellow colo
 inline glm::vec2 halfOf(const BuildingType& t, int turn) { const Vec2i c = t.cells(turn); return glm::vec2(c.x, c.y) * (float(kCellSize) / float(kMetre) / 2); }
 class Game {
 public:
-    enum Action { TakeDown = 100, IdleRovers = 101, Progress = 102, Advance = 103, Train = 104, Rivals = 110, Level = 120, Begin = 130, KeepPlaying = 131, Again = 132, Leave = 133, Volume = 134, Back = 135, MapLess = 136, MapMore = 137, MapRandom = 138, GuideOff = 139, GuideOn = 140, GoalList = 141, CardClose = 151, Tray = 154, MapSize = 155, LandingSkip = 142, LandingRetry, LandingGo, LandingPause, FromEarth, FromLanding, FromMars, VoyagePage, VoyageSkip, PlantKind0 = 160, Cargo0 = 170, Send0 = 174, ShipRest = 178, ShipLaunch = 179, ShipAgain = 180, WindowCard = 181, WindowGo, WindowStop, Offer0 = 184, Study = 200,
+    enum Action { TakeDown = 100, IdleRovers = 101, Progress = 102, Advance = 103, Train = 104, Rivals = 110, Level = 120, Begin = 130, KeepPlaying = 131, Again = 132, Leave = 133, Volume = 134, Back = 135, MapLess = 136, MapMore = 137, MapRandom = 138, GuideOff = 139, GuideOn = 140, GoalList = 141, CardClose = 151, Boost = 156, Tray = 154, MapSize = 155, LandingSkip = 142, LandingRetry, LandingGo, LandingPause, FromEarth, FromLanding, FromMars, VoyagePage, VoyageSkip, PlantKind0 = 160, Cargo0 = 170, Send0 = 174, ShipRest = 178, ShipLaunch = 179, ShipAgain = 180, WindowCard = 181, WindowGo, WindowStop, Offer0 = 184, Study = 200,
         InfoBuilding = 300, InfoTech = 340, InfoIce = 380, InfoRegolith, InfoMetals, InfoPower, InfoOxygen, InfoFood, InfoPeople, InfoSky, InfoRover, InfoSite, InfoAir, InfoMoss, InfoBushes, InfoTrees, InfoDrone, CloseInfo = 399,
         OpenMenu = 500, NewGame, Continue, SharedGame, LoadList, OpenSettings, Resume, SaveNow, QuickSave, ToMain, HostGame, JoinGame, TypeName, TypeAddress, StartShared, PageBack, PageOn, ScrollEdge, FullScreen, DeleteNo, CheckUpdates, AutoUpdates,
         SetVolume = 530, SetLarge = 535, SetLow = 537, Computers = 540, Slot = 550, SlotDelete = 560, SlotDeleteYes = 570, FoundGame = 580, KeptShared = 590, Seat0 = 592, Practice = 598 }; // 1..n: choose that building type
@@ -115,6 +115,7 @@ public:
         messages_.push_back(std::move(m));
         if (messages_.size() > 4) messages_.erase(messages_.begin());
     }
+    bool panelOpen() const { return progress_; }
     bool panelsApart() const { // every panel inside the window, none over another
         for (size_t i = 0; i < panels_.size(); i++) {
             const Rect& p = panels_[i];
@@ -424,7 +425,7 @@ private:
     void disc(UiCanvas& ui, glm::vec2 c, float radius, uint32_t color) const;
     void drawInfo(UiCanvas& ui);
     static int buildingIcon(const BuildingType& t);
-    std::vector<std::string> factsOf(const BuildingType& t, i32 fit = 0) const; // fit: percent more, thanks to neighbours
+    std::vector<std::string> factsOf(const BuildingType& t, i32 fit = 0, const Building* b = nullptr) const; // fit: percent more, thanks to neighbours
     std::vector<std::string> boatFacts(const Building& b) const;
     std::vector<std::string> flightFacts(const Building& b) const;
     int buttonAt(glm::vec2 p) const;          // 0: none
@@ -487,6 +488,7 @@ private:
     void initModern(const Renderer& r);
     float bodyOf(const Building& b) const;
     std::string nameOf(const BuildingType& t) const;
+    bool pit(const Building& b) const { return b.deposit && !sim_.makes(b)[Ice]; } // an extractor that digs something else than ice
     bool done(const BuildingType& t) const;      // an atmosphere plant whose work is over
     std::string aboutOf(const BuildingType& t) const;
     std::string storyOf(const BuildingType& t) const;

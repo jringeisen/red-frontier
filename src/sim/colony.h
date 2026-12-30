@@ -24,6 +24,9 @@ struct Building {
     Running running = Running::Site;
     i32 fit = 0;                // percent more, thanks to its neighbours; worked out anew, never saved
     bool kit = false;           // from a kit: nothing was paid for it
+    bool green = false;         // homes: trees or water beside it
+    bool boost = false;         // atmosphere plants: overdrive is on
+    bool camp() const { return linked && type && !pipeTo; } // stores out in the field: they work without a pipe, and none leads on from them
     bool hurt = false;          // hit by a meteor: a building site again until rovers have repaired it
 };
 struct Harbour { u32 building = 0; i32 lake = 0, boats = 0; }; // one for every marina, in the order of the buildings
@@ -50,7 +53,8 @@ struct Window {
     u64 rng = 0;
 };
 enum Kit : u8 { KReactor, KSeeds, kKits };
-struct Report { std::array<u8, 2> came{}; std::array<i32, 2> amount{}; i32 people = 0, buildings = 0, lost = 0, hurt = 0; }; // came: Offer + 1. people, buildings: how many more
+constexpr size_t kShipRoom = 3; // the most orders in one ship
+struct Report { std::array<u8, kShipRoom> came{}; std::array<i32, kShipRoom> amount{}; i32 people = 0, buildings = 0, lost = 0, hurt = 0; }; // came: Offer + 1. people, buildings: how many more
 struct Colony {
     std::array<i64, kResources> stock{};
     i64 oxygen = 0;
@@ -70,8 +74,8 @@ struct Colony {
     u32 gone = 0;                  // the step in which the ship took off; 0: not yet. In a team, for everybody
     // The supply ship. Offers are numbered from 1; 0 is none
     std::array<u8, 6> offers{};
-    std::array<u8, 2> ordered{};   // the second one from the City on
-    std::array<i32, 2> paid{};
+    std::array<u8, kShipRoom> ordered{}; // one, one more from the City on, and one more with the charter
+    std::array<i32, kShipRoom> paid{};
     std::array<u16, kKits> kits{}; // things to place without cost
     bool crews = false, guests = false; // storm crews and scientists are here
     u16 window = 0;                // the last one it has heard of
@@ -92,7 +96,7 @@ struct Colony {
     i32 limit = INT32_MAX;         // more people than this do not come
     CityNeed waits = CNone;        // for want of this
     ShipFlow ship = ShipNoSite;    // how it goes with the supplies
-    bool coming(u8 offer) const { return ordered[0] == offer + 1 || ordered[1] == offer + 1; }
+    bool coming(u8 offer) const { for (u8 o : ordered) if (o == offer + 1) return true; return false; }
     bool has(size_t t) const { return techs >> t & 1; }
     i32 techCount() const { return std::popcount(techs); }
     i32 wholeFood() const { return static_cast<i32>(food / kSupply); }
@@ -105,6 +109,7 @@ struct Fit {
     struct Link { u32 id; bool good, theirs; }; // theirs: the neighbour gains or loses, not the new one
     i32 pct = 0, others = 0;       // percent for itself; and for all neighbours together
     bool noise = false;            // something loud spoils it
+    bool green = false;            // trees or water count too
     std::vector<Link> links;
     i32 score() const { return pct + others; }
 };

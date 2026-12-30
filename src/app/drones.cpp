@@ -56,9 +56,10 @@ void Game::updateDrone(size_t i, float dt) {
     // The hook: down in the first quarter of the work, up again in the last
     const Work& w = u.work;
     const bool works = !u.grounded && u.state == UnitState::Idle && w.timer > 0 && (w.phase == Phase::Load || w.phase == Phase::Unload);
-    const float full = float(w.phase == Phase::Load ? sim_.data().colony.droneLoadTicks : sim_.data().colony.unloadTicks), done = works ? 1 - float(w.timer) / std::max(1.f, full) : 0;
+    const bool builds = w.job == Job::Build && works; // beams go down one after the other
+    const float full = float(w.phase == Phase::Load ? sim_.data().colony.droneLoadTicks : sim_.data().colony.unloadTicks), done = builds ? std::fmod(time_ + float(u.id) * 1.7f, 6.f) / 6 : works ? 1 - float(w.timer) / std::max(1.f, full) : 0;
     v.winch += ((works ? std::clamp(std::min(done, 1 - done) * 4, 0.f, 1.f) : 0.f) - v.winch) * ease(6);
-    v.holds = works ? (w.phase == Phase::Load) == (done > 0.5f) : w.cargo > 0;
+    v.holds = works && !builds ? (w.phase == Phase::Load) == (done > 0.5f) : w.cargo > 0;
     v.trackOn = false;
 }
 

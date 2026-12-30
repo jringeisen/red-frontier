@@ -208,7 +208,7 @@ void Game::rightClick(glm::vec2 px) {
     bool brings = false; // drones serve their own colony only
     for (UnitId id : sel_.ids()) brings = brings || (sim_.find(id)->work.cargo > 0 && !sim_.flies(*sim_.find(id)));
     if (const Building* b = sim_.findBuilding(buildingUnder(px)); b && (b->owner == me_ || sim_.team()) && (!b->done || ((b->owner == me_ ? loaded : brings) && sim_.typeOf(*b).dropOff))) {
-        if (!b->done && dronesIn(sel_.ids()) == int(sel_.ids().size())) { toast("Drones cannot build: send rovers"); hear(Sound::Refuse, 0.6f); return; }
+        if (!b->done && !sim_.skill(me_, PFlyers) && dronesIn(sel_.ids()) == int(sel_.ids().size())) { toast("Drones cannot build: send rovers"); hear(Sound::Refuse, 0.6f); return; }
         c.type = CommandType::Build; c.object = b->id;
         issue(c);
         markers_.push_back({sitePoint(b->pos), 0});

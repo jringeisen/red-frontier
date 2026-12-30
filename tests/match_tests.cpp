@@ -290,12 +290,12 @@ int main(int argc, char** argv) {
             CHECK(s.sitesOf(0) == 3 && s.result().how == Win::None);
             for (u8 p = 0; p < 3; p++) CHECK(!s.colony(p).out && s.colony(p).age >= 3 && s.colony(p).people > 12);
         }},
-        {"drones: rivals build a pad, use them, and never send them to build or to key sites", [] {
+        {"drones: rivals build a pad, use them, and send them to build only once they have learned it", [] {
             int used = 0, most = 0;
             for (u64 seed : {4, 9}) {
                 Sim s(full(), cfg(seed, 2, 2, true));
                 std::set<UnitId> busy;
-                for (int i = 0; i < 60 * 1200 && s.result().how == Win::None; i++) { s.step(); if (i % 20 == 0) for (auto& u : s.units()) if (s.flies(u)) { CHECK(u.work.job != Job::Build); if (u.work.cargo) busy.insert(u.id); } }
+                for (int i = 0; i < 60 * 1200 && s.result().how == Win::None; i++) { s.step(); if (i % 20 == 0) for (auto& u : s.units()) if (s.flies(u)) { CHECK(u.work.job != Job::Build || s.skill(u.owner, PFlyers)); if (u.work.cargo) busy.insert(u.id); } }
                 for (u8 p = 0; p < 3; p++) most = std::max(most, s.fleet(p, true));
                 used += int(busy.size());
             }

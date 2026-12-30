@@ -36,7 +36,7 @@ static std::string reason(Placing p, const Sim& sim, u8 type, u8 me) {
     case Placing::Occupied: return "Something is in the way";
     case Placing::Uneven: return "The ground is too uneven";
     case Placing::OnDeposit: return "Too close to a deposit";
-    case Placing::NeedsIce: return "Must stand on a free ice deposit";
+    case Placing::NeedsIce: return sim.skill(me, PPits) ? "Must stand on a free deposit" : "Must stand on a free ice deposit";
     case Placing::TooFar: return "Too far: pipes reach " + num(sim.data().colony.pipeRange / kMetre) + " m";
     case Placing::BlocksWay: return "Would block the way through";
     case Placing::Locked: return "Needs a later age";
@@ -72,6 +72,8 @@ static std::string blockedText(Sim::Blocked b, const Sim& sim, u8 me, const Amou
     case B::Techs: return "Needs more research";
     case B::Air: return "Opens when the air of Mars can be breathed";
     case B::Needless: return "Oxygen is free now";
+    case B::Closed: return "You have gone the other way";
+    case B::Withdrawn: return "No longer on offer";
     default: return "";
     }
 }
@@ -214,6 +216,7 @@ void Game::press(int action) {
         issue(c);
         toast(std::string("Cargo planes will bring ") + kLower[size_t(action - Cargo0)]);
     }
+    if (action == Boost && mine(building_)) { Command c; c.type = CommandType::Overdrive; c.object = building_; c.building = mine(building_)->boost ? 0 : 1; issue(c); return; }
     if (action == ShipLaunch && sim_.canLaunch(me_) == Sim::Launch::Ok) { Command c; c.type = CommandType::Ship; c.object = sim_.launchSite(me_)->id; c.building = 2; issue(c); }
     if (action == WindowCard) { dawn_ = true; return; }
     if (action == WindowGo) { closeDawn(); return; }
@@ -247,10 +250,11 @@ void Game::placeHere(bool again) {
     if (ok != Placing::Ok) { check_.ok = ok; check_.at = at; check_.type = placing_; check_.turn = turn_; check_.age = 0; hear(Sound::Refuse, 0.6f); return; } // the reason is shown at the cursor
     Command c;
     c.type = CommandType::Place; c.building = placing_; c.target = at; c.turn = turn_;
-    for (UnitId id : sel_.ids()) if (!sim_.flies(*sim_.find(id))) c.units.push_back(id);
+    const bool crews = sim_.skill(me_, PFlyers); // drones that build
+    for (UnitId id : sel_.ids()) if (crews || !sim_.flies(*sim_.find(id))) c.units.push_back(id);
     if (c.units.empty()) { // nobody who can build is chosen: the two nearest, idle ones first
         std::vector<std::pair<i64, UnitId>> near;
-        for (const Unit& u : sim_.units()) if (u.owner == me_ && !sim_.flies(u)) near.emplace_back(i64(dist(u.pos, at)) + (u.work.job == Job::Build ? 400 : u.work.job == Job::Gather || u.state == UnitState::Moving ? 150 : 0) * i64(kMetre), u.id);
+        for (const Unit& u : sim_.units()) if (u.owner == me_ && (crews || !sim_.flies(u))) near.emplace_back(i64(dist(u.pos, at)) + (u.work.job == Job::Build ? 400 : u.work.job == Job::Gather || u.state == UnitState::Moving ? 150 : 0) * i64(kMetre), u.id);
         std::sort(near.begin(), near.end());
         for (size_t i = 0; i < near.size() && i < 2; i++) c.units.push_back(near[i].second);
     }
@@ -295,12 +299,14 @@ void Game::readEvents() {
         const Deposit* d = sim_.findDeposit(e.object);
         switch (e.type) {
         case EventType::Refused: if (const std::string why = Placing(e.detail) >= Placing::ThinAir && Placing(e.detail) <= Placing::TooFarOut ? refusal(Placing(e.detail)) : Placing(e.detail) >= Placing::HasRoad && Placing(e.detail) <= Placing::LakeBed ? roadRefusal(Placing(e.detail)) : reason(Placing(e.detail), sim_, 255, me_); why != lastMessage()) say(why, true); break;
-        case EventType::Finished: if (b) say(nameOf(sim_.typeOf(*b)) + (isHome(sim_.typeOf(*b)) ? " are finished" : " finished")); break;
+        case EventType::Finished: if (b) say((pit(*b) ? "Open pit" : nameOf(sim_.typeOf(*b))) + (isHome(sim_.typeOf(*b)) ? " are finished" : " finished")); break;
         case EventType::DepositEmpty: if (d) say(std::string("A deposit of ") + kLower[d->kind] + " is used up", true); break;
         case EventType::Arrived: say("New people have arrived"); break;
         case EventType::Lost: { static const char* const why[kNeeds] = {"no oxygen", "no water", "no food", "the cold"}; say(std::string("One of your people has died: ") + why[e.detail % kNeeds], true); break; }
         case EventType::Lacking: { static const char* const what[kNeeds] = {"Oxygen has run out", "There is no water: bring in ice", "Food has run out", "Homes are freezing: too little power"}; say(what[e.detail % kNeeds], true); break; }
-        case EventType::AgeReached: say("Welcome to the " + sim_.data().ages[e.detail].name + " age"); chapterBegins(e.detail); break;
+        case EventType::AgeReached: say("Welcome to the " + sim_.data().ages[e.detail].name + " age"); chapterBegins(e.detail);
+            for (size_t i = 0; i < sim_.data().techs.size(); i++) if (const TechType& t = sim_.data().techs[i]; t.closes > int(i) && t.age == e.detail) say("A choice for good: " + t.name + " or " + sim_.data().techs[size_t(t.closes)].name + ". Press T");
+            break;
         case EventType::TechDone: say(sim_.data().techs[e.object].name + ": " + sim_.data().techs[e.object].about); break;
         case EventType::RoverBuilt: say(sim_.data().units[e.detail].flies ? "A new drone is ready" : "A new rover is ready"); break;
         case EventType::Supplied: if (e.player == me_) say(colonyName(u8(e.detail / 4)) + " has sent you " + num(i32(e.object)) + " " + kLower[e.detail % 4]); break;
@@ -458,8 +464,8 @@ void Game::drawBase(Renderer& r) {
         r.models.push_back({isHome(t) ? homeModel_[size_t(City::style(check_.at))] : modernOf(t) >= 0 ? modernModel_[size_t(modernOf(t))] : buildingModel_[placing_], p, turned(jetty.length ? jetty.turn() : turn_), color, 1, 800, true, false, true});
         outline(r.decals, c, half, wide(p, 0.25f, 2.5f), glm::vec4(color, 0.9f));
         const Building* near = nullptr;
-        for (const Building& b : sim_.buildings()) if (b.owner == me_) if (!near || dist2(b.pos, check_.at) < dist2(near->pos, check_.at)) near = &b;
-        if (near && check_.ok != Placing::TooFar) strip(r.decals, c, toMetres(near->pos), wide(p, 0.35f, 2.5f), glm::vec4(color, 0.6f));
+        for (const Building& b : sim_.buildings()) if (b.owner == me_ && !b.camp()) if (!near || dist2(b.pos, check_.at) < dist2(near->pos, check_.at)) near = &b;
+        if (near && check_.ok != Placing::TooFar && (!t.dropOff || dist(near->pos, check_.at) <= sim_.data().colony.pipeRange)) strip(r.decals, c, toMetres(near->pos), wide(p, 0.35f, 2.5f), glm::vec4(color, 0.6f));
     }
 }
 
@@ -495,7 +501,7 @@ static std::string stateText(const Building& b, const Sim& sim, bool& bad) {
     case Running::Saving: bad = false; return "Waiting: leaves you " + num(t.use[Ice] ? sim.data().colony.saveIce : sim.data().colony.saveRegolith) + (t.use[Ice] ? " ice" : " regolith");
     case Running::Resting: bad = false; return t.arrivePct ? "Resting: people come by plane now" : t.terraform ? "Shut down: its work is done" : t.lab ? "Ready for research" : t.harbour ? "Ready to build a boat" : t.drones ? "Ready to build a drone" : "Ready to build a rover";
     case Running::Full: bad = false; return t.oxygenMake ? "Waiting: the tanks are full" : "Waiting: the stores are full";
-    case Running::Empty: return "The ice is used up";
+    case Running::Empty: return "The deposit is used up";
     case Running::Working:
         if (t.powerUse && c.speed <= 0) return "No power";
         if (t.powerUse && c.speed < 1000) return "Low power: runs at " + num(c.speed / 10) + "%";
@@ -512,6 +518,8 @@ static std::string stateText(const Building& b, const Sim& sim, bool& bad) {
         if (t.garage) return "Building a rover, " + num(i64(b.timer) / (sim.data().colony.roverTicks * 10)) + "%" + (b.queue > 1 ? ", " + num(b.queue - 1) + " waiting" : "");
         if (t.drones) return "Building a drone, " + num(i64(b.timer) / (sim.data().colony.droneTicks * 10)) + "%" + (b.queue > 1 ? ", " + num(b.queue - 1) + " waiting" : "");
         if (t.solar && !sim.sunlight()) return "Waiting for the sun";
+        if (b.camp()) return "Field camp: needs no pipe";
+        if (b.boost) return "Overdrive: twice the air";
         return t.powerUse ? "Working" : "Ready";
     }
     bad = b.hurt;
@@ -527,7 +535,7 @@ float Game::drawSiteCard(UiCanvas& ui) {
     // As high as it has to be: name, state, what it does, and buttons if there are any
     const float w = 300 * s, x = pad, ic = 46 * s, tx = x + ic + 12 * s;
     std::vector<std::string> lines;
-    if (b && b->owner == me_) for (const std::string& f : b->done && sim_.typeOf(*b).harbour ? boatFacts(*b) : b->done && sim_.typeOf(*b).airport ? flightFacts(*b) : factsOf(sim_.typeOf(*b), b->done ? b->fit : 0)) {
+    if (b && b->owner == me_) for (const std::string& f : b->done && sim_.typeOf(*b).harbour ? boatFacts(*b) : b->done && sim_.typeOf(*b).airport ? flightFacts(*b) : factsOf(sim_.typeOf(*b), b->done ? b->fit : 0, b)) {
         const std::string next = lines.empty() ? f : lines.back() + " · " + f;
         if (lines.empty() || ui.textWidth(12.5f * s, next) > w - ic - 22 * s) lines.push_back(f); else lines.back() = next;
     }
@@ -551,7 +559,7 @@ float Game::drawSiteCard(UiCanvas& ui) {
     }
     const BuildingType& t = sim_.typeOf(*b);
     ui.icon(iconOf(t), x + 10 * s, y + 5 * s, ic);
-    ui.text(tx, y + 8 * s, 17 * s, kText, nameOf(t));
+    ui.text(tx, y + 8 * s, 17 * s, kText, pit(*b) ? "Open pit" : nameOf(t));
     infoDot(ui, x + w - 15 * s, y + 16 * s, InfoBuilding + int(b->type));
     if (ship) {
         const std::string now = shipSays(sim_, me_);
@@ -644,6 +652,7 @@ float Game::drawSiteCard(UiCanvas& ui) {
             }
         }
         if (t.lab && b->done) extra("Choose research (T)", Progress, 146 * s);
+        if (t.terraform && b->done && !sim_.breathable() && sim_.skill(me_, POverdrive)) extra(b->boost ? "Overdrive off" : "Overdrive on", Boost, 112 * s);
     }
     return h;
 }
@@ -847,7 +856,7 @@ void Game::buildBaseUi(UiCanvas& ui) {
         else if (ghostOn_ && check_.ok == Placing::Ok) if (const std::string to = likesOf(types[placing_]); !to.empty() && !fit_.pct && !fit_.noise) hint = nameOf(types[placing_]) + ": " + gainOf(types[placing_], types[placing_].likesPct) + " beside " + to + (types[placing_].quiet ? ", away from noise" : "");
     } else if (keys2_) hint = "Press the key in the corner of a picture to choose a building";
     else if (!sel_.ids().empty() && hoverDeposit_) hint = std::string("Right-click to gather ") + kLower[sim_.findDeposit(hoverDeposit_)->kind];
-    else if (!sel_.ids().empty() && mine(hoverBuilding_) && !mine(hoverBuilding_)->done) hint = dronesIn(sel_.ids()) == int(sel_.ids().size()) ? "Drones cannot build: send rovers" : mine(hoverBuilding_)->hurt ? "Right-click to repair" : "Right-click to help build";
+    else if (!sel_.ids().empty() && mine(hoverBuilding_) && !mine(hoverBuilding_)->done) hint = !sim_.skill(me_, PFlyers) && dronesIn(sel_.ids()) == int(sel_.ids().size()) ? "Drones cannot build: send rovers" : mine(hoverBuilding_)->hurt ? "Right-click to repair" : "Right-click to help build";
     else if (!sel_.ids().empty() && mine(hoverBuilding_) && sim_.typeOf(*mine(hoverBuilding_)).dropOff) {
         for (UnitId id : sel_.ids()) if (sim_.find(id)->work.cargo) { hint = "Right-click to unload here"; break; }
     }
@@ -895,7 +904,15 @@ void Game::drawProgress(UiCanvas& ui) {
     std::vector<size_t> list;
     const bool open = sim_.breathable();
     int hidden = 0;
+    // The forks come first, side by side. Those decided are one line of text, and of those to come only the next is shown
+    std::string ways;
+    size_t forks = 0;
+    for (size_t i = 0, ahead = 0; i < techs.size(); i++) if (const int k = techs[i].closes; k > int(i)) {
+        if (c.has(i) || c.has(size_t(k))) ways += (ways.empty() ? "" : ", ") + techs[c.has(i) ? i : size_t(k)].name;
+        else if (techs[i].age <= c.age || ((open || !ages[size_t(techs[i].age)].air) && !ahead++)) { list.push_back(i); list.push_back(size_t(k)); forks++; }
+    }
     for (int late = open; late >= 0; late--) for (size_t i = 0; i < techs.size(); i++) {
+        if (techs[i].closes >= 0 || (techs[i].withdrawn && !c.has(i) && c.tech != int(i))) continue;
         if ((ages[size_t(techs[i].age)].air > 0) != (late > 0)) continue;
         if (open && !late && c.has(i)) hidden++;
         else if (!open || late || techs[i].effect != POxygen || c.tech == int(i)) list.push_back(i);
@@ -925,8 +942,8 @@ void Game::drawProgress(UiCanvas& ui) {
         std::string opens;
         for (const BuildingType& t : sim_.data().buildings) if (t.age == c.age + 1) opens += (opens.empty() ? "Opens: " : ", ") + nameOf(t);
         int studies = 0;
-        for (const TechType& t : techs) studies += t.age == c.age + 1;
-        if (opens.empty()) { opens = "Opens: " + num(studies) + " new studies"; ui.text(x + w - in - ui.textWidth(13 * s, opens), y + 65 * s, 13 * s, kDim, opens); }
+        for (const TechType& t : techs) studies += t.age == c.age + 1 && !t.withdrawn;
+        if (opens.empty() || a.air) { if (opens.empty()) opens = "Opens: " + num(studies) + " new studies"; ui.text(x + w - in - ui.textWidth(13 * s, opens), y + 65 * s, 13 * s, kDim, opens); }
         else ui.text(x + in, y + 65 * s, 13 * s, kDim, opens);
         const Sim::Blocked b = sim_.canAdvance(me_);
         const std::string label = c.advancing ? "On the way: " + num((c.advancing + kTicksPerSecond - 1) / kTicksPerSecond) + " s" : "Advance to " + a.name;
@@ -941,6 +958,7 @@ void Game::drawProgress(UiCanvas& ui) {
     ui.icon(IResearch, x + in, y + 91 * s, 22 * s);
     const float said = ui.text(x + in + 28 * s, y + 93 * s, 15 * s, kText, "Research");
     bool why = false;
+    const bool tight = rowH < 44 * s;            // one line for each; what it does is said above while the mouse is over it
     const float cw = (w - 2 * in - 8 * s) / 2;
     for (size_t k = 0; k < list.size(); k++) {
         const size_t i = list[k];
@@ -952,23 +970,34 @@ void Game::drawProgress(UiCanvas& ui) {
         if (now) { const float done = std::clamp(float(c.techDone) / float(t.ticks) / 1000.f, 0.f, 1.f), z = q.w - 14 * s; const uint32_t rest = rgba(0xffffff, 0.14f), blue = rgba(0x73daff); ui.box(q.x + 7 * s, q.y + q.h - 5 * s, z, 3 * s, 1.5f * s, rest, rest); ui.box(q.x + 7 * s, q.y + q.h - 5 * s, std::max(3 * s, z * done), 3 * s, 1.5f * s, blue, blue); }
         if (can) ui.box(q.x + 3 * s, q.y + 7 * s, 2.5f * s, q.h - 14 * s, 1.2f * s, kAccent, kAccent);
         ui.text(q.x + 9 * s, q.y + 5 * s, 14.5f * s, known || can || now ? kText : kDim, t.name);
-        ui.text(q.x + 9 * s, q.y + 25 * s, 12 * s, kDim, word(t.about));
+        const std::string about = word(t.about);
+        if (!tight) ui.text(q.x + 9 * s, q.y + 25 * s, std::min(12 * s, 12 * s * (cw - (k / 2 < forks ? 24 : 14) * s) / std::max(1.f, ui.textWidth(12 * s, about))), kDim, about);
         if (known || now) { const std::string l = known ? "Done" : num(i64(c.techDone) / (t.ticks * 10)) + "%"; ui.text(q.x + q.w - 9 * s - ui.textWidth(13 * s, l), q.y + 6 * s, 13 * s, kAccent, l); }
         else if (b == Sim::Blocked::Age || b == Sim::Blocked::After) {
             const std::string l = blockedText(b, sim_, me_, t.cost, t.age, t.after);
-            ui.text(q.x + q.w - 9 * s - ui.textWidth(12 * s, l), q.y + 7 * s, 12 * s, kWarn, l);
+            ui.text(q.x + q.w - (k / 2 < forks && !(k % 2) ? 17 : 9) * s - ui.textWidth(12 * s, l), q.y + 7 * s, 12 * s, kWarn, l);
         } else {
             float cwid = 0;
             for (size_t r = 0; r < kResources; r++) if (t.cost[r]) cwid += 23 * s + ui.textWidth(12.5f * s, num(t.cost[r]));
-            costs(q.x + q.w - 5 * s - cwid, q.y + 6 * s, t.cost, s);
+            costs(q.x + q.w - (k / 2 < forks && !(k % 2) ? 13 : 5) * s - cwid, q.y + 6 * s, t.cost, s);
         }
         buttons_.push_back({q, Study + int(i)});
         infoDot(ui, q.x + 9 * s + ui.textWidth(14.5f * s, t.name) + 14 * s, q.y + 14 * s, InfoTech + int(i), 0.8f);
         if (over(q) && !known && !now && !can) { // say why not
             why = true;
             ui.text(x + in + 110 * s, y + 95 * s, 13 * s, kWarn, word(t.name + ": " + blockedText(b, sim_, me_, t.cost, t.age, t.after)));
+        } else if (over(q) && can && t.closes >= 0) {
+            why = true;
+            ui.text(x + in + 110 * s, y + 95 * s, 13 * s, kWarn, "Closes " + techs[size_t(t.closes)].name + " for the rest of the game");
+        }
+        if (tight && over(q) && !why) { why = true; ui.text(x + in + 110 * s, y + 95 * s, 13 * s, kText, about); }
+        if (k % 2 && k / 2 < forks) { // one or the other
+            const glm::vec2 m(q.x - 4 * s, q.y + q.h / 2);
+            disc(ui, m, 12 * s, kWarn); disc(ui, m, 10.5f * s, rgba(0x2b1b15));
+            ui.text(m.x - ui.textWidth(12.5f * s, "or") / 2, m.y - 8.5f * s, 12.5f * s, kWarn, "or");
         }
     }
+    if (!ways.empty() && !why) { hidden = 0; ui.text(x + in + 28 * s + said + 12 * s, y + 95 * s, 13 * s, kDim, "Your way: " + ways); }
     if (hidden && !why) ui.text(x + in + 28 * s + said + 12 * s, y + 95 * s, 13 * s, kDim, num(hidden) + (hidden > 1 ? " earlier studies done" : " earlier study done"));
     if (c.tech < 0) for (size_t i = 0; i < 1; i++) if (sim_.canResearch(me_, i) == Sim::Blocked::NoLab) { const std::string l = word("Build a research lab first"); ui.text(x + w - in - ui.textWidth(13 * s, l), y + 95 * s, 13 * s, kWarn, l); }
 }

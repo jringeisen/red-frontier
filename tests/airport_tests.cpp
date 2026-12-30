@@ -192,7 +192,7 @@ int main(int argc, char** argv) {
             CHECK(bad > 0);
         }},
         {"a game saved before airports opens under today's rules", [] {
-            GameData old = full(); old.ages.resize(5); old.buildings.resize(16);   // the list of the marina's days
+            GameData old = full(); old.ages.resize(5); old.buildings.resize(16); old.techs.resize(15);   // the list of the marina's days
             CHECK(full().opens(old.digest(false)) && full().opens(full().digest(false)));
             GameData released = old; released.buildings.pop_back(); released.ages.pop_back();
             for (size_t i = released.techs.size(); i-- > 0;) if (released.techs[i].age >= int(released.ages.size())) released.techs.erase(released.techs.begin() + i64(i));

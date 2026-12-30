@@ -35,11 +35,13 @@ void Game::infoDot(UiCanvas& ui, float x, float y, int topic, float z) {
     disc(ui, {x, y - 4.2f * s}, 1.7f * s, kText);
     buttons_.push_back({{x - reach, y - reach, 2 * reach, 2 * reach}, topic});
 }
-std::vector<std::string> Game::factsOf(const BuildingType& t, i32 fit) const {
+std::vector<std::string> Game::factsOf(const BuildingType& t, i32 fit, const Building* b) const {
     std::vector<std::string> f;
     if (done(t)) return {"its " + num(t.crew) + " crew are free", "uses nothing any more"};
-    for (size_t r = 0; r < kResources; r++) if (t.use[r]) f.push_back("uses " + num(t.use[r]) + " " + kLower[r] + "/min");
-    for (size_t r = 0; r < kResources; r++) if (t.make[r]) f.push_back("makes " + num(t.make[r] * (100 + fit) / 100) + " " + kLower[r] + "/min");
+    const i32 drive = b && t.terraform ? sim_.drive(*b) : 100;
+    const Amounts make = b ? sim_.makes(*b) : t.make;
+    for (size_t r = 0; r < kResources; r++) if (t.use[r]) f.push_back("uses " + num(t.use[r] * drive / 100) + " " + kLower[r] + "/min");
+    for (size_t r = 0; r < kResources; r++) if (make[r]) f.push_back("makes " + num(make[r] * (100 + fit) / 100) + " " + kLower[r] + "/min");
     if (t.oxygenMake) f.push_back("makes " + num(t.oxygenMake * (100 + fit) / 100) + " oxygen/min");
     if (t.foodMake) f.push_back("makes " + num(t.foodMake * (100 + fit) / 100) + " food/min");
     if (t.solar) f.push_back(num(t.solar) + " kW in sunlight");
@@ -47,7 +49,7 @@ std::vector<std::string> Game::factsOf(const BuildingType& t, i32 fit) const {
     if (t.arrivePct) f.push_back(t.airport ? "brings people twice as fast as a landing pad" : "arrivals " + num(t.arrivePct) + "% faster");
     if (t.heat) f.push_back("+" + num(t.heat) + " kW at night");
     if (t.powerMake) f.push_back("makes " + num(t.powerMake) + " kW");
-    if (t.powerUse) f.push_back("uses " + num(t.powerUse) + " kW");
+    if (t.powerUse) f.push_back("uses " + num(t.powerUse * drive / 100) + " kW");
     if (t.housing) f.push_back("homes for " + num(sim_.beds(me_, t) * (100 + fit) / 100));
     if (t.store) f.push_back("stores " + num(t.store));
     if (t.teach || t.care) f.push_back("enough for " + num(t.teach + t.care) + " people");
@@ -116,6 +118,7 @@ Game::Card Game::cardOf(int topic) const {
         k = {t.name, "Research, " + d.ages[size_t(t.age)].name + " age", t.info.empty() ? t.about + "." : t.info, IResearch, {t.about}, t.cost};
         k.facts.push_back("Takes " + per(t.ticks) + " in a lab at full power");
         if (d.ages[size_t(t.age)].air) k.facts.push_back("That age opens once the air can be breathed");
+        if (t.closes >= 0) k.facts.push_back("One of two ways: it closes " + d.techs[size_t(t.closes)].name + " for the rest of the game");
         if (t.after >= 0) k.facts.push_back("Study " + d.techs[size_t(t.after)].name + " first");
         k.facts.push_back("Works for the whole colony, for good");
         return k;

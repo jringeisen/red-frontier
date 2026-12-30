@@ -160,7 +160,7 @@ static void parseColony(GameData& d, const std::string& buildingsIni, const std:
 
 static void parseProgress(GameData& d, const std::string& agesIni, const std::string& techIni) {
     static const char* const res[kResources] = {"ice", "regolith", "metals"};
-    static const char* const perks[kPerks] = {"solar", "battery", "load", "speed", "food", "build", "oxygen", "mining", "storm", "seals", "housing", "arrivals"};
+    static const char* const perks[kPerks] = {"solar", "battery", "load", "speed", "food", "build", "oxygen", "mining", "storm", "seals", "housing", "arrivals", "camps", "flyers", "pits", "charter", "wild", "overdrive", "garden"};
     const std::string af = "ages.ini", tf = "tech.ini";
     const auto text = [](const std::string& f, const auto& s, const char* k) { const auto it = s.second.find(k); if (it == s.second.end()) throw std::runtime_error(f + " [" + s.first + "] " + k + " is missing"); return it->second; };
     const auto opt = [](const std::string& f, const auto& s, const std::string& k, i32 hi) { return s.second.count(k) ? getInt(f, s, k.c_str(), 0, hi) : 0; };
@@ -186,6 +186,12 @@ static void parseProgress(GameData& d, const std::string& agesIni, const std::st
         if (s.second.count("after")) {
             for (size_t i = 0; i < d.techs.size(); i++) if (d.techs[i].id == text(tf, s, "after")) t.after = static_cast<i32>(i);
             if (t.after < 0) throw std::runtime_error(tf + " [" + s.first + "] after must name an earlier entry");
+        }
+        t.withdrawn = opt(tf, s, "withdrawn", 1);
+        if (s.second.count("closes")) { // the second side of a fork names the first
+            for (size_t i = 0; i < d.techs.size(); i++) if (d.techs[i].id == text(tf, s, "closes") && d.techs[i].closes < 0) t.closes = static_cast<i32>(i);
+            if (t.closes < 0) throw std::runtime_error(tf + " [" + s.first + "] closes must name an earlier entry that closes no other");
+            d.techs[static_cast<size_t>(t.closes)].closes = static_cast<i32>(d.techs.size());
         }
         d.techs.push_back(t);
     }

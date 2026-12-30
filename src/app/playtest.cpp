@@ -1768,6 +1768,150 @@ void menuPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint
     first.checks += p.checks; first.failures += p.failures;
 }
 
+// The forks: two ways for each age, chosen in the lab, and what each side lets the player do. Two games, one for each side.
+void forkPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
+    std::printf("Two ways\n");
+    const auto change = [](GameData& d) { // plenty of everything, quick ages and studies, calm weather
+        d.window.days = 0; d.sky.firstStorm = d.sky.meteorFirst = 1 << 29; d.sky.startTicks = 60 * kTicksPerSecond;
+        BuildingType& l = d.buildings[0]; l.store = 9000; l.foodStore = l.oxygenStore = 4000; l.housing = 60; l.powerMake = 1500;
+        d.colony.start = {6000, 6000, 6000}; d.colony.startFood = d.colony.startOxygen = 3500; d.colony.startPeople = 40; d.colony.arriveTicks = 1 << 24;
+        for (AgeType& a : d.ages) { a.cost = {}; a.ticks = 5; a.buildings = a.people = a.techs = 0; a.team = 0; }
+        for (TechType& t : d.techs) t.ticks = 40;
+        for (BuildingType& t : d.buildings) t.buildTicks = std::min(t.buildTicks, 120);
+        d.climate.gapMin = d.climate.gapMax = 1 << 28; d.climate.at[STrees] = 1; d.climate.at[SMoss] = 0; d.climate.plants[Trees].growTicks = 100;
+    };
+    const auto techId = [](const Game& g, const char* id) { const auto& t = g.sim().data().techs; for (size_t i = 0; i < t.size(); i++) if (t[i].id == id) return int(i); return 0; };
+    const auto spotFor = [](const Game& g, u8 type, Vec2i by, i32 from = 3) {
+        for (i32 r = from; r < 30; r++) for (i32 y = -r; y <= r; y++) for (i32 x = -r; x <= r; x++) if (std::max(std::abs(x), std::abs(y)) == r) { const Vec2i p = g.sim().snap(type, {by.x + x * 4 * kMetre, by.y + y * 4 * kMetre}); if (g.sim().canPlace(0, type, p) == Placing::Ok) return p; }
+        return Vec2i{};
+    };
+    const auto put = [&](Player& p, Game& g, const char* id, Vec2i at) { // as a command; the clicks are tested elsewhere
+        Command c; c.type = CommandType::Place; c.building = typeId(g, id); c.target = at;
+        for (const Unit& u : g.sim().units()) if (!g.sim().flies(u)) c.units.push_back(u.id);
+        g.issue(c); p.frames(5);
+        const u32 b = g.sim().buildings().back().id;
+        p.wait(90, [&] { return g.sim().findBuilding(b)->done; });
+        return b;
+    };
+    const auto learn = [&](Player& p, Game& g, const char* id) { // through the panel
+        const int i = techId(g, id);
+        if (!g.panelOpen()) p.tap(SDL_SCANCODE_T);
+        p.frames(5); g.render(first.r, false);
+        p.click(g.buttonPoint(int(Game::Study) + i));
+        const bool ok = p.wait(20, [&] { return g.sim().colony(0).has(size_t(i)); });
+        p.frames(5); return ok;
+    };
+    const auto next = [&](Player& p, Game& g) { const u8 was = g.sim().colony(0).age; Command c; c.type = CommandType::Advance; g.issue(c); p.wait(5, [&] { return g.sim().colony(0).age > was; }); };
+
+    { // Field camps, open pits, overdrive, garden town
+        Game g(data, seed, 0, Game::Mode::Match, change, {0, 1, false, false, false});
+        g.resize(w, h, density); g.edgePan = false; g.showHelp = false; g.guideOn = false; g.start(first.r); g.audio = &Player::ears();
+        Player p{&g, first.r, first.dir};
+        const Sim& sim = g.sim();
+        const Vec2i home = sim.buildings()[0].pos;
+        g.camera().lookAt(toMetres(home), 80, 0.55f); next(p, g); put(p, g, "lab", spotFor(g, typeId(g, "lab"), home));
+        p.tap(SDL_SCANCODE_T); p.frames(5); g.render(first.r, false);
+        const int camps = techId(g, "camps"), flyers = techId(g, "flyers");
+        const glm::vec2 a = g.buttonPoint(int(Game::Study) + camps), b = g.buttonPoint(int(Game::Study) + flyers);
+        p.check(a.x > 0 && b.x > a.x && std::abs(a.y - b.y) < 1, "the two ways of an age stand side by side");
+        p.check(g.buttonPoint(int(Game::Study) + techId(g, "tippers")).x < 0, "what was withdrawn is not on offer");
+        p.move(a); p.frames(8); p.shot("70a_two_ways");
+        p.check(learn(p, g, "camps"), "one click takes a way");
+        g.render(first.r, false);
+        p.check(sim.canResearch(0, size_t(flyers)) == Sim::Blocked::Closed && g.buttonPoint(int(Game::Study) + flyers).x < 0, "the other is closed and gone from the panel");
+        p.shot("70b_way_taken"); p.tap(SDL_SCANCODE_T);
+        // A camp beside a deposit that no pipe reaches: seen by a rover, then a click
+        const Deposit* far = nullptr;
+        for (const Deposit& d : sim.deposits()) if (d.kind == Metals && dist(d.pos, home) > 130 * kMetre && (!far || dist2(d.pos, home) < dist2(far->pos, home))) far = &d;
+        const u32 rich = far->id; const Vec2i there = far->pos;
+        Command go; go.type = CommandType::Move; go.target = there; go.units = {sim.units()[0].id}; g.issue(go);
+        p.check(p.wait(200, [&] { return dist(sim.units()[0].pos, there) < 25 * kMetre; }), "a rover looks round far away");
+        const u8 store = typeId(g, "storage"); const Vec2i spot = spotFor(g, store, there);
+        g.camera().lookAt(toMetres(spot), 70, 0.55f); p.frames(5); g.render(first.r, false);
+        p.click(g.buttonPoint(store)); p.move(g.screenPoint(g.sitePoint(spot))); p.frames(12); p.shot("70c_camp_anywhere");
+        p.click(g.screenPoint(g.sitePoint(spot))); p.frames(5);
+        const u32 camp = sim.buildings().back().id;
+        p.check(sim.typeOf(*sim.findBuilding(camp)).dropOff && dist(sim.findBuilding(camp)->pos, home) > sim.data().colony.pipeRange, "a storage goes up where no pipe leads");
+        p.wait(200, [&] { return sim.findBuilding(camp)->done; }); p.frames(10);
+        p.check(sim.findBuilding(camp)->camp(), "it works as a field camp"); g.render(first.r, false);
+        Command dig; dig.type = CommandType::Gather; dig.object = rich; for (size_t i = 0; i < 4; i++) dig.units.push_back(sim.units()[i].id); g.issue(dig);
+        p.wait(45, [&] { return false; }); p.tap(SDL_SCANCODE_ESCAPE); p.frames(2);
+        p.click(g.screenPoint(g.sitePoint(sim.findBuilding(camp)->pos) + glm::vec3(0, 1, 0))); p.move({40, 300}); p.frames(8); p.shot("70d_camp");
+        // Open pits
+        next(p, g); p.check(learn(p, g, "pits"), "the next age, the next choice: open pits"); p.shot("70e_next_way"); p.tap(SDL_SCANCODE_T);
+        const u8 digger = typeId(g, "extractor"); const Deposit* ore = nullptr;
+        for (const Deposit& d : sim.deposits()) if (d.kind != Ice && sim.canPlace(0, digger, d.pos) == Placing::Ok) ore = &d;
+        if (!ore) { const Deposit* n = nullptr; for (const Deposit& d : sim.deposits()) if (d.kind == Metals && (!n || dist2(d.pos, home) < dist2(n->pos, home))) n = &d; put(p, g, "solar", spotFor(g, typeId(g, "solar"), {(home.x + n->pos.x) / 2, (home.y + n->pos.y) / 2}, 0)); if (sim.canPlace(0, digger, n->pos) == Placing::Ok) ore = n; }
+        p.check(ore != nullptr, "a deposit of metals or regolith within reach of a pipe");
+        if (ore) {
+            const u32 pit = put(p, g, "extractor", ore->pos); g.camera().lookAt(toMetres(ore->pos), 45, 0.5f); p.frames(5);
+            p.click(g.screenPoint(g.sitePoint(ore->pos) + glm::vec3(0, 1, 0))); p.move({40, 300}); p.frames(8);
+            p.check(sim.findBuilding(pit)->running == Running::Working && !sim.makes(*sim.findBuilding(pit))[Ice], "it digs there"); p.shot("70f_pit");
+        }
+        // Overdrive
+        next(p, g); p.tap(SDL_SCANCODE_ESCAPE); p.frames(2); p.check(learn(p, g, "overdrive"), "overdrive"); p.tap(SDL_SCANCODE_T);
+        const u32 plant = put(p, g, "atmosphere", spotFor(g, typeId(g, "atmosphere"), home, 5));
+        g.camera().lookAt(toMetres(sim.findBuilding(plant)->pos), 70, 0.55f); p.frames(5); p.click(g.screenPoint(g.sitePoint(sim.findBuilding(plant)->pos) + glm::vec3(0, 2, 0))); p.frames(5); g.render(first.r, false);
+        p.check(g.buttonPoint(Game::Boost).x > 0, "the card of an atmosphere plant has a switch");
+        const i32 power = sim.colony(0).powerUse; p.click(g.buttonPoint(Game::Boost)); p.frames(20);
+        p.check(sim.findBuilding(plant)->boost && sim.colony(0).powerUse == power + sim.data().buildings[typeId(g, "atmosphere")].powerUse, "one click: twice the power"); p.shot("70g_overdrive");
+        g.render(first.r, false); p.click(g.buttonPoint(Game::Boost)); p.frames(10); p.check(!sim.findBuilding(plant)->boost, "and off again");
+        first.checks += p.checks; first.failures += p.failures;
+    }
+    { // The trade charter, in a small window: six offers, three orders
+        Game g(data, seed, 0, Game::Mode::Match, [&](GameData& d) {
+            change(d); d.window.days = 2; d.window.fromAge = d.window.roomAge = 0; d.window.each = 5; for (auto& o : d.window.offers) o.age = 0; for (auto& f : d.window.forecasts) f.age = 99;
+            for (TechType& t : d.techs) if (t.effect == PCharter) t.age = 0, t.cost = {};
+            d.buildings[0].lab = true; d.sky.dayTicks = 40 * kTicksPerSecond; d.sky.sunTicks = 28 * kTicksPerSecond; d.sky.startTicks = 6 * kTicksPerSecond; d.climate.at[SMoss] = 0;
+        }, {0, 1, false, false, false});
+        g.resize(uint32_t(1280 * density), uint32_t(720 * density), density); g.edgePan = g.showHelp = false; g.guideOn = g.shipStops = true; g.start(first.r);
+        Player p{&g, first.r, first.dir};
+        const Sim& sim = g.sim();
+        p.frames(5); g.render(first.r, false); if (g.waits()) p.click(g.buttonPoint(Game::WindowGo));
+        p.frames(3); Command c; c.type = CommandType::Research; c.object = u32(techId(g, "charter")); g.issue(c);
+        p.check(p.wait(10, [&] { return sim.colony(0).has(size_t(techId(g, "charter"))); }) && sim.shipRoom(0) == 3, "with the trade charter a ship takes one more order");
+        p.check(p.wait(120, [&] { return g.waits() && sim.window().number == 2; }), "the next dawn"); p.frames(5);
+        const auto offers = sim.colony(0).offers;
+        for (size_t i = 0, n = 0; i < offers.size() && n < 3; i++) if (offers[i]) {
+            if (!g.dawnCard()) { g.render(first.r, false); p.click(g.buttonPoint(Game::WindowCard)); p.frames(5); }
+            g.render(first.r, false); p.click(g.buttonPoint(int(Game::Offer0) + int(offers[i]) - 1)); p.frames(8); n++;
+            if (n == 2) { if (!g.dawnCard()) { g.render(first.r, false); p.click(g.buttonPoint(Game::WindowCard)); p.frames(5); } p.check(g.panelsApart(), "the card fits"); p.shot("70l_three_orders"); }
+        }
+        p.check(sim.colony(0).ordered[2] != 0, "three clicks, three orders"); p.move({640, 600}); p.frames(20);
+        p.check(g.panelsApart(), "and the line that names them covers nothing"); p.shot("70m_three_in_a_line");
+        first.checks += p.checks; first.failures += p.failures;
+    }
+    { // The City: garden town. And flying crews, wild planting
+        Game g(data, seed, 0, Game::Mode::Match, [&](GameData& d) { change(d); d.buildings[0].terraform = 4000; }, {0, 1, false, false, false});
+        g.resize(w, h, density); g.edgePan = false; g.showHelp = false; g.guideOn = false; g.start(first.r); g.audio = &Player::ears();
+        Player p{&g, first.r, first.dir};
+        const Sim& sim = g.sim();
+        const Vec2i home = sim.buildings()[0].pos;
+        g.camera().lookAt(toMetres(home), 80, 0.55f); next(p, g); put(p, g, "lab", spotFor(g, typeId(g, "lab"), home));
+        const u32 pad = put(p, g, "dronepad", spotFor(g, typeId(g, "dronepad"), home, 5));
+        p.check(learn(p, g, "flyers"), "flying crews"); p.tap(SDL_SCANCODE_T);
+        for (int i = 0; i < 3; i++) { Command c; c.type = CommandType::Train; c.object = pad; g.issue(c); p.frames(3); }
+        p.check(p.wait(200, [&] { return sim.fleet(0, true) == 3 && !sim.findBuilding(pad)->queue; }), "three drones");
+        Command c; c.type = CommandType::Place; c.building = typeId(g, "refinery"); c.target = spotFor(g, c.building, home, 8); for (const Unit& u : sim.units()) if (sim.flies(u)) c.units.push_back(u.id);
+        p.frames(80); g.issue(c); p.frames(5); const u32 site = sim.buildings().back().id;
+        g.camera().lookAt(toMetres(c.target), 42, 0.5f);
+        p.check(p.wait(60, [&] { return sim.findBuilding(site)->progress > 0; }), "they build without a rover"); p.frames(20); p.shot("70h_flying_crews");
+        p.check(p.wait(60, [&] { return sim.findBuilding(site)->done; }), "and finish it");
+        for (int i = 0; i < 3; i++) next(p, g);
+        p.check(sim.breathable() && sim.colony(0).age == 4, "the City age");
+        g.resize(uint32_t(750 * density), uint32_t(470 * density), density); // a tiny window, with most to choose from
+        p.tap(SDL_SCANCODE_T); p.frames(5); p.move({700, 440}); p.frames(3); p.check(g.panelsApart(), "nothing covers anything else in a tiny window"); p.shot("70i_tiny"); p.tap(SDL_SCANCODE_T);
+        g.resize(w, h, density); p.frames(3);
+        const u32 house = put(p, g, "dome", spotFor(g, typeId(g, "dome"), home, 5));
+        p.check(learn(p, g, "garden") , "garden town"); p.shot("70j_city_ways"); p.tap(SDL_SCANCODE_T);
+        const Block f = sim.footprint(*sim.findBuilding(house));
+        for (i32 y = -4; y < f.h + 4; y += 4) for (i32 x = -4; x < f.w + 4; x += 4) if (const Vec2i q{(f.x + x) * kCellSize, (f.y + y) * kCellSize}; sim.canPlant(0, Trees, q) == Placing::Ok) { Command t; t.type = CommandType::Plant; t.building = Trees; t.target = q; g.issue(t); p.frames(1); }
+        p.check(p.wait(60, [&] { return sim.findBuilding(house)->green; }) && sim.homesIn(*sim.findBuilding(house)) == sim.typeOf(*sim.findBuilding(house)).housing * 3 / 2, "trees beside a home make room for half as many again");
+        g.camera().lookAt(toMetres(sim.findBuilding(house)->pos), 60, 0.55f); p.frames(5); p.click(g.screenPoint(g.sitePoint(sim.findBuilding(house)->pos) + glm::vec3(0, 2, 0))); p.move({40, 300}); p.frames(10); p.shot("70k_garden_town");
+        first.checks += p.checks; first.failures += p.failures;
+    }
+}
+
 // Placing alone: what suits whom is seen and heard before the click, and practice has nothing else in it.
 // The supply ship from Earth: its card at dawn, orders, what comes, and the line in between. With one more match, for two.
 void windowPart(Player& first, const std::string& data, u64 seed, uint32_t w, uint32_t h, float density) {
@@ -2499,6 +2643,13 @@ int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string
         r.shutdown();
         return p.failures ? 1 : 0;
     }
+    if (seed == 781) { // --seed 781: only the forks
+        Player::ears().load(assets + "/sounds");
+        forkPart(p, data, 1, w, h, density);
+        std::printf("Two ways: %d checks, %d failed\n", p.checks, p.failures);
+        r.shutdown();
+        return p.failures ? 1 : 0;
+    }
     if (seed == 780) { // --seed 780: only the supply ship
         Player::ears().load(assets + "/sounds");
         windowPart(p, data, 1, w, h, density);
@@ -2628,6 +2779,7 @@ int runPlaytest(Renderer& r, u64 seed, const std::string& dir, const std::string
     menuPart(p, data, seed, w, h, density);
     placingPart(p, data, 1, w, h, density);
     windowPart(p, data, 1, w, h, density);
+    forkPart(p, data, 1, w, h, density);
     voyagePart(p, data, seed, w, h, density);
     landingPart(p, data, seed, w, h, density);
     sharedPart(p, data, seed, w, h, density);

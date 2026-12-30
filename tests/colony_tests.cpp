@@ -669,7 +669,7 @@ int main(int argc, char** argv) {
             for (auto& t : d.techs) t.ticks = 20;
             const auto id = [&](const char* n) { for (size_t i = 0; i < d.techs.size(); i++) if (d.techs[i].id == n) return i; throw std::runtime_error(n); };
             { Sim old(d, {1, 0, true, true}); build(old, "lab"); old.step(); CHECK(old.canResearch(0, id("tall")) == Sim::Blocked::Age && old.canResearch(0, id("crops")) == Sim::Blocked::No); }
-            for (auto& t : d.techs) t.age = 0;
+            for (auto& t : d.techs) t.age = 0, t.withdrawn = false;
             Sim s(d, {1, 0, true, true}); build(s, "lab"); build(s, "dome"); build(s, "pad"); run(s, 1);
             const auto study = [&](const char* n) { send(s, CommandType::Research, {}, u32(id(n))); run(s, 3); return s.colony(0).has(id(n)); };
             const auto coming = [&] { const i32 a = s.colony(0).arriving; s.step(); return s.colony(0).arriving - a; };

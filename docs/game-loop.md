@@ -1,6 +1,6 @@
 # The game loop of Red Frontier
 
-A design, based on version 0.8.0. Steps 1 (neighbours, feedback while placing, practice mode) and 2 (supply ships, forecasts, offers) are built; the rest is not. "Now" means what the game does today, "New" what is proposed.
+A design, based on version 0.8.0. Steps 1 (neighbours, feedback while placing, practice mode), 2 (supply ships, forecasts, offers) and 3 (two ways in each age) are built; the rest is not. "Now" means what the game does today, "New" what is proposed.
 
 ## Where the loop stands today
 
@@ -242,6 +242,25 @@ Every step: rule tests, the automatic playtest, pictures looked at, speed measur
 - Guest scientists make the lab twice as fast; two studies at once would have needed a second place in every list.
 - Storm crews stay until they have worked through one dust season, so an order in a quiet window is not wasted.
 - Big ships come with step 4.
+
+**What step 3 does differently from this plan:**
+
+- The trade charter is one more order **and one more offer**: an order more is no choice when only two things are on offer.
+- Open pits dig half as fast as an extractor on ice, so that rovers stay worth having.
+- Wild planting also doubles the air that plants can make. Without that, planting further out had no effect once the limit was reached.
+- Garden homes count trees or water even where it is too loud for other neighbours.
+- A city that already had Tall houses becomes a tall town: its homes no longer gain from their neighbours.
+
+Measured with the computer playing alone, minutes until its ship leaves for Titan, with the other pairs chosen freely:
+
+| Pair | Maps | One way | Other way | Difference |
+|---|---|---|---|---|
+| Field camps, Flying crews | 16 | 163 | 180 | 10% |
+| Open pits, Trade charter | 32 | 164 | 184 | 12% |
+| Wild planting, Overdrive | 16 | 174 | 163 | 7% |
+| Tall town, Garden town | 16 | 167 | 171 | 2% |
+
+A game was stopped after 300 minutes and then counts as 300. The time varies more from map to map (133 to 300 minutes) than between the two ways.
 
 ### Data files
 

@@ -15,6 +15,7 @@ std::string Game::gainOf(const BuildingType& t, i32 pct) const { return std::str
 // "an ice extractor or a water pump": what is worth standing beside, as far as it can be built or stands there
 std::string Game::likesOf(const BuildingType& t) const {
     std::vector<std::string> n;
+    if (!sim_.suits(me_, t)) return "";
     for (u8 k : t.likes) {
         const BuildingType& o = sim_.data().buildings[k];
         if (o.age > sim_.colony(me_).age || (o.atWater && !sim_.breathable())) continue;
@@ -30,7 +31,9 @@ std::string Game::likesOf(const BuildingType& t) const {
 // For the card of a building: what it gains, or could gain
 std::string Game::besideText(const Building& b) const {
     const BuildingType& t = sim_.typeOf(b);
-    if (t.likes.empty()) return "";
+    if (!sim_.suits(b.owner, t)) return "";
+    const std::string shore = b.green ? "Room +" + num(sim_.skill(b.owner, PGarden)) + "% thanks to trees or water" : t.housing && b.type && sim_.skill(b.owner, PGarden) ? "Room +" + num(sim_.skill(b.owner, PGarden)) + "% beside trees or water" : "";
+    if (!shore.empty()) return shore;
     const Fit f = sim_.fitAt(b.owner, b.type, b.pos, b.turn, b.id);
     for (const Fit::Link& l : f.links) if (!l.theirs && l.good != f.noise) if (const Building* o = sim_.findBuilding(l.id)) {
         std::string who = nameOf(sim_.typeOf(*o)); who[0] = char(std::tolower(static_cast<unsigned char>(who[0])));
@@ -97,7 +100,7 @@ void Game::drawFit(Renderer& r) {
             const float far = glm::length(q - c), k = std::clamp(1.6f - far / 60, 0.f, 1.f);
             if (k <= 0) continue;
             const BuildingType& o = sim_.typeOf(b);
-            const bool bad = (t.quiet && o.loud) || (o.quiet && t.loud && b.fit), good = !bad && (sim_.likes(t, b.type) || (sim_.likes(o, placing_) && !b.fit));
+            const bool mine = sim_.suits(me_, t), its = sim_.suits(me_, o), bad = (mine && t.quiet && o.loud) || (its && o.quiet && t.loud && b.fit), good = !bad && ((mine && sim_.likes(t, b.type)) || (its && sim_.likes(o, placing_) && !b.fit));
             if (good || bad) outline(r.decals, q, halfOf(b) + reach, wide(q, 0.25f, 2.f), faint(bad ? kNoise : kGood, 0.30f * k));
         }
         for (const Fit::Link& l : fit_.links) if (const Building* o = sim_.findBuilding(l.id)) {
@@ -129,7 +132,7 @@ void Game::drawFitLabels(UiCanvas& ui) {
     const BuildingType& t = sim_.data().buildings[placing_];
     if (fit_.pct || fit_.noise) { // over the outline, clear of the ground aimed at
         Building b; b.type = placing_; b.pos = check_.at; b.turn = turn_; b.owner = me_; b.done = true;
-        label(sitePoint(check_.at) + glm::vec3(0, topOf(b) + 1, 0), fit_.noise ? "Too loud for more room" : gainOf(t, fit_.pct), !fit_.noise, 1, 4);
+        label(sitePoint(check_.at) + glm::vec3(0, topOf(b) + 1, 0), fit_.pct ? gainOf(t, fit_.pct) : "Too loud for more room", fit_.pct > 0, 1, 4);
     }
     for (const Fit::Link& l : fit_.links) if (const Building* o = l.theirs ? sim_.findBuilding(l.id) : nullptr) {
         const BuildingType& ot = sim_.typeOf(*o);

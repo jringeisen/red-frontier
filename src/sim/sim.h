@@ -13,7 +13,7 @@ using UnitId = u32;
 
 enum class CommandType : u8 { Move = 1, Stop = 2, Gather = 3, Build = 4, Place = 5, Demolish = 6,
     Advance = 7, Research = 8, Train = 9, Handover = 10,
-    Plant = 11, Road = 12, Cargo = 13, Send = 14, Ship = 15, Order = 16 }; // Order: building: which Offer, or the same again to take it back. // Ship: building 1 keeps the supplies for the ship back, 0 lets them flow, 2 launches it. // Send, in a team: units fetch a load of supply building and bring it to the partner's stores object. target: where, building: which PlantKind. Road: building 1 lays a square of road, 0 takes it up. Cargo: object: which airport, building: which supply its planes bring. Handover: the computer runs this colony from now on, building: how well; object 1: a person runs it again.
+    Plant = 11, Road = 12, Cargo = 13, Send = 14, Ship = 15, Order = 16, Overdrive = 17 }; // Overdrive: object: which atmosphere plant, building 1 on, 0 off. Order: building: which Offer, or the same again to take it back. // Ship: building 1 keeps the supplies for the ship back, 0 lets them flow, 2 launches it. // Send, in a team: units fetch a load of supply building and bring it to the partner's stores object. target: where, building: which PlantKind. Road: building 1 lays a square of road, 0 takes it up. Cargo: object: which airport, building: which supply its planes bring. Handover: the computer runs this colony from now on, building: how well; object 1: a person runs it again.
     // next age; object: which research; object: which garage
 struct Command {
     u32 tick = 0;              // executes at the start of this tick (or as soon as possible)
@@ -28,7 +28,7 @@ struct Command {
 template <class A> void archive(A& a, Command& c); // for Writer and Reader
 template <class A> void archive(A& a, Building& b);
 bool savedByTeam(const std::vector<u8>& save); // a look at the first bytes only
-constexpr u32 kSaveVersion = 12; // from 4, of version 0.5.0, on they can be read
+constexpr u32 kSaveVersion = 13; // from 4, of version 0.5.0, on they can be read
 
 enum class UnitState : u8 { Idle, Moving };
 struct Unit {
@@ -101,9 +101,15 @@ public:
     bool meteors() const { return data_.sky.dayTicks && data_.sky.meteorGapMax; }
     const Meteor& meteor() const { return meteor_; }
     bool meteorComing() const { return meteors() && tick_ < meteor_.at && meteor_.at - tick_ < static_cast<u32>(data_.sky.meteorWarning); } // its place is known
-    enum class Blocked : u8 { No, Last, Busy, Supplies, Buildings, People, Techs, Age, Known, After, NoLab, Air, Needless }; // Needless: oxygen is free
+    enum class Blocked : u8 { No, Last, Busy, Supplies, Buildings, People, Techs, Age, Known, After, NoLab, Air, Needless, Closed, Withdrawn }; // Needless: oxygen is free. Closed: the other side of the fork was taken
     Blocked canAdvance(u8 player) const;
     Blocked canResearch(u8 player, size_t tech) const;
+    bool never(u8 player, size_t tech) const { const Blocked b = canResearch(player, tech); return b == Blocked::Closed || b == Blocked::Withdrawn || b == Blocked::Needless; } // nor later
+    i32 skill(u8 player, Perk p) const { i32 n = 0; for (size_t i = 0; i < data_.techs.size(); i++) if (data_.techs[i].effect == p && colonies_[player].has(i)) n += data_.techs[i].percent; return n; } // percent gained by research
+    Amounts makes(const Building& b) const;             // a minute at full speed, without the gains; what a pit makes depends on its deposit
+    i32 drive(const Building& b) const { return b.boost ? 100 + skill(b.owner, POverdrive) : 100; } // percent of what an atmosphere plant takes and makes
+    bool greenAt(const Block& b) const;                 // trees or water beside it
+    bool suits(u8 player, const BuildingType& t) const { return !t.likes.empty() && !(t.housing && skill(player, PHousing)); } // tall houses gain nothing from neighbours
     Block footprint(u8 type, Vec2i p, i32 turn = 0) const { const Vec2i n = data_.buildings[type].cells(turn); return {p.x / kCellSize - n.x / 2, p.y / kCellSize - n.y / 2, n.x, n.y}; }
     Block footprint(const Building& b) const { return footprint(b.type, b.pos, b.turn); }
     bool holdsLake(u8 type, Vec2i p, i32 turn = 0) const { return onLakeBed(footprint(type, snap(type, p), turn)); } // a building here keeps a lake from rising
@@ -175,7 +181,7 @@ public:
     i32 heatPct() const;                                // of what homes need at night
     i32 offerPrice(u8 player, Offer o) const;
     i32 offerAmount(u8 player, Offer o) const;
-    size_t shipRoom(u8 player) const { return colonies_[player].age >= data_.window.roomAge ? 2 : 1; } // orders it takes
+    size_t shipRoom(u8 player) const { return (colonies_[player].age >= data_.window.roomAge ? 2 : 1) + (skill(player, PCharter) ? 1 : 0); } // orders it takes
     bool canOrder(u8 player, Offer o) const;
     bool kitFor(u8 player, u8 building) const;          // it can be placed without cost, whatever the age
     // Matches

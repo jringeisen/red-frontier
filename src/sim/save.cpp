@@ -16,7 +16,7 @@ template <class A> static void list(A& a, GameData& d, bool numbers) { // what a
         if (numbers) each(b, t.likes, 255, [](A& q, u8& v) { q(v); });
     });
     each(a, d.ages, 99, [&](A& b, AgeType& t) { b(t.id); rest(t.cost, t.ticks, t.buildings, t.people, t.techs, t.air, t.team); });
-    each(a, d.techs, 32, [&](A& b, TechType& t) { b(t.id); rest(t.age, t.ticks, t.percent, t.after, t.effect, t.cost); });
+    each(a, d.techs, 32, [&](A& b, TechType& t) { b(t.id); rest(t.age, t.ticks, t.percent, t.after, t.effect, t.cost, t.closes, t.withdrawn); });
     MatchParams& m = d.match;
     each(a, m.levels, 99, [&](A& b, RivalLevel& t) { b(t.id); rest(t.thinkTicks, t.gapTicks, t.rovers, t.plants, t.siteRovers, t.drones); });
     rest(m.people, m.terraform, m.relief, m.sites, m.siteAge, m.siteRadius, m.claimTicks, m.holdTicks, m.apart, m.depositsPct);
@@ -46,6 +46,8 @@ bool GameData::opens(u64 rules) const {
     if (digest(false) == rules) return true;
     // What came later stands behind the rest in the lists. Before the marina there were fifteen buildings, the lander among them ...
     GameData old = *this;
+    if (old.techs.size() > 15) old.techs.resize(15); // before the forks
+    if (old.digest(false) == rules) return true;
     if (old.ages.size() > 5) old.ages.resize(5); // before the space age
     if (old.buildings.size() > 20) old.buildings.resize(20);
     if (old.digest(false) == rules) return true;
@@ -109,19 +111,21 @@ template <class A> void Sim::archiveAll(A& a) {
         b(u.grounded); b(u.rest);
     });
     each(a, pending_, 20000, [](A& b, Command& c) { archive(b, c); });
-    each(a, buildings_, 20000, [&](A& b, Building& o) { archive(b, o); if (version >= 12) b(o.kit); });
+    each(a, buildings_, 20000, [&](A& b, Building& o) { archive(b, o); if (version >= 12) b(o.kit); if (version >= 13) { b(o.green); b(o.boost); } });
     each(a, deposits_, 20000, [](A& b, Deposit& d) { b(d.id); b(d.kind); b(d.pos); b(d.amount); b(d.full); b(d.extractor); });
     each(a, colonies_, 4, [&](A& b, Colony& c) {
         b(c.stock); b(c.oxygen); b(c.people); b(c.food); b(c.energy); b(c.lack); b(c.arriving); b(c.age); b(c.advancing); b(c.techs); b(c.tech); b(c.techDone);
         b(c.out); b(c.reliefs); b(c.terraform); b(c.holding);
         for (i32* v : {&c.capacity, &c.oxygenCapacity, &c.housing, &c.crew, &c.powerMake, &c.powerUse, &c.speed, &c.oxygenMake, &c.oxygenUse, &c.foodCapacity, &c.foodMake, &c.foodUse, &c.buildings, &c.arrivePct}) b(*v);
         b(c.energyCapacity);
-        for (size_t i = 0; i < (version == 4 ? 10 : c.perks.size()); i++) b(c.perks[i]); // version 4: there were ten
+        for (size_t i = 0; i < (version == 4 ? 10 : version < 13 ? 12 : c.perks.size()); i++) b(c.perks[i]); // version 4: there were ten
         if (version >= 10) { b(c.given); b(c.sent); b(c.boarding); b(c.shipRest); }
         if (version >= 11) b(c.gone);
         if (version >= 12) {
-            b(c.offers); b(c.ordered); b(c.paid); b(c.kits); b(c.crews); b(c.guests); b(c.window);
-            for (Report* r : {&c.report, &c.before}) { b(r->came); b(r->amount); b(r->people); b(r->buildings); b(r->lost); b(r->hurt); }
+            const size_t room = version < 13 ? 2 : kShipRoom;
+            const auto each3 = [&](auto& v) { for (size_t i = 0; i < room; i++) b(v[i]); };
+            b(c.offers); each3(c.ordered); each3(c.paid); b(c.kits); b(c.crews); b(c.guests); b(c.window);
+            for (Report* r : {&c.report, &c.before}) { each3(r->came); each3(r->amount); b(r->people); b(r->buildings); b(r->lost); b(r->hurt); }
         }
     });
     each(a, sites_, 99, [](A& b, KeySite& s) { b(s.pos); b(s.owner); b(s.claimant); b(s.claim); });
@@ -184,8 +188,8 @@ void Sim::checkLoaded(const std::vector<i32>& goals) const {
         const Unit& u = units_[i];
         const Work& w = u.work;
         must(u.id > last && u.type < data_.units.size() && (colonies_.empty() || u.owner < colonies_.size()) && u.state <= UnitState::Moving && inMap(u.pos) && inMap(u.slot) && inMap(u.aim) && inMap(u.rest));
-        const bool flies = data_.units[u.type].flies; // drones have no route, and never build
-        must(flies ? goals[i] < 0 && w.job != Job::Build && w.job != Job::Haul && !u.aiming && !w.boarding : !u.grounded);
+        const bool flies = data_.units[u.type].flies; // drones have no route
+        must(flies ? goals[i] < 0 && w.job != Job::Haul && !u.aiming && !w.boarding : !u.grounded);
         must(std::abs(i64(u.heading.x)) <= 2 * kDirOne && std::abs(i64(u.heading.y)) <= 2 * kDirOne && goals[i] >= -1 && goals[i] < kCells * kCells && (u.state != UnitState::Moving || flies || goals[i] >= 0));
         must(w.job <= Job::Haul && (w.job != Job::Haul || (team_ && findBuilding(w.building))) && w.phase <= Phase::Unload && w.cargoKind < kResources && site(w.site) && (!w.deposit || findDeposit(w.deposit)));
         must(w.job != Job::Gather || w.deposit || w.phase == Phase::Home || w.phase == Phase::Unload);
@@ -194,7 +198,7 @@ void Sim::checkLoaded(const std::vector<i32>& goals) const {
     must(window_.forecast[0] < kForecasts && window_.forecast[1] < kForecasts && window_.from <= tick_ && (!window_.number || (window_.next >= tick_ && window_.next - tick_ < 1000000)));
     for (const Colony& c : colonies_) {
         for (u8 o : c.offers) must(o <= kOffers);
-        for (size_t i = 0; i < 2; i++) must(c.ordered[i] <= kOffers && c.report.came[i] <= kOffers && c.paid[i] >= 0 && c.paid[i] <= 1000000);
+        for (size_t i = 0; i < kShipRoom; i++) must(c.ordered[i] <= kOffers && c.report.came[i] <= kOffers && c.paid[i] >= 0 && c.paid[i] <= 1000000);
         must(c.window <= window_.number);
         must(c.age < std::max<size_t>(1, data_.ages.size()) && c.tech >= -1 && c.tech < static_cast<i32>(data_.techs.size()) && (data_.techs.size() >= 32 || !(c.techs >> data_.techs.size())));
         // Keep the people and research bonuses within sane limits, so the economy maths cannot overflow.

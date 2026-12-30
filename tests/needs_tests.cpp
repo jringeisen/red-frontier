@@ -104,7 +104,7 @@ int main(int argc, char** argv) {
             for (int i = 0; i < 4000; i++) { s.step(); t.step(); } CHECK(t.hash() == s.hash() && t.colony(0).waits == CClinic);
         }},
         {"a game saved before schools opens under these rules", [] {
-            GameData old = full(); old.ages.resize(5); old.buildings.resize(17); CHECK(old.buildings.back().id == "airport" && full().opens(old.digest(false)));
+            GameData old = full(); old.ages.resize(5); old.buildings.resize(17); old.techs.resize(15); CHECK(old.buildings.back().id == "airport" && full().opens(old.digest(false)));
             old.buildings.resize(18); CHECK(!full().opens(old.digest(false)));
         }},
         {"a computer builds what its city needs", [] {

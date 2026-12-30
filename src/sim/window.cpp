@@ -33,7 +33,7 @@ void Sim::orderOffer(u8 player, u8 offer) {
     const Offer o = static_cast<Offer>(offer);
     Colony& c = colonies_[player];
     if (!window_.number || offer >= kOffers) return;
-    for (size_t i = 0; i < 2; i++) if (c.ordered[i] == offer + 1) { giveBack(c, i); return; }
+    for (size_t i = 0; i < kShipRoom; i++) if (c.ordered[i] == offer + 1) { giveBack(c, i); return; }
     if (!canOrder(player, o)) return;
     const size_t i = berth(c, shipRoom(player));
     giveBack(c, i);
@@ -52,7 +52,7 @@ bool Sim::useful(u8 player, Offer o) const {
     if (o == OGuests) {
         bool lab = false, left = false;
         for (const Building& b : buildings_) lab = lab || (b.owner == player && b.done && typeOf(b).lab);
-        for (size_t i = 0; i < data_.techs.size(); i++) left = left || (!c.has(i) && data_.techs[i].age <= c.age);
+        for (size_t i = 0; i < data_.techs.size(); i++) left = left || (!c.has(i) && data_.techs[i].age <= c.age && !never(player, i));
         return lab && left;
     }
     if (o == OSurvey) {
@@ -68,21 +68,21 @@ void Sim::drawOffers(u8 player) {
     Colony& c = colonies_[player];
     std::vector<u8> all;
     // What has just come is not offered again at once
-    for (u8 o = 0; o < kOffers; o++) if (o + 1 != c.report.came[0] && o + 1 != c.report.came[1] && useful(player, static_cast<Offer>(o))) all.push_back(static_cast<u8>(o + 1));
+    for (u8 o = 0; o < kOffers; o++) if (std::find(c.report.came.begin(), c.report.came.end(), o + 1) == c.report.came.end() && useful(player, static_cast<Offer>(o))) all.push_back(static_cast<u8>(o + 1));
     Rng r{window_.rng};
     for (size_t i = all.size(); i > 1; i--) std::swap(all[i - 1], all[static_cast<size_t>(r.range(0, static_cast<i32>(i) - 1))]);
     window_.rng = r.state;
     c.offers = {};
-    const size_t n = std::min(all.size(), static_cast<size_t>(data_.window.each + sitesOf(player)));
+    const size_t n = std::min(all.size(), static_cast<size_t>(data_.window.each + sitesOf(player) + (skill(player, PCharter) ? 1 : 0)));
     for (size_t i = 0; i < n && i < c.offers.size(); i++) c.offers[i] = all[i];
 }
 void Sim::unload(u8 player) {
     Colony& c = colonies_[player];
     c.guests = false;
     if (c.crews && window_.struck && foretold(FDust)) c.crews = false; // their season is over
-    const std::array<u8, 2> came = c.ordered;
-    std::array<i32, 2> amounts{};
-    for (size_t i = 0; i < 2; i++) if (came[i]) {
+    const auto came = c.ordered;
+    std::array<i32, kShipRoom> amounts{};
+    for (size_t i = 0; i < kShipRoom; i++) if (came[i]) {
         const Offer o = static_cast<Offer>(came[i] - 1);
         const i32 all = offerAmount(player, o);
         i32 amount = all;
@@ -103,7 +103,7 @@ void Sim::unload(u8 player) {
         amounts[i] = amount;
         tell(EventType::ShipCame, player, static_cast<u32>(amount), came[i]);
     }
-    if (!came[0] && !came[1]) tell(EventType::ShipCame, player);
+    if (!came[0] && !came[1] && !came[2]) tell(EventType::ShipCame, player);
     c.report = {came, amounts, c.people - c.before.people, c.buildings - c.before.buildings, c.before.lost, c.before.hurt};
     c.before = {{}, {}, c.people, c.buildings, 0, 0};
     c.ordered = {}; c.paid = {};
@@ -203,6 +203,7 @@ void Sim::hashWindow(Hasher& h) const {
         u64 o = 0;
         for (u8 v : c.offers) o = o << 8 | v;
         h.add(o); h.add(u64(c.window) | u64(c.ordered[0]) << 16 | u64(c.ordered[1]) << 20 | u64(c.crews) << 24 | u64(c.guests) << 25 | u64(c.kits[0]) << 32 | u64(c.kits[1]) << 48); h.add(c.paid[0]); h.add(c.paid[1]);
+        if (c.ordered[2]) h.add(u64(c.ordered[2]) << 32 | u64(static_cast<u32>(c.paid[2])));
     }
 }
 } // namespace rf

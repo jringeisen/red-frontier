@@ -44,7 +44,7 @@ float Game::bodyOf(const Building& b) const { const int m = modernOf(sim_.typeOf
 std::string Game::word(std::string s) const {
     if (!city_.open()) return s;
     static const std::pair<const char*, const char*> swaps[] = {
-        {"over garage", "over depot"}, {"a research lab", "a university"}, {"a storage", "a warehouse"}, {"the lander", "the town hall"}, {"batteries", "substations"}, {"Batteries", "Substations"}, {"Battery", "Substation"}, {"Dense substations", "Dense batteries"}, {"Habitat domes", "Houses"}, {"Domes", "Homes"}, {" domes", " homes"}, {"rover", "truck"}, {"Rover", "Truck"}, {"greenhouse", "farm"}, {"Greenhouse", "Farm"}, {"refinery", "factory"}, {"refineries", "factories"}, {"Refinery", "Factory"}, {" labs", " universities"}, {" a lab ", " a university "}};
+        {"over garage", "over depot"}, {"a research lab", "a university"}, {"a storage", "a warehouse"}, {"storages", "warehouses"}, {"Storage", "Warehouse"}, {"the lander", "the town hall"}, {"batteries", "substations"}, {"Batteries", "Substations"}, {"Battery", "Substation"}, {"Dense substations", "Dense batteries"}, {"Habitat domes", "Houses"}, {"Domes", "Homes"}, {" domes", " homes"}, {"rover", "truck"}, {"Rover", "Truck"}, {"greenhouse", "farm"}, {"Greenhouse", "Farm"}, {"refinery", "factory"}, {"refineries", "factories"}, {"Refinery", "Factory"}, {" labs", " universities"}, {" a lab ", " a university "}};
     for (const auto& [from, to] : swaps) for (size_t at = 0; (at = s.find(from, at)) != std::string::npos; at += std::string_view(to).size()) s.replace(at, std::string_view(from).size(), to);
     return s;
 }

@@ -78,7 +78,7 @@ Placing Sim::canPlant(u8 player, u8 kind, Vec2i at) const {
     if (had.kind && (had.owner != player || had.kind >= kind)) return Placing::Planted; // bushes may follow moss
     bool near = false;
     for (const Building& b : buildings_) near = near || (b.owner == player && b.done && b.linked && dist(b.pos, p) <= k.reach);
-    if (!near) return Placing::TooFarOut;
+    if (!near && !skill(player, PWild)) return Placing::TooFarOut;
     if (const Placing open = openSquare(i); open != Placing::Ok) return open;
     if (!sandbox_ && !colonies_[player].kits[KSeeds]) for (size_t r = 0; r < kResources; r++) if (colonies_[player].stock[r] < k.plants[kind].cost[r] * kSupply) return static_cast<Placing>(static_cast<size_t>(Placing::Ice) + r);
     return Placing::Ok;
@@ -103,7 +103,7 @@ bool Sim::climateSound() const {
     if (!data_.climate.on() || colonies_.empty()) return c.plants.empty() && !c.air && !c.water && !c.stages && !c.shower.to;
     if (c.plants.size() != size_t(kSide) * kSide || c.air < 0 || c.air > i64(data_.match.terraform) * kSupply * static_cast<i64>(colonies_.size()) || c.water < 0 || c.water > INT64_MAX / 4) return false;
     if (c.stages >> kStages || c.shower.from > c.shower.to) return false;
-    for (const Leaves& l : c.leaves) if (l.air < 0 || l.air > data_.climate.airMost || l.oxygen < 0 || l.oxygen > data_.climate.oxygenMost * 1000 || l.squares < 0 || l.squares > kSide * kSide) return false;
+    for (const Leaves& l : c.leaves) if (l.air < 0 || l.air > data_.climate.airMost * 11 || l.oxygen < 0 || l.oxygen > data_.climate.oxygenMost * 1000 || l.squares < 0 || l.squares > kSide * kSide) return false;
     for (const Plant& p : c.plants) if (p.kind >= kPlantKinds || !p.kind != !p.growth || (p.kind ? p.owner >= colonies_.size() : p.owner != 0)) return false;
     return true;
 }
@@ -151,7 +151,7 @@ void Sim::countLeaves() {
         airs[p.owner] += t.air * p.growth; oxygen[p.owner] += t.oxygen * p.growth; n[p.owner]++;
     }
     // A thousandth of a point a minute is one small part a step; a unit a minute is a thousand
-    for (size_t p = 0; p < 4; p++) climate_.leaves[p] = {static_cast<i32>(std::min<i64>(data_.climate.airMost, airs[p] / 25500)), static_cast<i32>(std::min<i64>(data_.climate.oxygenMost * 1000, oxygen[p] * 10 / 255)), n[p]};
+    for (size_t p = 0; p < 4; p++) climate_.leaves[p] = {static_cast<i32>(std::min<i64>(i64(data_.climate.airMost) * (100 + (p < colonies_.size() ? skill(static_cast<u8>(p), PWild) : 0)) / 100, airs[p] / 25500)), static_cast<i32>(std::min<i64>(data_.climate.oxygenMost * 1000, oxygen[p] * 10 / 255)), n[p]};
 }
 void Sim::growRow(i32 row) {
     const ClimateParams& k = data_.climate;
@@ -185,7 +185,8 @@ void Sim::tendGarden(const Brain& b, const Amounts& goal) {
     const Colony& c = colonies_[b.player];
     if (!k.on() || !stage(SMoss)) return;
     Rng r{(u64(tick_) << 8 | b.player) * 0xA0761D6478BD642Full};
-    if (r.range(0, k.rivalGap - 1) >= data_.match.levels[b.level].thinkTicks) return;
+    const bool wild = skill(b.player, PWild), town = skill(b.player, PGarden);
+    if (r.range(0, k.rivalGap - 1) >= data_.match.levels[b.level].thinkTicks * (wild || town ? 3 : 1)) return;
     const auto spare = [&](u8 kind) { // the best that grows here and leaves enough to live on
         if (!stage(static_cast<Stage>(SMoss + kind - Moss))) return false;
         if (c.kits[KSeeds]) return true;
@@ -194,9 +195,20 @@ void Sim::tendGarden(const Brain& b, const Amounts& goal) {
     };
     u8 kind = Trees;
     while (kind && !spare(kind)) kind--;
-    if (!kind || (kind == Moss && climate_.leaves[b.player].squares >= k.rivalMost)) return; // moss gets on by itself; bigger plants take its place
+    if (!kind || (kind == Moss && climate_.leaves[b.player].squares >= k.rivalMost * (wild ? 3 : 1))) return; // moss gets on by itself; bigger plants take its place
     std::vector<Vec2i> homes;
     for (const Building& o : buildings_) if (o.owner == b.player && o.done) homes.push_back(o.pos);
+    if (town && kind == Trees) for (const Building& o : buildings_) if (o.owner == b.player && o.done && typeOf(o).housing && o.type && !o.green) { // a tree beside each home first
+        const Block f = footprint(o);
+        for (i32 n = 0; n < 6; n++) {
+            const Vec2i at{(f.x - 3 + r.range(0, f.w + 5)) * kCellSize, (f.y - 3 + r.range(0, f.h + 5)) * kCellSize};
+            if (plantAt(squareOf({std::clamp(at.x, 0, kWorldSize - 1), std::clamp(at.y, 0, kWorldSize - 1)})).kind == Trees || canPlant(b.player, kind, at) != Placing::Ok) continue;
+            Command t;
+            t.tick = tick_ + 1; t.player = b.player; t.type = CommandType::Plant; t.target = at; t.building = kind;
+            queue(std::move(t));
+            return;
+        }
+    }
     for (i32 n = 0; n < 12 && !homes.empty(); n++) {
         const Vec2i by = homes[static_cast<size_t>(r.range(0, static_cast<i32>(homes.size()) - 1))], at{by.x + r.range(-40, 40) * kMetre, by.y + r.range(-40, 40) * kMetre};
         if (canPlant(b.player, kind, at) != Placing::Ok) continue;

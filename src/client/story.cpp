@@ -45,6 +45,10 @@ std::vector<Goal> goalsOf(const Sim& s, u8 player, Told told) {
     const auto reach = [&](std::string text, std::string why, i64 have, i64 want, const char* building = "", bool wait = false) { if (want > 0) g.push_back({std::move(text), std::move(why), std::clamp<i64>(have, 0, want), want, building, wait}); };
     const auto squares = [&](u8 kind) { i64 n = 0; for (const Plant& p : s.plants()) n += p.kind == kind && p.owner == player; return n; };
     const AgeType* next = c.age + 1u < d.ages.size() ? &d.ages[c.age + 1u] : nullptr;
+    const auto way = [&](int age) { // the fork of an age: any side will do
+        for (size_t i = 0; i < d.techs.size(); i++) if (const TechType& t = d.techs[i]; t.closes > int(i) && t.age == age)
+            g.push_back({"Choose " + t.name + " or " + d.techs[size_t(t.closes)].name + ": press T", "You can take only one way, and it shapes the rest of the game", c.has(i) || c.has(size_t(t.closes)), 1, "", c.tech >= 0, count("lab") > 0});
+    };
     const auto needs = [&](const char* people, const char* studies, const char* buildings) { // of the next age
         if (!next) return;
         reach("Study " + num(next->techs) + " improvements: press T", studies, c.techCount(), next->techs, "", c.tech >= 0);
@@ -69,11 +73,13 @@ std::vector<Goal> goalsOf(const Sim& s, u8 player, Told told) {
         build("dome", "Build a habitat dome", "The first settlers wait for a home");
         build("refinery", "Build a refinery", "It makes metals from the ground under your feet");
         build("lab", "Build a research lab", "Mars asks for things nobody on Earth had to invent");
+        way(1);
         needs("They come by themselves when there are homes, air and food", "Pick what you lack most: every study helps for good", "Look at what runs short: power, food or room in the stores");
     } else if (chapter == 2) {
         build("reactor", "Build a nuclear reactor", "Power through night and dust storms, so that nobody has to fear the dark");
         build("pad", "Build a landing pad", "Ships from Earth can land, and people come twice as fast");
         if (s.team() && !s.sites().empty()) reach("Light the old relay masts: send rovers to the flags", "Any of you can do it, and they stay lit for all", s.sitesOf(player), i64(s.sites().size()));
+        way(2);
         needs("Homes first, then air and food for all of them", "Better tools let few people do the work of many", "A community needs more than one of most things");
     } else if (chapter == 3) {
         build("atmosphere", "Build an atmosphere plant", "It breathes out the air Mars has lost");
@@ -81,6 +87,7 @@ std::vector<Goal> goalsOf(const Sim& s, u8 player, Told told) {
             g.push_back({"Plant moss: press V and drag over an area", "The first life outdoors. It spreads by itself and makes air", std::min<i64>(squares(Moss) + squares(Bushes) + squares(Trees), 10), 10, "", false, s.stage(SMoss)});
             build("atmosphere", "Build a second atmosphere plant", "Two do it in half the time", 2);
         }
+        way(3);
         needs("Many hands will be needed once people can live outside", "A city stands on what its people know", "The base grows towards a town");
         if (d.climate.on()) {
             g.push_back({"Wait for the first rain", "It fills rivers and lakes that have been dry for three billion years", s.climateWet(), 1, "", true});
@@ -89,16 +96,17 @@ std::vector<Goal> goalsOf(const Sim& s, u8 player, Told told) {
         }
     } else if (chapter == 4) {
         bool tall = false; // or not in these rules
-        for (size_t i = 0; i < d.techs.size(); i++) tall = tall || (d.techs[i].id == "tall" && !c.has(i));
+        for (size_t i = 0; i < d.techs.size(); i++) tall = tall || (d.techs[i].id == "tall" && s.canResearch(player, i) != Sim::Blocked::Known && s.canResearch(player, i) != Sim::Blocked::Closed);
         build("school", "Build a school", "Families wait until there is one. Each is enough for 100 people");
         reach("Build homes for 80 people", "The first families are on their way", std::max(c.housing, c.people), 80, "dome");
+        way(4);
         build("clinic", "Build a clinic", "Past 60 people a city needs doctors. Each clinic is enough for 100");
         if (const ColonyParams& p = d.colony; p.cityAge != 255 && p.foodUse) reach("Bring in a second kind of food", "Past 80 people farms alone will not do: plant orchards or send out fishing boats", c.foodOther, i64(p.foodFrom) * p.foodUse * p.foodShare / 100, "orchard");
         build("airport", "Build an airport", "People come by plane in groups, and cargo comes free");
         if (!s.waterPlan().lakes().empty()) build("marina", "Build a marina beside a lake", "Fishing boats bring food without using up ice");
         build("school", "Build a second school", "For more than 100 people one is not enough", 2);
         build("clinic", "Build a second clinic", "For more than 100 people one is not enough", 2);
-        reach("Make room for " + num(crowd) + " people" + all, tall ? "More homes, or study Tall houses: they hold half as many again" : "A free home and enough food, and somebody will come", room, crowd, "dome");
+        reach("Make room for " + num(crowd) + " people" + all, tall ? "More homes, or choose Tall town or Garden town: they hold half as many again" : "A free home and enough food, and somebody will come", room, crowd, "dome");
         reach("Grow to " + num(crowd) + " people" + all, "Everyone who finds a home here has left a crowded Earth behind", s.peopleOf(player), crowd, "", true);
         if (next) {
             reach("Study " + num(next->techs) + " improvements: press T", "A ship needs more knowledge than a town", c.techCount(), next->techs, "", c.tech >= 0);

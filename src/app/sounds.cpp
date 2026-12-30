@@ -80,6 +80,7 @@ void Game::updateSound(float dt) {
         if (waiting) continue;
         if (had > 0 && !v.cargo && u.work.job != Job::Build) hearAt(Sound::Unload, v.pos, 0.75f, 0.92f + 0.16f * rnd());
         if (near < 0.03f) continue;
+        if (sim_.flies(u) && u.work.job == Job::Build && u.work.phase == Phase::Load && !u.grounded && rnd() < dt * 0.6f) hearAt(rnd() < 0.5f ? Sound::Weld : Sound::Wrench, v.pos, 0.6f, 0.94f + 0.12f * rnd());
         for (int k = 0; k < kCrew; k++) {
             if (v.crew[k].what != CrewPose::Working) continue;
             const float now = digPhase(i, k), before = std::fmod(now - dt * 6.5f + glm::two_pi<float>(), glm::two_pi<float>());

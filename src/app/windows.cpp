@@ -113,7 +113,7 @@ float Game::drawWindow(UiCanvas& ui, float y) {
     const Report& r = c.report;
     if (w.number > 1) {
         std::string came;
-        for (size_t i = 0; i < 2; i++) if (r.came[i]) came += (came.empty() ? "On board: " : ", ") + amountText(Offer(r.came[i] - 1), r.amount[i]);
+        for (size_t i = 0; i < kShipRoom; i++) if (r.came[i]) came += (came.empty() ? "On board: " : ", ") + amountText(Offer(r.came[i] - 1), r.amount[i]);
         news.push_back({came.empty() ? "It came without cargo: nothing was ordered" : came, came.empty() ? kDim : kAccent});
         std::string grew;
         if (r.people > 0) grew = few(r.people, "more person", "more people");
@@ -147,7 +147,7 @@ float Game::drawWindow(UiCanvas& ui, float y) {
         at += 50 * s;
     }
     ui.rect(x + in, at, wide - 2 * in, std::max(1.f, s), kEdge); at += 6 * s;
-    line(x + in, at, 13.5f * s, kAccent, sim_.shipRoom(me_) > 1 ? "Order for the next ship: it has room for two" : "Order one thing for the next ship"); at += 20 * s;
+    line(x + in, at, 13.5f * s, kAccent, sim_.shipRoom(me_) > 1 ? std::string("Order for the next ship: it has room for ") + (sim_.shipRoom(me_) > 2 ? "three" : "two") : "Order one thing for the next ship"); at += 20 * s;
     if (offers.empty()) line(x + in, at + 8 * s, 13.5f * s, kDim, "Earth has nothing to offer this time");
     for (const Offer o : offers) {
         const OfferType& t = d.offers[o];
@@ -156,7 +156,7 @@ float Game::drawWindow(UiCanvas& ui, float y) {
         ui.button(q.x, q.y, q.w, q.h, s, on ? rgba(0x1f7a62, 0.96f) : rgba(0xffffff, can ? 0.09f : 0.04f), over && can);
         if (signOf(o) == IPlant) plantGlyph(ui, Bushes, q.x + 7 * s, q.y + 6 * s, 26 * s, can ? 1.f : 0.45f); else ui.icon(signOf(o), q.x + 6 * s, q.y + 5 * s, 28 * s, can ? 1.f : 0.45f);
         size_t berth = 0;
-        for (size_t i = 0; i < 2; i++) if (c.ordered[i] == o + 1) berth = i;
+        for (size_t i = 0; i < kShipRoom; i++) if (c.ordered[i] == o + 1) berth = i;
         const std::string price = on ? "On order" : num(sim_.offerPrice(me_, o));
         const float pw = ui.textWidth(15 * s, price) + (on ? 0 : 23 * s) + 12 * s;
         line(q.x + 42 * s, q.y + 3.5f * s, 15 * s, can ? kText : kDim, amountText(o, sim_.offerAmount(me_, o)), pw);
